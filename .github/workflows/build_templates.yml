@@ -375,7 +375,7 @@ jobs:
             # generate_android_binaries=yes en la última arch genera el APK
             [ "$arch" = "x86_64" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto=full $BP $extra jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
+              arch=$arch lto=full swappy=no $BP $extra jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
           done
           echo "=== APKs generados ==="
           ls -la bin/android_*.apk 2>/dev/null || echo "WARNING: No se generaron APKs"
@@ -427,7 +427,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 lto=full cxxflags="-std=c++17" $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 lto=full cxxflags="-std=gnu++17" $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Package iOS template into ios.zip
         run: |
