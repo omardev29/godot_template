@@ -8,6 +8,10 @@ on:
         required: true
         type: string
         default: '4.6-stable'
+      godot_custom_repo:
+        description: 'Repo with custom engine (user/repo) — defaults to vars.GODOT_CUSTOM_REPO'
+        required: false
+        type: string
       build_profile_path:
         description: 'Path to .gdbuild (relative to repo root), generated via Project > Tools > Engine Compilation Configuration Editor'
         required: false
@@ -16,7 +20,7 @@ on:
 
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
-  GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
+  GODOT_CUSTOM_REPO: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
   BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
 
 jobs:
@@ -53,18 +57,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
-          rm -rf godot-secure
+          repo="${{ env.GODOT_CUSTOM_REPO }}"
+          if [ -z "$repo" ]; then echo "::error::GODOT_CUSTOM_REPO not set"; exit 1; fi
+          tag="engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf godot-src-*.tar.gz
+          rm godot-src-*.tar.gz
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -123,20 +125,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          $env:PYTHONIOENCODING = 'utf-8'
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          "y" | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
-          $LASTEXITCODE = 0
-          Remove-Item -Recurse -Force godot-secure
+          $repo = "${{ env.GODOT_CUSTOM_REPO }}"
+          if ([string]::IsNullOrEmpty($repo)) { Write-Host "::error::GODOT_CUSTOM_REPO not set"; exit 1 }
+          $tag = "engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf (Get-ChildItem "godot-src-*.tar.gz").Name
+          Remove-Item "godot-src-*.tar.gz"
         shell: pwsh
 
       - name: Inject custom.py and .gdbuild
@@ -202,18 +200,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
-          rm -rf godot-secure
+          repo="${{ env.GODOT_CUSTOM_REPO }}"
+          if [ -z "$repo" ]; then echo "::error::GODOT_CUSTOM_REPO not set"; exit 1; fi
+          tag="engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf godot-src-*.tar.gz
+          rm godot-src-*.tar.gz
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -327,18 +323,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
-          rm -rf godot-secure
+          repo="${{ env.GODOT_CUSTOM_REPO }}"
+          if [ -z "$repo" ]; then echo "::error::GODOT_CUSTOM_REPO not set"; exit 1; fi
+          tag="engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf godot-src-*.tar.gz
+          rm godot-src-*.tar.gz
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -402,18 +396,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
-          rm -rf godot-secure
+          repo="${{ env.GODOT_CUSTOM_REPO }}"
+          if [ -z "$repo" ]; then echo "::error::GODOT_CUSTOM_REPO not set"; exit 1; fi
+          tag="engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf godot-src-*.tar.gz
+          rm godot-src-*.tar.gz
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -465,18 +457,16 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      - name: Download Godot source (with Godot Secure) from engine release
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
-          rm -rf godot-secure
+          repo="${{ env.GODOT_CUSTOM_REPO }}"
+          if [ -z "$repo" ]; then echo "::error::GODOT_CUSTOM_REPO not set"; exit 1; fi
+          tag="engine-${{ env.GODOT_VERSION }}"
+          gh release download "$tag" --repo "$repo" --pattern "godot-src-*.tar.gz" --dir "." 2>&1
+          tar xzf godot-src-*.tar.gz
+          rm godot-src-*.tar.gz
 
       - name: Inject custom.py and .gdbuild
         run: |
