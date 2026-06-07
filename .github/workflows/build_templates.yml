@@ -152,7 +152,10 @@ jobs:
         shell: pwsh
 
       - name: Install LLVM/Clang (required for ThinLTO)
-        run: choco install llvm --no-progress 2>&1
+        run: |
+          choco install llvm --no-progress 2>&1
+          $llvmBin = "$env:ProgramFiles\LLVM\bin"
+          echo "PATH=$llvmBin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         shell: pwsh
 
       - name: Setup Visual Studio Dev Shell
@@ -165,6 +168,22 @@ jobs:
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
             use_llvm=yes `
+            d3d12=no $bp `
+            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
+        shell: pwsh
+
+      - name: Setup VS Dev Shell (ARM64 cross)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64_arm64
+
+      - name: Build Windows ARM64 Release Template
+        run: |
+          cd godot
+          $bp = ""
+          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
+          scons platform=windows target=template_release production=yes `
+            arch=arm64 `
             d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
@@ -542,8 +561,16 @@ PLIST
           # Linux
           [ -f tpz/godot.linuxbsd.template_release.x86_64 ] && mv tpz/godot.linuxbsd.template_release.x86_64 tpz/linux_release.x86_64 || true
           [ -f tpz/godot.linuxbsd.template_release.arm64 ] && mv tpz/godot.linuxbsd.template_release.arm64 tpz/linux_release.arm64 || true
-          # Windows
-          [ -f tpz/godot.windows.template_release.x86_64.exe ] && mv tpz/godot.windows.template_release.x86_64.exe tpz/windows_release_x86_64.exe || true
+          # Windows x86_64 (con use_llvm=yes el binario tiene sufijo .llvm.exe)
+          win_exe=$(find tpz -maxdepth 1 -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" | head -1)
+          if [ -n "$win_exe" ] && [ -f "$win_exe" ]; then
+            mv "$win_exe" tpz/windows_release_x86_64.exe
+          fi
+          # Windows ARM64
+          win_arm64=$(find tpz -maxdepth 1 -name "godot.windows.template_release.arm64*.exe" | head -1)
+          if [ -n "$win_arm64" ] && [ -f "$win_arm64" ]; then
+            mv "$win_arm64" tpz/windows_release_arm64.exe
+          fi
           # Web
           [ -f tpz/godot.web.template_release.wasm32.zip ] && mv tpz/godot.web.template_release.wasm32.zip tpz/web_release.zip || true
           # macOS e iOS ya vienen empaquetados como macos_*.zip / ios_*.zip
@@ -570,7 +597,7 @@ PLIST
           body: |
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
-            **Plataformas:** Linux (x86_64 + ARM64), Windows, macOS, Android, iOS, Web
+            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web
             **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `lto=none`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
