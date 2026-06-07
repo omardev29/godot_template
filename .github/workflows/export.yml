@@ -70,7 +70,7 @@ jobs:
           - name: Linux
             extension: x86_64
             artifact_name: game-linux
-            preset: Linux/X11
+            preset: Linux
             godot_bin: godot.linuxbsd.editor.x86_64
           - name: macOS
             extension: zip
@@ -117,7 +117,7 @@ jobs:
           $binName = "${{ matrix.godot_bin }}"
           Write-Host "Downloading editor from $repo release $tag (pattern: $binName)"
           gh release download "$tag" --repo "$repo" --pattern "*$binName*" --dir "godot-bin" 2>&1
-          if (Test-Path "godot-bin" -and (Get-ChildItem "godot-bin").Count -gt 0) {
+          if ((Test-Path "godot-bin") -and ((Get-ChildItem "godot-bin").Count -gt 0)) {
             echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             Write-Host "Editor downloaded successfully"
             Get-ChildItem -Recurse "godot-bin" -Name
@@ -138,38 +138,58 @@ jobs:
       - name: Download export templates with Godot Secure
         id: download_templates
         continue-on-error: true
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          $ver = "${{ needs.resolve-config.outputs.godot_version }}"
-          $tplDir = "$Home/.local/share/godot/export_templates/$ver"
-          New-Item -ItemType Directory -Path $tplDir -Force
+          ver="${{ needs.resolve-config.outputs.godot_version }}"   # e.g. 4.6-stable
+          ver_dir="${ver//-/.}"                                     # Godot espera 4.6.stable, no 4.6-stable
+          repo="${{ needs.resolve-config.outputs.custom_repo }}"
+          tpl_dir="$HOME/.local/share/godot/export_templates/$ver_dir"
+          mkdir -p "$tpl_dir"
 
-          # Try release from build_templates workflow in THIS repo
-          Write-Host "Trying templates release from ${{ github.repository }}"
-          gh release download "templates-$ver" --repo "${{ github.repository }}" --pattern "*.tpz" --dir "tpl-release" 2>$null
-          if (Test-Path "tpl-release") {
-            Expand-Archive -Path "tpl-release/*.tpz" -DestinationPath "tpl-extracted" -Force
-            Get-ChildItem -Recurse "tpl-extracted" -Filter "*.pck" | Copy-Item -Destination "$tplDir/" -Force
-            echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            Write-Host "Templates loaded from release"
-            return
-          }
+          src=""
+          # 1) Release de templates de ESTE repo (build_templates.yml)
+          if gh release download "templates-$ver" --repo "${{ github.repository }}" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
+            src="tpl-release"; echo "Templates desde ${{ github.repository }}"
+          # 2) Fallback: release de templates en godot_custom
+          elif gh release download "templates-$ver" --repo "$repo" --pattern "*.tpz" --dir tpl-custom 2>/dev/null; then
+            src="tpl-custom"; echo "Templates desde $repo"
+          fi
 
-          # Fallback: try from godot_custom repo templates release
-          $repo = "${{ needs.resolve-config.outputs.custom_repo }}"
-          Write-Host "Trying templates release from $repo"
-          gh release download "templates-$ver" --repo "$repo" --pattern "*.tpz" --dir "tpl-custom" 2>$null
-          if (Test-Path "tpl-custom") {
-            Expand-Archive -Path "tpl-custom/*.tpz" -DestinationPath "tpl-extracted" -Force
-            Get-ChildItem -Recurse "tpl-extracted" -Filter "*.pck" | Copy-Item -Destination "$tplDir/" -Force
-            echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            Write-Host "Templates loaded from godot_custom"
-            return
-          }
+          if [ -z "$src" ]; then
+            echo "status=missing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          echo "status=missing" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-        shell: pwsh
+          mkdir -p tpl-extracted
+          unzip -o "$src"/*.tpz -d tpl-extracted
+
+          # Los binarios de SCons (godot.<plat>.template_*) NO son los nombres que Godot busca.
+          # Hay que renombrarlos a los nombres canonicos de los export templates.
+          shopt -s globstar nullglob
+          for f in tpl-extracted/**/*; do
+            [ -f "$f" ] || continue
+            case "$(basename "$f")" in
+              godot.linuxbsd.template_release.x86_64)    cp "$f" "$tpl_dir/linux_release.x86_64" ;;
+              godot.linuxbsd.template_debug.x86_64)      cp "$f" "$tpl_dir/linux_debug.x86_64" ;;
+              godot.windows.template_release.x86_64.exe) cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
+              godot.windows.template_debug.x86_64.exe)   cp "$f" "$tpl_dir/windows_debug_x86_64.exe" ;;
+              godot.web.template_release.wasm32.zip)     cp "$f" "$tpl_dir/web_release.zip" ;;
+              godot.web.template_debug.wasm32.zip)       cp "$f" "$tpl_dir/web_debug.zip" ;;
+              # NOTA: macOS (macos.zip), Android (android_*.apk + android_source.zip) e iOS (ios.zip)
+              # requieren un paso de empaquetado/ensamblado adicional que aun NO se hace aqui.
+              # Se copian tal cual para no perderlos, pero NO funcionaran como template hasta empaquetarlos.
+              *) cp "$f" "$tpl_dir/$(basename "$f")" ;;
+            esac
+          done
+
+          # Godot identifica los templates instalados por esta cadena de version.
+          echo "$ver_dir" > "$tpl_dir/version.txt"
+
+          echo "status=ok" >> "$GITHUB_OUTPUT"
+          echo "Templates instalados en $tpl_dir:"
+          ls -la "$tpl_dir"
 
       - name: Fail if templates not found
         if: steps.download_templates.outputs.status == 'missing'
@@ -182,10 +202,13 @@ jobs:
       - name: Export ${{ matrix.name }}
         run: |
           $godotBin = Get-ChildItem -Recurse "godot-bin" -File |
-            Where-Object { -not $_.Name.EndsWith(".pdb") } |
+            Where-Object { $_.Extension -notin '.pdb', '.debugsymbols', '.exp', '.lib' } |
             Select-Object -First 1
           if (-not $godotBin) { throw "No Godot binary found" }
+          # El binario descargado de un release pierde el bit de ejecucion en Linux.
+          chmod +x "$($godotBin.FullName)"
           Write-Host "Using: $($godotBin.FullName)"
+          New-Item -ItemType Directory -Path "build/${{ matrix.artifact_name }}" -Force | Out-Null
           & $godotBin.FullName --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}.${{ matrix.extension }}"
         shell: pwsh
 
@@ -219,7 +242,7 @@ jobs:
       - name: Check Web build exists
         id: check_web
         run: |
-          if (Test-Path "web-build" -and (Get-ChildItem "web-build").Count -gt 0) {
+          if ((Test-Path "web-build") -and ((Get-ChildItem "web-build").Count -gt 0)) {
             echo "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           } else {
             echo "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
