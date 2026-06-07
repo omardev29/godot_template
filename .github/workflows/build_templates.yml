@@ -1,0 +1,305 @@
+name: Build Export Templates (Godot Secure + Custom.py)
+
+on:
+  workflow_dispatch:
+    inputs:
+      godot_version:
+        description: 'Godot version tag (e.g. 4.6-stable)'
+        required: true
+        type: string
+        default: '4.6-stable'
+
+env:
+  GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
+  GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
+
+jobs:
+  build-templates-linux:
+    name: Linux Templates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
+          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          rm -rf godot-secure
+
+      - name: Inject custom.py (2D optimization profile)
+        run: |
+          # Download custom.py from this repo's main branch
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          echo "Applied custom.py:"
+          cat godot/custom.py
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqq build-essential scons pkg-config libx11-dev libxcursor-dev \
+            libxinerama-dev libgl1-mesa-dev libglu-dev libasound2-dev libpulse-dev \
+            libudev-dev libxi-dev libxrandr-dev yasm libwayland-dev libdbus-1-dev
+
+      - name: Build Linux Release Template
+        run: |
+          cd godot
+          scons platform=linuxbsd target=template_release production=yes \
+            jobs=$(nproc) 2>&1
+
+      - name: Build Linux Debug Template
+        run: |
+          cd godot
+          scons platform=linuxbsd target=template_debug production=yes \
+            jobs=$(nproc) 2>&1
+
+      - name: Upload Linux Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-linux
+          path: godot/bin/godot.linuxbsd.template*
+
+  build-templates-windows:
+    name: Windows Templates
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          Copy-Item -Recurse -Force "godot-secure/core/*" "godot/core/"
+          Copy-Item -Recurse -Force "godot-secure/drivers/*" "godot/drivers/"
+          Remove-Item -Recurse -Force godot-secure
+        shell: pwsh
+
+      - name: Inject custom.py (2D optimization profile)
+        run: |
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          Get-Content godot/custom.py
+        shell: pwsh
+
+      - name: Setup Visual Studio Dev Shell
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build Windows Release Template
+        run: |
+          cd godot
+          scons platform=windows target=template_release production=yes `
+            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
+        shell: pwsh
+
+      - name: Build Windows Debug Template
+        run: |
+          cd godot
+          scons platform=windows target=template_debug production=yes `
+            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
+        shell: pwsh
+
+      - name: Upload Windows Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-windows
+          path: godot\bin\godot.windows.template*
+
+  build-templates-macos:
+    name: macOS Templates
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
+          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          rm -rf godot-secure
+
+      - name: Inject custom.py
+        run: |
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          cat godot/custom.py
+
+      - name: Install Dependencies
+        run: |
+          brew install scons yasm
+
+      - name: Build macOS Release Template
+        run: |
+          cd godot
+          scons platform=macos target=template_release production=yes \
+            arch=universal \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Build macOS Debug Template
+        run: |
+          cd godot
+          scons platform=macos target=template_debug production=yes \
+            arch=universal \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Upload macOS Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-macos
+          path: godot/bin/godot.macos.template*
+
+  build-templates-android:
+    name: Android Templates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
+          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          rm -rf godot-secure
+
+      - name: Inject custom.py
+        run: |
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          cat godot/custom.py
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqq build-essential scons pkg-config openjdk-17-jdk \
+            yasm
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build Android Templates (arm64, arm32, x86_64)
+        run: |
+          cd godot
+          scons platform=android target=template_release production=yes \
+            arch=arm64 jobs=$(nproc) 2>&1
+          scons platform=android target=template_release production=yes \
+            arch=arm32 jobs=$(nproc) 2>&1
+          scons platform=android target=template_release production=yes \
+            arch=x86_64 jobs=$(nproc) 2>&1
+
+      - name: Upload Android Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-android
+          path: godot/bin/godot.android.template*
+
+  build-templates-ios:
+    name: iOS Templates
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
+          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          rm -rf godot-secure
+
+      - name: Inject custom.py
+        run: |
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          cat godot/custom.py
+
+      - name: Install Dependencies
+        run: |
+          brew install scons yasm
+
+      - name: Build iOS Release Template
+        run: |
+          cd godot
+          scons platform=ios target=template_release production=yes \
+            arch=arm64 \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Build iOS Debug Template
+        run: |
+          cd godot
+          scons platform=ios target=template_debug production=yes \
+            arch=arm64 \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Upload iOS Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-ios
+          path: godot/bin/godot.ios.template*
+
+  build-templates-web:
+    name: Web Templates (WASM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Godot ${{ env.GODOT_VERSION }}
+        uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT_VERSION }}
+          path: godot
+
+      - name: Apply Godot Secure (Magic Headers)
+        run: |
+          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
+          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
+          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          rm -rf godot-secure
+
+      - name: Inject custom.py
+        run: |
+          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
+          cat godot/custom.py
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+
+      - name: Build Web Release Template
+        run: |
+          cd godot
+          source emsdk_env.sh
+          scons platform=web target=template_release production=yes \
+            d3d12=no \
+            jobs=$(nproc) 2>&1
+
+      - name: Build Web Debug Template
+        run: |
+          cd godot
+          source emsdk_env.sh
+          scons platform=web target=template_debug production=yes \
+            d3d12=no \
+            jobs=$(nproc) 2>&1
+
+      - name: Upload Web Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-web
+          path: godot/bin/godot.web.template*

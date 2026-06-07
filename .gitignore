@@ -1,0 +1,28 @@
+# Godot exports
+build/
+export/
+
+# Godot editor data
+.godot/
+*.godot~
+
+# Godot Secure
+addons/godot-secure/
+
+# OS files
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Godot import
+.import/
+
+# Logs
+*.log
