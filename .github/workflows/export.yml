@@ -8,6 +8,11 @@ on:
         required: true
         type: string
         default: '4.6-stable'
+      godot_custom_repo:
+        description: 'Repo with custom Godot engine (user/repo)'
+        required: true
+        type: string
+        default: 'your-org/godot_custom'
       export_presets:
         description: 'Export presets to build (comma-separated, or "all")'
         required: true
@@ -19,8 +24,8 @@ on:
 
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
+  CUSTOM_REPO: ${{ inputs.godot_custom_repo || 'your-org/godot_custom' }}
   EXPORT_PRESETS: ${{ inputs.export_presets || 'all' }}
-  GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
 
 concurrency:
   group: export-${{ github.ref }}
@@ -28,7 +33,7 @@ concurrency:
 
 jobs:
   export-game:
-    name: Export ${{ matrix.name }}
+    name: Export ${{ matrix.name }} (${{ matrix.platform }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -39,26 +44,31 @@ jobs:
             extension: exe
             artifact_name: game-windows
             preset: Windows
+            godot_bin_name: godot.windows.editor.x86_64.exe
           - name: Linux
             platform: linuxbsd
             extension: x86_64
             artifact_name: game-linux
             preset: Linux/X11
+            godot_bin_name: godot.linuxbsd.editor.x86_64
           - name: macOS
             platform: macos
             extension: zip
             artifact_name: game-macos
             preset: macOS
+            godot_bin_name: godot.macos.editor.universal
           - name: Android
             platform: android
             extension: apk
             artifact_name: game-android
             preset: Android
+            godot_bin_name: godot.linuxbsd.editor.x86_64
           - name: Web
             platform: web
             extension: zip
             artifact_name: game-web
             preset: Web
+            godot_bin_name: godot.linuxbsd.editor.x86_64
 
     steps:
       - name: Checkout project
@@ -78,37 +88,88 @@ jobs:
           echo "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
         shell: pwsh
 
-      - name: Download custom engine binaries
+      - name: Download custom Godot engine (from godot_custom release)
+        id: download_engine
+        continue-on-error: true
         run: |
-          # In a real setup, download the custom-built Godot engine from godot_custom repo artifacts
-          # Or use the official Godot + custom templates from build_templates workflow
-          # For now, we download the official Godot for export
-          $url = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/Godot_v$env:GODOT_VERSION_linuxbsd.x86_64.zip"
-          Write-Host "Downloading Godot from: $url"
-          curl -sL "$url" -o godot.zip
-          Expand-Archive -Path godot.zip -DestinationPath . -Force
-          Get-ChildItem -Recurse -Filter "godot*" -Name
+          $repo = "${{ env.CUSTOM_REPO }}"
+          $tag = "engine-${{ env.GODOT_VERSION }}"
+          $binName = "${{ matrix.godot_bin_name }}"
+
+          Write-Host "Downloading from $repo release $tag"
+          gh release download "$tag" --repo "$repo" --pattern "*$binName*" --dir "godot-bin"
+          if (Test-Path "godot-bin") {
+            Get-ChildItem -Recurse "godot-bin" -Name
+            echo "engine_path=godot-bin" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            echo "status=fallback" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+            Write-Host "Custom engine not found, will use official as fallback"
+          }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
 
-      - name: Restore export templates
+      - name: Fail if custom engine not found
+        if: steps.download_engine.outputs.status == 'fallback'
+        run: |
+          Write-Host "::error::Custom Godot engine not found in ${{ env.CUSTOM_REPO }} release engine-${{ env.GODOT_VERSION }}"
+          Write-Host "::error::The editor MUST have Godot Secure to write magic headers into the PCK."
+          Write-Host "::error::Run godot_custom's build_engine workflow first, then retry."
+          exit 1
+        shell: pwsh
+
+      - name: Download export templates with Godot Secure (from build_templates)
+        id: download_templates
+        continue-on-error: true
         run: |
           mkdir -p ~/.local/share/godot/export_templates
-          # If templates were built via build_templates workflow, download them here
-          # For now, download official templates
-          $url = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION/Godot_v$env:GODOT_VERSION_export_templates.tpz"
-          Write-Host "Downloading templates from: $url"
-          curl -sL "$url" -o templates.tpz
-          # Extract into proper templates directory
-          $tmpDir = Join-Path $env:TMP "godot_templates"
-          Expand-Archive -Path "templates.tpz" -DestinationPath $tmpDir -Force
-          Get-ChildItem -Recurse -Filter "*.pck" $tmpDir | Copy-Item -Destination "~/.local/share/godot/export_templates/" -Force
+          $ver = "${{ env.GODOT_VERSION }}"
+          $verDir = "~/.local/share/godot/export_templates/$ver"
+
+          # Try to download templates artifact from build_templates workflow
+          $runId = $null
+          try {
+            $runs = gh run list --repo ${{ github.repository }} --workflow build_templates.yml --limit 1 --json databaseId --jq '.[0].databaseId'
+            if ($runs) {
+              gh run download $runs --repo ${{ github.repository }} --dir "templates-bin"
+            }
+          } catch {
+            Write-Host "No build_templates artifacts found"
+          }
+
+          if (Test-Path "templates-bin") {
+            Get-ChildItem -Recurse "templates-bin" -Filter "*.template*" | ForEach-Object {
+              Copy-Item $_.FullName -Destination "$verDir/" -Force
+            }
+            echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            echo "status=fallback" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
 
-      - name: Export ${{ matrix.name }}
+      - name: Fail if custom templates not found
+        if: steps.download_templates.outputs.status == 'fallback'
         run: |
-          $godotBin = Get-ChildItem -Recurse -Filter "godot*" -Name | Where-Object { $_ -like "*.x86_64" -or $_ -like "*godot*" -and -not (Test-Path $_ -PathType Container) } | Select-Object -First 1
-          Write-Host "Using Godot binary: $godotBin"
-          & "./$godotBin" --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}.${{ matrix.extension }}"
+          Write-Host "::error::Custom export templates (with Godot Secure) not found."
+          Write-Host "::error::Templates MUST have Godot Secure to verify magic headers in the PCK."
+          Write-Host "::error::Run build_templates workflow first, then retry."
+          exit 1
+        shell: pwsh
+
+      - name: Export ${{ matrix.name }} (Release)
+        env:
+          GODOT_BIN_PATH: godot-bin
+        run: |
+          Write-Host "Bin path contents:"
+          Get-ChildItem -Recurse "godot-bin" -Name
+          $godotBin = Get-ChildItem -Recurse "godot-bin" -File | Where-Object { -not $_.Name.EndsWith(".pdb") -and -not $_.Name.EndsWith(".zip") } | Select-Object -First 1
+          if (-not $godotBin) { throw "No Godot binary found" }
+          Write-Host "Using: $($godotBin.FullName)"
+          & $godotBin.FullName --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}.${{ matrix.extension }}"
+          if (-not $?) { throw "Export failed for ${{ matrix.name }}" }
         shell: pwsh
 
       - name: Upload ${{ matrix.name }} artifact
@@ -133,8 +194,9 @@ jobs:
       - name: Download Web artifact
         uses: actions/download-artifact@v4
         with:
-          name: game-web-*
+          pattern: game-web-*
           path: web-build
+          merge-multiple: true
         continue-on-error: true
 
       - name: Check if Web build exists
@@ -142,7 +204,7 @@ jobs:
         run: |
           if (Test-Path "web-build" -and (Get-ChildItem "web-build").Count -gt 0) {
             echo "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            Write-Host "Web build found, will deploy to Pages"
+            Write-Host "Web build found, deploying to Pages..."
           } else {
             echo "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
             Write-Host "No web build found, skipping deploy"

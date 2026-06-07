@@ -303,3 +303,43 @@ jobs:
         with:
           name: templates-web
           path: godot/bin/godot.web.template*
+
+  create-release:
+    name: Publish Templates Release
+    needs:
+      - build-templates-linux
+      - build-templates-windows
+      - build-templates-macos
+      - build-templates-android
+      - build-templates-ios
+      - build-templates-web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all template artifacts
+        uses: actions/download-artifact@v4
+
+      - name: Package templates into .tpz format
+        run: |
+          mkdir -p templates/${{ env.GODOT_VERSION }}
+          # Collect all .pck/. templates into the versioned directory
+          Get-ChildItem -Recurse -Filter "*.template*" | Copy-Item -Destination "templates/${{ env.GODOT_VERSION }}/" -Force
+          Compress-Archive -Path "templates/*" -DestinationPath "Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz" -Force
+        shell: pwsh
+
+      - name: Create Templates Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: templates-${{ env.GODOT_VERSION }}
+          name: "Export Templates ${{ env.GODOT_VERSION }} (Godot Secure + Custom.py)"
+          body: |
+            Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
+
+            **Plataformas:** Linux, Windows, macOS, Android, iOS, Web
+
+            **Perfil custom.py:** `disable_3d=yes`, `lto=thin`, `optimize=speed`,
+            `use_static_cpp=yes`, `production=yes`
+          files: |
+            Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz
+          draft: true
