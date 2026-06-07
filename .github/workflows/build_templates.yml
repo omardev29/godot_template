@@ -94,18 +94,6 @@ jobs:
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
-      - name: Build Linux Debug Template
-        run: |
-          cd godot
-          BUILD_PROFILE_FLAG=""
-          if [ -f profile.gdbuild ]; then
-            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
-          fi
-          scons platform=linuxbsd target=template_debug production=yes \
-            use_llvm=yes \
-            $BUILD_PROFILE_FLAG \
-            jobs=$(nproc) 2>&1
-
       - name: Upload Linux Templates
         uses: actions/upload-artifact@v4
         with:
@@ -164,17 +152,6 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            use_llvm=yes `
-            d3d12=no $bp `
-            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
-        shell: pwsh
-
-      - name: Build Windows Debug Template
-        run: |
-          cd godot
-          $bp = ""
-          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
-          scons platform=windows target=template_debug production=yes `
             use_llvm=yes `
             d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
@@ -245,62 +222,37 @@ jobs:
             arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
-      - name: Build macOS Debug Template (x86_64)
-        run: |
-          cd godot
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          scons platform=macos target=template_debug production=yes \
-            use_llvm=yes \
-            arch=x86_64 $BP \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
-
-      - name: Build macOS Debug Template (arm64)
-        run: |
-          cd godot
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          scons platform=macos target=template_debug production=yes \
-            use_llvm=yes \
-            arch=arm64 $BP \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
-
-      - name: Package macOS templates into .app bundles
+      - name: Package macOS templates into .app bundle
         run: |
           set -euo pipefail
           cd godot
 
-          # Crear binarios universales con lipo (x86_64 + arm64)
-          for flavor in release debug; do
-            x86="bin/godot.macos.template_${flavor}.x86_64"
-            arm="bin/godot.macos.template_${flavor}.arm64"
-            univ="bin/godot.macos.template_${flavor}.universal"
-            if [ -f "$x86" ] && [ -f "$arm" ]; then
-              lipo -create "$x86" "$arm" -output "$univ"
-              echo "Universal binary created for ${flavor}"
-            elif [ -f "$x86" ]; then
-              cp "$x86" "$univ"
-              echo "Only x86_64 available for ${flavor}"
-            elif [ -f "$arm" ]; then
-              cp "$arm" "$univ"
-              echo "Only arm64 available for ${flavor}"
-            else
-              echo "WARNING: No binary found for ${flavor}, skipping"
-              continue
-            fi
-          done
+          # Crear binario universal con lipo (x86_64 + arm64)
+          x86="bin/godot.macos.template_release.x86_64"
+          arm="bin/godot.macos.template_release.arm64"
+          univ="bin/godot.macos.template_release.universal"
+          if [ -f "$x86" ] && [ -f "$arm" ]; then
+            lipo -create "$x86" "$arm" -output "$univ"
+            echo "Universal binary created for release"
+          elif [ -f "$x86" ]; then
+            cp "$x86" "$univ"
+            echo "Only x86_64 available for release"
+          elif [ -f "$arm" ]; then
+            cp "$arm" "$univ"
+            echo "Only arm64 available for release"
+          else
+            echo "WARNING: No binary found for release"
+          fi
 
-          # macOS .app bundle structure que Godot espera en macos_release.zip / macos_debug.zip
-          for flavor in release debug; do
-            app="Godot_${flavor}.app"
-            rm -rf "$app"
-            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          # macOS .app bundle structure que Godot espera en macos_release.zip
+          app="Godot_release.app"
+          rm -rf "$app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-            binary="bin/godot.macos.template_${flavor}.universal"
-            if [ ! -f "$binary" ]; then
-              echo "WARNING: $binary not found, skipping ${flavor}"
-              continue
-            fi
+          binary="bin/godot.macos.template_release.universal"
+          if [ ! -f "$binary" ]; then
+            echo "WARNING: $binary not found, skipping macOS"
+          else
             cp "$binary" "$app/Contents/MacOS/Godot"
             chmod +x "$app/Contents/MacOS/Godot"
 
@@ -324,9 +276,9 @@ PLIST
             fi
 
             # Empaquetar
-            (cd "$app" && zip -r "../macos_${flavor}.zip" .)
-            echo "macos_${flavor}.zip creado"
-          done
+            (cd "$app" && zip -r "../macos_release.zip" .)
+            echo "macos_release.zip creado"
+          fi
         shell: bash
 
       - name: Upload macOS Templates
@@ -394,18 +346,6 @@ PLIST
               arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
           done
 
-      - name: Build Android Debug .so
-        continue-on-error: true
-        run: |
-          cd godot
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          for arch in arm64 arm32 x86_64; do
-            echo "Construyendo android debug arch=$arch ..."
-            scons platform=android target=template_debug production=yes \
-              arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android debug arch=$arch falló"
-          done
-
       - name: Generate Android APK templates (Gradle)
         continue-on-error: true
         run: |
@@ -463,28 +403,18 @@ PLIST
           scons platform=ios target=template_release production=yes \
             arch=arm64 $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
-      - name: Build iOS Debug Template
+      - name: Package iOS template into ios.zip
         run: |
           cd godot
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          scons platform=ios target=template_debug production=yes \
-            arch=arm64 $BP jobs=$(sysctl -n hw.ncpu) 2>&1
-
-      - name: Package iOS templates into ios.zip
-        run: |
-          cd godot
-          for flavor in release debug; do
-            binary="bin/godot.ios.template_${flavor}.arm64"
-            if [ ! -f "$binary" ]; then
-              echo "WARNING: $binary not found, skipping iOS ${flavor}"
-              continue
-            fi
-            mkdir -p "ios_${flavor}"
-            cp "$binary" "ios_${flavor}/godot.ios.template_${flavor}.arm64"
-            (cd "ios_${flavor}" && zip -r "../ios_${flavor}.zip" .)
-            echo "ios_${flavor}.zip creado"
-          done
+          binary="bin/godot.ios.template_release.arm64"
+          if [ -f "$binary" ]; then
+            mkdir -p "ios_release"
+            cp "$binary" "ios_release/godot.ios.template_release.arm64"
+            (cd "ios_release" && zip -r "../ios_release.zip" .)
+            echo "ios_release.zip creado"
+          else
+            echo "WARNING: $binary not found, skipping iOS"
+          fi
         shell: bash
 
       - name: Upload iOS Templates
@@ -536,15 +466,6 @@ PLIST
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_release production=yes \
-            d3d12=no $BP jobs=$(nproc) 2>&1
-
-      - name: Build Web Debug Template
-        run: |
-          cd godot
-          source emsdk_env.sh
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          scons platform=web target=template_debug production=yes \
             d3d12=no $BP jobs=$(nproc) 2>&1
 
       - name: Upload Web Templates
@@ -608,24 +529,17 @@ PLIST
           # Renombrar a los nombres canónicos que Godot espera en el .tpz
           # Linux
           [ -f tpz/godot.linuxbsd.template_release.x86_64 ] && mv tpz/godot.linuxbsd.template_release.x86_64 tpz/linux_release.x86_64 || true
-          [ -f tpz/godot.linuxbsd.template_debug.x86_64 ] && mv tpz/godot.linuxbsd.template_debug.x86_64 tpz/linux_debug.x86_64 || true
           # Windows
           [ -f tpz/godot.windows.template_release.x86_64.exe ] && mv tpz/godot.windows.template_release.x86_64.exe tpz/windows_release_x86_64.exe || true
-          [ -f tpz/godot.windows.template_debug.x86_64.exe ] && mv tpz/godot.windows.template_debug.x86_64.exe tpz/windows_debug_x86_64.exe || true
           # Web
           [ -f tpz/godot.web.template_release.wasm32.zip ] && mv tpz/godot.web.template_release.wasm32.zip tpz/web_release.zip || true
-          [ -f tpz/godot.web.template_debug.wasm32.zip ] && mv tpz/godot.web.template_debug.wasm32.zip tpz/web_debug.zip || true
           # macOS e iOS ya vienen empaquetados como macos_*.zip / ios_*.zip
           for f in tpz/macos_*.zip tpz/ios_*.zip; do
             [ -f "$f" ] || continue
-            # Renombrar macos_release.zip → macos_release.zip (ya está bien)
-            base=$(basename "$f")
-            echo "  $base listo"
+            echo "  $(basename "$f") listo"
           done
-          # Android .apk (fat APKs de Gradle, ya en formato canónico)
-          for f in tpz/android_release.apk tpz/android_debug.apk; do
-            [ -f "$f" ] && echo "  $(basename "$f") listo" || true
-          done
+          # Android .apk (fat APK de Gradle, ya en formato canónico)
+          [ -f tpz/android_release.apk ] && echo "  android_release.apk listo" || true
 
           # version.txt
           echo "${GODOT_VERSION//-/.}" > tpz/version.txt
