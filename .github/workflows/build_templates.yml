@@ -363,7 +363,7 @@ jobs:
           $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" --sdk_root=$ANDROID_SDK_ROOT 2>&1 || echo "NDK ya instalado o falló (non-fatal)"
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/$NDK_VER" >> $GITHUB_ENV
 
-      - name: Build Android Release .so
+      - name: Build Android Release Templates
         continue-on-error: true
         run: |
           cd godot
@@ -371,29 +371,14 @@ jobs:
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           for arch in arm64 arm32 x86_64; do
             echo "Construyendo android release arch=$arch ..."
+            extra=""
+            # generate_android_binaries=yes en la última arch genera el APK
+            [ "$arch" = "x86_64" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto=full $BP jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
+              arch=$arch lto=full $BP $extra jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
           done
-
-      - name: Generate Android APK templates (Gradle)
-        continue-on-error: true
-        run: |
-          cd godot/platform/android/java
-          ./gradlew generateGodotTemplates 2>&1 || echo "WARNING: Gradle generateGodotTemplates falló"
-          echo "=== Buscando APKs ==="
-          find ../../.. -name "*.apk" -maxdepth 6 2>/dev/null || echo "No se encontraron APKs"
-          # Copiar cualquier APK encontrado a godot/bin/ con nombres canónicos
-          mkdir -p ../../bin
-          for apk in $(find ../../.. -name "android_release.apk" -maxdepth 6 2>/dev/null); do
-            cp "$apk" ../../bin/android_release.apk
-            echo "Copiado: $apk → ../../bin/android_release.apk"
-          done
-          for apk in $(find ../../.. -name "android_debug.apk" -maxdepth 6 2>/dev/null); do
-            cp "$apk" ../../bin/android_debug.apk
-            echo "Copiado: $apk → ../../bin/android_debug.apk"
-          done
-          echo "=== APKs en bin/ ==="
-          ls -la ../../bin/android_*.apk 2>/dev/null || echo "WARNING: No hay APKs en bin/"
+          echo "=== APKs generados ==="
+          ls -la bin/android_*.apk 2>/dev/null || echo "WARNING: No se generaron APKs"
 
       - name: Upload Android Templates (APK)
         uses: actions/upload-artifact@v4
@@ -442,7 +427,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 lto=full $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 lto=full cxxflags="-std=c++17" $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Package iOS template into ios.zip
         run: |
