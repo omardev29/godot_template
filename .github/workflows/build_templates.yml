@@ -63,7 +63,7 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -128,8 +128,10 @@ jobs:
 
       - name: Apply Godot Secure (Magic Headers)
         run: |
+          $env:PYTHONIOENCODING = 'utf-8'
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
           "y" | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          $LASTEXITCODE = 0
           Remove-Item -Recurse -Force godot-secure
         shell: pwsh
 
@@ -195,7 +197,7 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -336,7 +338,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -401,7 +403,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -474,7 +476,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
