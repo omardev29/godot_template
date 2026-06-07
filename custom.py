@@ -15,9 +15,10 @@
 #   complejos. Ahorro moderado de tamaño.
 #
 # lto = "thin" | "full" | "none"
-#   "thin" (recomendado): Link Time Optimization modo thin. Mejor
-#   equilibrio entre tiempo de compilación y optimización.
-#   "full": Máxima optimización, compilación muy lenta.
+#   "full" (recomendado): Link Time Optimization completa. Funciona con
+#   GCC, MSVC y LLVM. Compilación más lenta, binarios optimizados.
+#   "thin": Solo compatible con LLVM (clang). Requiere use_llvm=yes en
+#   Linux/Windows. Más rápido de linkar que full.
 #   "none": Sin LTO, compilación rápida, binarios más grandes.
 #
 # optimize = "speed" | "size" | "none"
@@ -62,7 +63,7 @@
 
 disable_3d = "yes"               # Desactiva 3D (ahorro ~10-15 MB)
 disable_advanced_gui = "no"      # Mantén "no" a menos que no uses GUI avanzada
-lto = "thin"                     # LTO thin — buen balance
+lto = "full"                     # LTO full — compatible con GCC, MSVC y LLVM. Para thin necesitas clang (use_llvm=yes)
 optimize = "speed"               # Prioriza velocidad de ejecución
 debug_symbols = "no"             # Sin símbolos de debug en release
 separate_debug_symbols = "yes"   # Pero extráelos por si acaso

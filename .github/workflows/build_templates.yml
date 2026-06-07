@@ -144,6 +144,10 @@ jobs:
           }
         shell: pwsh
 
+      - name: Install scons
+        run: pip install scons
+        shell: pwsh
+
       - name: Setup Visual Studio Dev Shell
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -208,28 +212,66 @@ jobs:
         run: |
           brew install scons yasm
 
-      - name: Build macOS Release Template
+      - name: Build macOS Release Template (x86_64)
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            arch=universal $BP \
+            arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
-      - name: Build macOS Debug Template
+      - name: Build macOS Release Template (arm64)
+        run: |
+          cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          scons platform=macos target=template_release production=yes \
+            arch=arm64 $BP \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Build macOS Debug Template (x86_64)
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            arch=universal $BP \
+            arch=x86_64 $BP \
+            jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      - name: Build macOS Debug Template (arm64)
+        run: |
+          cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          scons platform=macos target=template_debug production=yes \
+            arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Package macOS templates into .app bundles
         run: |
           set -euo pipefail
           cd godot
+
+          # Crear binarios universales con lipo (x86_64 + arm64)
+          for flavor in release debug; do
+            x86="bin/godot.macos.template_${flavor}.x86_64"
+            arm="bin/godot.macos.template_${flavor}.arm64"
+            univ="bin/godot.macos.template_${flavor}.universal"
+            if [ -f "$x86" ] && [ -f "$arm" ]; then
+              lipo -create "$x86" "$arm" -output "$univ"
+              echo "Universal binary created for ${flavor}"
+            elif [ -f "$x86" ]; then
+              cp "$x86" "$univ"
+              echo "Only x86_64 available for ${flavor}"
+            elif [ -f "$arm" ]; then
+              cp "$arm" "$univ"
+              echo "Only arm64 available for ${flavor}"
+            else
+              echo "WARNING: No binary found for ${flavor}, skipping"
+              continue
+            fi
+          done
 
           # macOS .app bundle structure que Godot espera en macos_release.zip / macos_debug.zip
           for flavor in release debug; do
@@ -568,7 +610,7 @@ PLIST
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
             **Plataformas:** Linux, Windows, macOS, Android, iOS, Web
-            **Perfil custom.py:** `disable_3d=yes`, `lto=thin`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
+            **Perfil custom.py:** `disable_3d=yes`, `lto=full`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: false
