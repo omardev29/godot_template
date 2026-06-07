@@ -84,15 +84,21 @@ Proyecto > Herramientas > Editor de configuración de compilación del motor
 
 ---
 
-## Uso diario
+## Uso
+### Compilar el motor (1 vez por versión mayor de Godot)
+```
+Actions → Build Export Templates → Run workflow
+  godot_version: 4.6-stable
+```
 
-### Compilar export templates (1 vez por versión de Godot)
+### Compilar export templates (1 vez por proyecto o cambios grandes en el como una nueva versión)
 
 ```
 Actions → Build Export Templates → Run workflow
   godot_version: 4.6-stable
   build_profile_path: profile.gdbuild  (opcional)
 ```
+
 
 ### Exportar el juego
 
