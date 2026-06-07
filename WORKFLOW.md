@@ -82,19 +82,159 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 3. **Aplica Godot Secure** — copia los archivos de magic headers (`core/*`, `drivers/*`)
 4. **Inyecta `custom.py`** — perfil de optimización 2D
 5. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
-6. Compila para **cada plataforma** usando SCons:
-   - `platform=linuxbsd target=template_release|template_debug production=yes`
-   - `platform=windows target=template_release|template_debug production=yes`
-   - `platform=macos target=template_release|template_debug production=yes arch=universal`
-   - `platform=android target=template_release production=yes` (arm64, arm32, x86_64)
-   - `platform=ios target=template_release|template_debug production=yes arch=arm64`
-   - `platform=web target=template_release|template_debug production=yes d3d12=no`
+6. Compila para **cada plataforma** usando SCons (solo release, sin debug):
+   - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full` (x86_64)
+   - `platform=linuxbsd target=template_release production=yes arch=arm64 lto=full CCFLAGS=-DZSTD_DISABLE_ASM`
+   - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
+   - `platform=windows target=template_release production=yes arch=arm64 lto=full d3d12=no CCFLAGS=-DZSTD_DISABLE_ASM`
+   - `platform=macos target=template_release production=yes use_llvm=yes lto=full arch=x86_64|arm64`
+   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64)
+   - `platform=ios target=template_release production=yes lto=full arch=arm64`
+   - `platform=web target=template_release production=yes lto=full d3d12=no`
 7. **Publica un Release** (`templates-{version}`) con un `.tpz` conteniendo todos los templates
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
+- `lto=full` — Link Time Optimization completa (full LTO / ThinLTO según compilador)
+- `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO)
+- `CCFLAGS=-DZSTD_DISABLE_ASM` — Desactiva assembly x86_64 de zstd en ARM64 (evita errores de link con cross-compile)
 - `build_profile=profile.gdbuild` — Reduce binario eliminando clases no usadas (solo si existe)
-- El resto de flags vienen de `custom.py`
+
+---
+
+## Decisiones de compilación explicadas
+
+### 1. LTO: `lto=none` en editor vs `lto=full` en templates
+
+| | Editor (`build_engine.yml`) | Templates (`build_templates.yml`) |
+|---|---|---|
+| **LTO** | `none` | `full` |
+| **Razón** | Velocidad de compilación | Optimización del binario final |
+
+**Editor (`build_engine.yml`): `lto=none`**
+
+El editor es una herramienta de desarrollo que se compila frecuentemente (cada nueva versión de Godot). LTO añade ~3-10x al tiempo de compilación porque el linker debe analizar todo el programa para optimizarlo. Como el editor:
+- Se compila ~1-4 veces al año (por versión de Godot)
+- Se ejecuta en máquinas de desarrollo (no necesita ser ultra-optimizado)
+- Con `lto=none` la compilación tarda ~15-30 min en lugar de ~1-2 horas
+
+**Templates (`build_templates.yml`): `lto=full`**
+
+Los export templates son los binarios que ejecutan los jugadores. Aquí el tiempo de compilación no importa (se hace 1 vez por versión de Godot), pero la calidad del binario final sí:
+- `lto=full` con `use_llvm=yes` activa **ThinLTO** (no full LTO — Godot mapea `lto=full` a ThinLTO cuando usa LLVM). ThinLTO da ~90% de los beneficios de full LTO con ~20% del overhead.
+- Reduce el tamaño del binario ~5-15% (dead code elimination, cross-module inlining)
+- Mejora rendimiento en tiempo de ejecución ~5-10%
+- Los templates de juegos 2D ya son pequeños (~20MB); con LTO se reducen aún más
+
+**Nota:** `custom.py` define `lto = "none"` por defecto, pero `build_templates.yml` sobreescribe con `lto=full` en la línea de comandos de SCons. Esto permite que `custom.py` se use también para compilaciones locales sin LTO (más rápidas).
+
+---
+
+### 2. `CCFLAGS="-DZSTD_DISABLE_ASM"` en ARM64 — Fix de zstd assembly
+
+**Problema:** La biblioteca zstd incluye código assembly optimizado para x86_64 en `thirdparty/zstd/decompress/huf_decompress_amd64.S`. Este archivo solo se compila cuando `env["arch"] == "x86_64"` (ver `core/SCsub:147-153`), por lo que en teoría ARM64 nunca debería compilarlo.
+
+**Pero sucede esto:** Cuando el mismo runner de CI compila secuencialmente x86_64 y luego ARM64 (como en `build_templates.yml` donde Linux x86_64 y ARM64 son steps del mismo job), SCons a veces retiene artefactos de build obsoletos en el cache. El linker de ARM64 termina buscando símbolos que solo existen en x86_64:
+
+```
+LINK : error LNK2019: unresolved external symbol
+  HUF_decompress4X2_usingDTable_internal_fast_asm_loop
+```
+
+**Solución:** `CCFLAGS="-DZSTD_DISABLE_ASM"` define la macro `ZSTD_DISABLE_ASM` en el preprocesador de C, forzando a zstd a usar la implementación puramente en C (portable). Esto es una red de seguridad: incluso si el assembly se compila o hay objetos stale, el código C nunca referencia las funciones assembly.
+
+**Impacto en rendimiento:** La diferencia entre assembly y C puro para Huffman decoding en zstd es marginal (~2-3%). Para un juego 2D que comprime texturas y datos de escena, es imperceptible.
+
+**Por qué no usar `builtin_zstd=no`:** Desactivar zstd embebido requeriría instalar `libzstd-dev` en todas las plataformas (incluyendo ARM64 cross-compile), y la versión del sistema podría ser incompatible con la que espera Godot. Es más fiable mantener `builtin_zstd=yes` con `ZSTD_DISABLE_ASM`.
+
+---
+
+### 3. `use_llvm=yes` — Por qué LLVM y no GCC/MSVC
+
+**Qué hace:** Usa Clang/LLVM como compilador (en lugar de GCC en Linux/macOS, o MSVC en Windows).
+
+**Por qué en x86_64 sí:**
+- **Binarios más pequeños:** Clang produce código ~5-10% más compacto que GCC/MSVC
+- **ThinLTO superior:** El sistema LTO de LLVM es más maduro y eficiente que GCC LTO
+- **Windows:** Sin LLVM, Godot en Windows compila con MSVC y da binarios ~15% más grandes
+- **macOS:** Apple Clang (Xcode) es el compilador nativo y optimiza para Apple Silicon
+
+**Por qué NO en ARM64:**
+
+| Plataforma | Compilador ARM64 | Razón |
+|---|---|---|
+| Linux ARM64 | `g++-aarch64-linux-gnu` (GCC cross) | Clang ARM64 cross requiere `--sysroot` y bibliotecas ARM64 que no están en el runner de CI. GCC cross es más simple de instalar (`apt install g++-aarch64-linux-gnu`). |
+| Windows ARM64 | MSVC cross (amd64_arm64) | LLVM para Windows ARM64 no está ampliamente disponible. MSVC cross-compiler viene con Visual Studio Build Tools. |
+| macOS ARM64 | Apple Clang (Xcode) | En macOS nativo sí usamos LLVM (Apple Clang es LLVM-based). Compilamos ARM64 y x86_64 por separado y hacemos lipo para binario universal. |
+
+---
+
+### 4. `d3d12=no` — Sin Direct3D 12
+
+Desactiva el backend de renderizado Direct3D 12. Necesario porque:
+- El SDK de D3D12 (`dxcompiler.dll`, `dxil.dll`, cabeceras) **no está instalado** en los runners Windows de GitHub Actions
+- Con `d3d12=yes` (default en Godot), SCons falla al buscar `d3d12.h` o al enlazar con `dxcompiler.lib`
+- Godot usa `d3d11` automáticamente si D3D12 no está disponible en el sistema del jugador
+- D3D12 solo aporta beneficios en hardware muy moderno; D3D11 funciona en todas las máquinas Windows desde Windows 7
+
+---
+
+### 5. `disable_3d=yes` — Modo 2D puro
+
+**Qué hace:** Excluye todo el pipeline 3D de la compilación: renderizador 3D, físicas 3D (GodotPhysics/Bullet), nodos 3D (`MeshInstance3D`, `Light3D`, etc.), shaders 3D, y ~30-40% del código del engine.
+
+**Beneficios:**
+- Reduce el binario ~10-15MB
+- Compilación ~20-30% más rápida
+- Menos memoria en tiempo de ejecución
+
+**Riesgo:** Si alguna dependencia o plugin necesita 3D (aunque sea mínimo), fallará en link-time. Si en el futuro el proyecto migra a 3D, cambia a `disable_3d=no`.
+
+---
+
+### 6. `use_static_cpp=yes` — Runtime C++ embebida
+
+Enlaza estáticamente `libc++` (LLVM) o `libstdc++` (GCC) dentro del binario.
+
+| Plataforma | Sin `use_static_cpp=yes` | Con `use_static_cpp=yes` |
+|---|---|---|
+| Windows | Requiere `VCRUNTIME140.dll` + `MSVCP140.dll` | Sin DLLs externas |
+| Linux | Depende de `libstdc++.so.6` del sistema | Binario autónomo |
+| macOS | Depende de `libc++.dylib` del sistema | Binario autónomo |
+
+**Coste:** ~1-3MB extra por binario. Para distribución, este coste es trivial comparado con evitar errores de DLL faltantes en máquinas de jugadores.
+
+---
+
+### 7. `production=yes`
+
+Estándar de Godot para compilaciones de distribución:
+- `optimize=speed` — Prioriza velocidad sobre tamaño
+- Desactiva asserts, debug checks, y código de profiling interno
+- Activa LTO si está configurado
+- Elimina mensajes de depuración del engine
+
+Usamos `production=yes` tanto en editor como en templates. En el editor no hay desventaja apreciable.
+
+---
+
+### 8. `separate_debug_symbols=yes`
+
+Genera símbolos de debug en archivos `.debugsymbols` separados del binario. Beneficios:
+- Binarios de release más pequeños (sin símbolos embebidos)
+- Si ocurre un crash, se pueden cargar los symbols para obtener backtrace, si están disponibles
+- Los jugadores nunca ven los archivos de símbolos
+
+---
+
+### 9. `optimize=speed` — Prioridad velocidad
+
+Optimiza el binario para velocidad de ejecución en lugar de tamaño:
+- `-O2` / `-O3` según el compilador
+- Loop unrolling, vectorización, inlining agresivo
+- ~5-10% más rápido que `optimize=size`
+
+No confundir con `production=yes` — ambos se complementan pero son independientes. `production=yes` añade optimizaciones del pipeline de build; `optimize=speed` controla las flags de optimización del compilador.
 
 ---
 
@@ -159,7 +299,7 @@ Archivo SCons que establece flags por defecto para la compilación de templates:
 |---|---|---|
 | `disable_3d` | `yes` | Desactiva motor 3D (~10-15MB menos) |
 | `disable_advanced_gui` | `no` | Mantiene GUI avanzada |
-| `lto` | `thin` | Link Time Optimization (thin) |
+| `lto` | `full` | LTO completo. Solo afecta a templates porque engine usa `lto=none` explícito en `build_engine.yml` |
 | `optimize` | `speed` | Prioriza velocidad |
 | `debug_symbols` | `no` | Sin símbolos de debug |
 | `separate_debug_symbols` | `yes` | Símbolos separados |

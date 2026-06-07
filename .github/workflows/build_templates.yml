@@ -90,7 +90,7 @@ jobs:
             BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
           fi
           scons platform=linuxbsd target=template_release production=yes \
-            use_llvm=yes \
+            use_llvm=yes lto=full \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -102,7 +102,8 @@ jobs:
             BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
           fi
           scons platform=linuxbsd target=template_release production=yes \
-            arch=arm64 \
+            arch=arm64 lto=full \
+            CCFLAGS="-DZSTD_DISABLE_ASM" \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -167,7 +168,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            use_llvm=yes `
+            use_llvm=yes lto=full `
             d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
@@ -183,8 +184,8 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            arch=arm64 `
-            d3d12=no $bp `
+            arch=arm64 lto=full `
+            CCFLAGS="-DZSTD_DISABLE_ASM" $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -239,7 +240,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes \
+            use_llvm=yes lto=full \
             arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -249,7 +250,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes \
+            use_llvm=yes lto=full \
             arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -374,7 +375,7 @@ PLIST
           for arch in arm64 arm32 x86_64; do
             echo "Construyendo android release arch=$arch ..."
             scons platform=android target=template_release production=yes \
-              arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
+              arch=$arch lto=full $BP jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
           done
 
       - name: Generate Android APK templates (Gradle)
@@ -432,7 +433,7 @@ PLIST
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 lto=full $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Package iOS template into ios.zip
         run: |
@@ -497,7 +498,7 @@ PLIST
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_release production=yes \
-            d3d12=no $BP jobs=$(nproc) 2>&1
+            lto=full d3d12=no $BP jobs=$(nproc) 2>&1
 
       - name: Upload Web Templates
         uses: actions/upload-artifact@v4
@@ -598,7 +599,7 @@ PLIST
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
             **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web
-            **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `lto=none`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
+            **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (sobreescribe custom.py)
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: false

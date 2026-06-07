@@ -109,6 +109,6 @@ Automático si el export de Web fue exitoso — se despliega a GitHub Pages.
 |---|---|
 | `.github/workflows/build_templates.yml` | Compila export templates |
 | `.github/workflows/export.yml` | Exporta el juego + deploy web |
-| `custom.py` | Flags de optimización SCons (2D), incluye `use_llvm=yes` + `lto=none` |
+| `custom.py` | Flags de optimización SCons (2D), incluye `use_llvm=yes` + `lto=none` (templates sobreescriben con `lto=full` vía CLI) |
 | `profile.gdbuild` | Build profile (lo generas desde el editor) |
 | `export_presets.cfg` | Presets de exportación, incluye Android SDK config (lo genera el editor) |

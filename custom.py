@@ -64,7 +64,7 @@
 disable_3d = "yes"               # Desactiva 3D (ahorro ~10-15 MB)
 disable_advanced_gui = "no"      # Mantén "no" a menos que no uses GUI avanzada
 use_llvm = "yes"                 # LLVM/clang mejora tiempos de compilación en Godot
-lto = "none"                     # Sin LTO — compilación más rápida
+lto = "full"                     # LTO completo (solo aplica a templates; engine usa lto=none vía CLI)
 optimize = "speed"               # Prioriza velocidad de ejecución
 debug_symbols = "no"             # Sin símbolos de debug en release
 separate_debug_symbols = "yes"   # Pero extráelos por si acaso
