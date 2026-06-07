@@ -27,7 +27,21 @@ Necesitas **2 repositorios**:
 |---|---|
 | `GODOT_CUSTOM_TOKEN` | PAT con scope `repo` |
 
-### 3. Export Presets (desde el editor de Godot)
+### 3. Android SDK (solo para export Android)
+
+El workflow de export necesita el Android SDK para firmar y alinear el APK.
+En CI se instala automáticamente, pero el `export_presets.cfg` debe tener el SDK configurado:
+
+1. Abre **Proyecto > Exportar...** y selecciona el preset **Android**
+2. En la pestaña **Opciones**, ve a la sección **"Advanced Options"**
+3. Configura `ANDROID_HOME` como variable de entorno (el CI la define automáticamente)
+4. Si el preset pide SDK paths explícitos, déjalos vacíos o usa rutas relativas
+5. Commitea el `export_presets.cfg`
+
+> El NDK no es necesario para export (solo para compilar templates). La firma
+> del APK usa `apksigner` y `zipalign` del SDK build-tools.
+
+### 4. Export Presets (desde el editor de Godot)
 
 ```
 Proyecto > Exportar...
@@ -40,7 +54,7 @@ Proyecto > Exportar...
 
 Los nombres deben coincidir exactamente. Commitea el `export_presets.cfg` generado.
 
-### 4. Build Profile (opcional, reduce tamaño del binario)
+### 5. Build Profile (opcional, reduce tamaño del binario)
 
 ```
 Proyecto > Herramientas > Editor de configuración de compilación del motor
@@ -95,6 +109,6 @@ Automático si el export de Web fue exitoso — se despliega a GitHub Pages.
 |---|---|
 | `.github/workflows/build_templates.yml` | Compila export templates |
 | `.github/workflows/export.yml` | Exporta el juego + deploy web |
-| `custom.py` | Flags de optimización SCons (2D) |
+| `custom.py` | Flags de optimización SCons (2D), incluye `use_llvm=yes` + `lto=thin` |
 | `profile.gdbuild` | Build profile (lo generas desde el editor) |
-| `export_presets.cfg` | Presets de exportación (lo genera el editor) |
+| `export_presets.cfg` | Presets de exportación, incluye Android SDK config (lo genera el editor) |

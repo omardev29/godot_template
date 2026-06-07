@@ -63,7 +63,8 @@
 
 disable_3d = "yes"               # Desactiva 3D (ahorro ~10-15 MB)
 disable_advanced_gui = "no"      # Mantén "no" a menos que no uses GUI avanzada
-lto = "full"                     # LTO full — compatible con GCC, MSVC y LLVM. Para thin necesitas clang (use_llvm=yes)
+use_llvm = "yes"                 # ThinLTO requiere LLVM/clang
+lto = "thin"                     # ThinLTO — más rápido de compilar que full
 optimize = "speed"               # Prioriza velocidad de ejecución
 debug_symbols = "no"             # Sin símbolos de debug en release
 separate_debug_symbols = "yes"   # Pero extráelos por si acaso
