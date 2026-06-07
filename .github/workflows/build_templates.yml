@@ -90,7 +90,7 @@ jobs:
             BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
           fi
           scons platform=linuxbsd target=template_release production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -102,7 +102,7 @@ jobs:
             BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
           fi
           scons platform=linuxbsd target=template_debug production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -164,7 +164,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            use_llvm=yes lto=thin `
+            use_llvm=yes `
             d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
@@ -175,7 +175,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_debug production=yes `
-            use_llvm=yes lto=thin `
+            use_llvm=yes `
             d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
@@ -231,7 +231,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -241,7 +241,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -251,7 +251,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -261,7 +261,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            use_llvm=yes lto=thin \
+            use_llvm=yes \
             arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -644,7 +644,7 @@ PLIST
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
             **Plataformas:** Linux, Windows, macOS, Android, iOS, Web
-            **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `lto=thin`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
+            **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `lto=none`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: false

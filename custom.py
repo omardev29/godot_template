@@ -63,8 +63,8 @@
 
 disable_3d = "yes"               # Desactiva 3D (ahorro ~10-15 MB)
 disable_advanced_gui = "no"      # Mantén "no" a menos que no uses GUI avanzada
-use_llvm = "yes"                 # ThinLTO requiere LLVM/clang
-lto = "thin"                     # ThinLTO — más rápido de compilar que full
+use_llvm = "yes"                 # LLVM/clang mejora tiempos de compilación en Godot
+lto = "none"                     # Sin LTO — compilación más rápida
 optimize = "speed"               # Prioriza velocidad de ejecución
 debug_symbols = "no"             # Sin símbolos de debug en release
 separate_debug_symbols = "yes"   # Pero extráelos por si acaso
