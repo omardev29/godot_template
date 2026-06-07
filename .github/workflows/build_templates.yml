@@ -289,17 +289,17 @@ jobs:
             chmod +x "$app/Contents/MacOS/Godot"
 
             # Info.plist mínimo — el editor lo sobreescribe al exportar
-            cat > "$app/Contents/Info.plist" <<-PLIST
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0"><dict>
-              <key>CFBundleExecutable</key><string>Godot</string>
-              <key>CFBundleIdentifier</key><string>org.godotengine.godot</string>
-              <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-              <key>CFBundlePackageType</key><string>APPL</string>
-              <key>CFBundleShortVersionString</key><string>${GODOT_VERSION}</string>
-            </dict></plist>
-PLIST
+            {
+              echo '<?xml version="1.0" encoding="UTF-8"?>'
+              echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+              echo '<plist version="1.0"><dict>'
+              echo '  <key>CFBundleExecutable</key><string>Godot</string>'
+              echo '  <key>CFBundleIdentifier</key><string>org.godotengine.godot</string>'
+              echo '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>'
+              echo '  <key>CFBundlePackageType</key><string>APPL</string>'
+              echo '  <key>CFBundleShortVersionString</key><string>'"${GODOT_VERSION}"'</string>'
+              echo '</dict></plist>'
+            } > "$app/Contents/Info.plist"
             echo "APPL????" > "$app/Contents/PkgInfo"
 
             # Copiar icono si existe en el source
