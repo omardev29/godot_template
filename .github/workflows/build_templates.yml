@@ -380,8 +380,20 @@ jobs:
         run: |
           cd godot/platform/android/java
           ./gradlew generateGodotTemplates 2>&1 || echo "WARNING: Gradle generateGodotTemplates falló"
-          echo "APKs generados:"
-          ls -la ../../bin/android_*.apk 2>/dev/null || echo "No se encontraron APKs"
+          echo "=== Buscando APKs ==="
+          find ../../.. -name "*.apk" -maxdepth 6 2>/dev/null || echo "No se encontraron APKs"
+          # Copiar cualquier APK encontrado a godot/bin/ con nombres canónicos
+          mkdir -p ../../bin
+          for apk in $(find ../../.. -name "android_release.apk" -maxdepth 6 2>/dev/null); do
+            cp "$apk" ../../bin/android_release.apk
+            echo "Copiado: $apk → ../../bin/android_release.apk"
+          done
+          for apk in $(find ../../.. -name "android_debug.apk" -maxdepth 6 2>/dev/null); do
+            cp "$apk" ../../bin/android_debug.apk
+            echo "Copiado: $apk → ../../bin/android_debug.apk"
+          done
+          echo "=== APKs en bin/ ==="
+          ls -la ../../bin/android_*.apk 2>/dev/null || echo "WARNING: No hay APKs en bin/"
 
       - name: Upload Android Templates (APK)
         uses: actions/upload-artifact@v4
