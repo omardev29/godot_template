@@ -63,8 +63,7 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
-          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -130,8 +129,7 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          Copy-Item -Recurse -Force "godot-secure/core/*" "godot/core/"
-          Copy-Item -Recurse -Force "godot-secure/drivers/*" "godot/drivers/"
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           Remove-Item -Recurse -Force godot-secure
         shell: pwsh
 
@@ -197,8 +195,7 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
-          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -339,8 +336,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
-          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -405,8 +401,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
-          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
@@ -479,8 +474,7 @@ PLIST
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          cp -R godot-secure/core/* godot/core/ 2>/dev/null || true
-          cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
+          python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Stable-v4.6.x).py" godot/
           rm -rf godot-secure
 
       - name: Inject custom.py and .gdbuild
