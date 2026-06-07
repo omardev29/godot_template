@@ -103,7 +103,7 @@ jobs:
           fi
           scons platform=linuxbsd target=template_release production=yes \
             arch=arm64 lto=full \
-            CCFLAGS="-DZSTD_DISABLE_ASM" \
+            cppdefines=ZSTD_DISABLE_ASM \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -185,7 +185,7 @@ jobs:
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
             arch=arm64 lto=full `
-            CCFLAGS="-DZSTD_DISABLE_ASM" $bp `
+            $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 

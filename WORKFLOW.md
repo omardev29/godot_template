@@ -84,9 +84,9 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 5. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 6. Compila para **cada plataforma** usando SCons (solo release, sin debug):
    - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full` (x86_64)
-   - `platform=linuxbsd target=template_release production=yes arch=arm64 lto=full CCFLAGS=-DZSTD_DISABLE_ASM`
+    - `platform=linuxbsd target=template_release production=yes arch=arm64 lto=full cppdefines=ZSTD_DISABLE_ASM`
    - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
-   - `platform=windows target=template_release production=yes arch=arm64 lto=full d3d12=no CCFLAGS=-DZSTD_DISABLE_ASM`
+    - `platform=windows target=template_release production=yes arch=arm64 lto=full d3d12=no cppdefines=ZSTD_DISABLE_ASM`
    - `platform=macos target=template_release production=yes use_llvm=yes lto=full arch=x86_64|arm64`
    - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64)
    - `platform=ios target=template_release production=yes lto=full arch=arm64`
@@ -97,7 +97,7 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 - `production=yes` — Activa optimizaciones de producción
 - `lto=full` — Link Time Optimization completa (full LTO / ThinLTO según compilador)
 - `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO)
-- `CCFLAGS=-DZSTD_DISABLE_ASM` — Desactiva assembly x86_64 de zstd en ARM64 (evita errores de link con cross-compile)
+- `cppdefines=ZSTD_DISABLE_ASM` — Define `ZSTD_DISABLE_ASM` en ARM64 (evita que zstd referencie assembly x86_64 que no existe en cross-compile)
 - `build_profile=profile.gdbuild` — Reduce binario eliminando clases no usadas (solo si existe)
 
 ---
@@ -130,7 +130,7 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 
 ---
 
-### 2. `CCFLAGS="-DZSTD_DISABLE_ASM"` en ARM64 — Fix de zstd assembly
+### 2. `cppdefines=ZSTD_DISABLE_ASM` en ARM64 — Fix de zstd assembly
 
 **Problema:** La biblioteca zstd incluye código assembly optimizado para x86_64 en `thirdparty/zstd/decompress/huf_decompress_amd64.S`. Este archivo solo se compila cuando `env["arch"] == "x86_64"` (ver `core/SCsub:147-153`), por lo que en teoría ARM64 nunca debería compilarlo.
 
@@ -141,7 +141,19 @@ LINK : error LNK2019: unresolved external symbol
   HUF_decompress4X2_usingDTable_internal_fast_asm_loop
 ```
 
-**Solución:** `CCFLAGS="-DZSTD_DISABLE_ASM"` define la macro `ZSTD_DISABLE_ASM` en el preprocesador de C, forzando a zstd a usar la implementación puramente en C (portable). Esto es una red de seguridad: incluso si el assembly se compila o hay objetos stale, el código C nunca referencia las funciones assembly.
+**Solución:** `cppdefines=ZSTD_DISABLE_ASM` (variable minúscula de Godot 4, ver `SConstruct:348`) define la macro `ZSTD_DISABLE_ASM` en el preprocesador de C, forzando a zstd a usar la implementación puramente en C (portable). Esto es una red de seguridad: incluso si el assembly se compila o hay objetos stale, el código C nunca referencia las funciones assembly.
+
+**Nota técnica:** Godot 4 usa variables SCons **minúsculas** para opciones de usuario (`ccflags`, `cppdefines`). Usar `CCFLAGS=` (mayúscula) bypassa el sistema y el define nunca llega al compilador:
+
+```python
+# SConstruct:348-349 — Godot define variables minúsculas
+opts.Add("cppdefines", "Custom defines for the pre-processor")
+opts.Add("ccflags", "Custom flags for both the C and C++ compilers")
+
+# SConstruct:628-629 — Godot aplica las variables al environment
+env.Append(CPPDEFINES=env.get("cppdefines", "").split())
+env.Append(CCFLAGS=env.get("ccflags", "").split())
+```
 
 **Impacto en rendimiento:** La diferencia entre assembly y C puro para Huffman decoding en zstd es marginal (~2-3%). Para un juego 2D que comprime texturas y datos de escena, es imperceptible.
 
