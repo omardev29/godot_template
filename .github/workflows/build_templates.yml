@@ -8,16 +8,51 @@ on:
         required: true
         type: string
         default: '4.6-stable'
+      build_profile_path:
+        description: 'Path to .gdbuild (relative to repo root), generated via Project > Tools > Engine Compilation Configuration Editor'
+        required: false
+        type: string
+        default: ''
 
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
   GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
+  BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
 
 jobs:
+  resolve-gdbuild:
+    name: Resolve build profile
+    runs-on: ubuntu-latest
+    outputs:
+      exists: ${{ steps.check.outputs.exists }}
+      path: ${{ steps.check.outputs.path }}
+    steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+
+      - name: Check for .gdbuild file
+        id: check
+        run: |
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "${{ env.BUILD_PROFILE }}" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "path=$(realpath "${{ env.BUILD_PROFILE }}")" >> $GITHUB_OUTPUT
+            echo "Build profile found at ${{ env.BUILD_PROFILE }}"
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "No build profile specified or file not found"
+          fi
+        shell: bash
+
   build-templates-linux:
     name: Linux Templates
+    needs: resolve-gdbuild
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -32,12 +67,13 @@ jobs:
           cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
           rm -rf godot-secure
 
-      - name: Inject custom.py (2D optimization profile)
+      - name: Inject custom.py and .gdbuild
         run: |
-          # Download custom.py from this repo's main branch
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          echo "Applied custom.py:"
-          cat godot/custom.py
+          cp project/custom.py godot/custom.py
+          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile injected"
+          fi
 
       - name: Install Dependencies
         run: |
@@ -49,13 +85,23 @@ jobs:
       - name: Build Linux Release Template
         run: |
           cd godot
+          BUILD_PROFILE_FLAG=""
+          if [ -f profile.gdbuild ]; then
+            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
+          fi
           scons platform=linuxbsd target=template_release production=yes \
+            $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
       - name: Build Linux Debug Template
         run: |
           cd godot
+          BUILD_PROFILE_FLAG=""
+          if [ -f profile.gdbuild ]; then
+            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
+          fi
           scons platform=linuxbsd target=template_debug production=yes \
+            $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
       - name: Upload Linux Templates
@@ -66,8 +112,14 @@ jobs:
 
   build-templates-windows:
     name: Windows Templates
+    needs: resolve-gdbuild
     runs-on: windows-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -83,10 +135,13 @@ jobs:
           Remove-Item -Recurse -Force godot-secure
         shell: pwsh
 
-      - name: Inject custom.py (2D optimization profile)
+      - name: Inject custom.py and .gdbuild
         run: |
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          Get-Content godot/custom.py
+          Copy-Item -Force "project/custom.py" "godot/custom.py"
+          if (Test-Path "project/${{ env.BUILD_PROFILE }}") {
+            Copy-Item -Force "project/${{ env.BUILD_PROFILE }}" "godot/profile.gdbuild"
+            Write-Host "Build profile injected"
+          }
         shell: pwsh
 
       - name: Setup Visual Studio Dev Shell
@@ -95,14 +150,20 @@ jobs:
       - name: Build Windows Release Template
         run: |
           cd godot
+          $bp = ""
+          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
+            $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
       - name: Build Windows Debug Template
         run: |
           cd godot
+          $bp = ""
+          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_debug production=yes `
+            $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -114,8 +175,14 @@ jobs:
 
   build-templates-macos:
     name: macOS Templates
+    needs: resolve-gdbuild
     runs-on: macos-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -130,10 +197,12 @@ jobs:
           cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
           rm -rf godot-secure
 
-      - name: Inject custom.py
+      - name: Inject custom.py and .gdbuild
         run: |
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          cat godot/custom.py
+          cp project/custom.py godot/custom.py
+          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
 
       - name: Install Dependencies
         run: |
@@ -142,15 +211,19 @@ jobs:
       - name: Build macOS Release Template
         run: |
           cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            arch=universal \
+            arch=universal $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build macOS Debug Template
         run: |
           cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            arch=universal \
+            arch=universal $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Upload macOS Templates
@@ -161,8 +234,14 @@ jobs:
 
   build-templates-android:
     name: Android Templates
+    needs: resolve-gdbuild
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -177,29 +256,30 @@ jobs:
           cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
           rm -rf godot-secure
 
-      - name: Inject custom.py
+      - name: Inject custom.py and .gdbuild
         run: |
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          cat godot/custom.py
+          cp project/custom.py godot/custom.py
+          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
 
       - name: Install Dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qqq build-essential scons pkg-config openjdk-17-jdk \
-            yasm
+          sudo apt-get install -qqq build-essential scons pkg-config openjdk-17-jdk yasm
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Build Android Templates (arm64, arm32, x86_64)
+      - name: Build Android Templates
         run: |
           cd godot
-          scons platform=android target=template_release production=yes \
-            arch=arm64 jobs=$(nproc) 2>&1
-          scons platform=android target=template_release production=yes \
-            arch=arm32 jobs=$(nproc) 2>&1
-          scons platform=android target=template_release production=yes \
-            arch=x86_64 jobs=$(nproc) 2>&1
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          for arch in arm64 arm32 x86_64; do
+            scons platform=android target=template_release production=yes \
+              arch=$arch $BP jobs=$(nproc) 2>&1
+          done
 
       - name: Upload Android Templates
         uses: actions/upload-artifact@v4
@@ -209,8 +289,14 @@ jobs:
 
   build-templates-ios:
     name: iOS Templates
+    needs: resolve-gdbuild
     runs-on: macos-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -225,10 +311,12 @@ jobs:
           cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
           rm -rf godot-secure
 
-      - name: Inject custom.py
+      - name: Inject custom.py and .gdbuild
         run: |
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          cat godot/custom.py
+          cp project/custom.py godot/custom.py
+          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
 
       - name: Install Dependencies
         run: |
@@ -237,16 +325,18 @@ jobs:
       - name: Build iOS Release Template
         run: |
           cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build iOS Debug Template
         run: |
           cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_debug production=yes \
-            arch=arm64 \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Upload iOS Templates
         uses: actions/upload-artifact@v4
@@ -256,8 +346,14 @@ jobs:
 
   build-templates-web:
     name: Web Templates (WASM)
+    needs: resolve-gdbuild
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
       - name: Checkout Godot ${{ env.GODOT_VERSION }}
         uses: actions/checkout@v4
         with:
@@ -272,10 +368,12 @@ jobs:
           cp -R godot-secure/drivers/* godot/drivers/ 2>/dev/null || true
           rm -rf godot-secure
 
-      - name: Inject custom.py
+      - name: Inject custom.py and .gdbuild
         run: |
-          curl -sL "https://raw.githubusercontent.com/${{ github.repository }}/main/custom.py" -o godot/custom.py
-          cat godot/custom.py
+          cp project/custom.py godot/custom.py
+          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
 
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
@@ -286,17 +384,19 @@ jobs:
         run: |
           cd godot
           source emsdk_env.sh
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_release production=yes \
-            d3d12=no \
-            jobs=$(nproc) 2>&1
+            d3d12=no $BP jobs=$(nproc) 2>&1
 
       - name: Build Web Debug Template
         run: |
           cd godot
           source emsdk_env.sh
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_debug production=yes \
-            d3d12=no \
-            jobs=$(nproc) 2>&1
+            d3d12=no $BP jobs=$(nproc) 2>&1
 
       - name: Upload Web Templates
         uses: actions/upload-artifact@v4
@@ -307,6 +407,7 @@ jobs:
   create-release:
     name: Publish Templates Release
     needs:
+      - resolve-gdbuild
       - build-templates-linux
       - build-templates-windows
       - build-templates-macos
@@ -323,7 +424,6 @@ jobs:
       - name: Package templates into .tpz format
         run: |
           mkdir -p templates/${{ env.GODOT_VERSION }}
-          # Collect all .pck/. templates into the versioned directory
           Get-ChildItem -Recurse -Filter "*.template*" | Copy-Item -Destination "templates/${{ env.GODOT_VERSION }}/" -Force
           Compress-Archive -Path "templates/*" -DestinationPath "Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz" -Force
         shell: pwsh
@@ -337,9 +437,7 @@ jobs:
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
             **Plataformas:** Linux, Windows, macOS, Android, iOS, Web
-
-            **Perfil custom.py:** `disable_3d=yes`, `lto=thin`, `optimize=speed`,
-            `use_static_cpp=yes`, `production=yes`
+            **Perfil custom.py:** `disable_3d=yes`, `lto=thin`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
           files: |
             Godot_v${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: true
