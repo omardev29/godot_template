@@ -57,7 +57,7 @@ jobs:
   export-game:
     name: Export ${{ matrix.name }}
     needs: resolve-config
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -66,27 +66,44 @@ jobs:
             extension: exe
             artifact_name: game-windows
             preset: Windows
-            godot_bin: godot.windows.editor.x86_64.exe
+            godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
+          - name: Windows ARM64
+            extension: exe
+            artifact_name: game-windows-arm64
+            preset: Windows ARM64
+            godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
           - name: Linux
             extension: x86_64
             artifact_name: game-linux
             preset: Linux
             godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
+          - name: Linux ARM64
+            extension: arm64
+            artifact_name: game-linux-arm64
+            preset: Linux ARM64
+            godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
           - name: macOS
             extension: zip
             artifact_name: game-macos
             preset: macOS
             godot_bin: godot.macos.editor.universal
+            os: macos-latest
           - name: Android
             extension: apk
             artifact_name: game-android
             preset: Android
             godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
           - name: Web
             extension: zip
             artifact_name: game-web
             preset: Web
             godot_bin: godot.linuxbsd.editor.x86_64
+            os: ubuntu-latest
 
     steps:
       - name: Checkout project
@@ -145,7 +162,11 @@ jobs:
           ver="${{ needs.resolve-config.outputs.godot_version }}"   # e.g. 4.6-stable
           ver_dir="${ver//-/.}"                                     # Godot espera 4.6.stable, no 4.6-stable
           repo="${{ needs.resolve-config.outputs.custom_repo }}"
-          tpl_dir="$HOME/.local/share/godot/export_templates/$ver_dir"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            tpl_dir="$HOME/Library/Application Support/Godot/export_templates/$ver_dir"
+          else
+            tpl_dir="$HOME/.local/share/godot/export_templates/$ver_dir"
+          fi
           mkdir -p "$tpl_dir"
 
           src=""
@@ -165,22 +186,22 @@ jobs:
           mkdir -p tpl-extracted
           unzip -o "$src"/*.tpz -d tpl-extracted
 
-          # Los binarios de SCons (godot.<plat>.template_*) NO son los nombres que Godot busca.
-          # Hay que renombrarlos a los nombres canonicos de los export templates.
+          # El tpz ya contiene los nombres canonicos (linux_release.x86_64, etc.)
+          # por el rename en build_templates.yml. Los copiamos directamente.
           shopt -s globstar nullglob
           for f in tpl-extracted/**/*; do
             [ -f "$f" ] || continue
             case "$(basename "$f")" in
-              godot.linuxbsd.template_release.x86_64)    cp "$f" "$tpl_dir/linux_release.x86_64" ;;
-              godot.linuxbsd.template_debug.x86_64)      cp "$f" "$tpl_dir/linux_debug.x86_64" ;;
-              godot.windows.template_release.x86_64.exe) cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
-              godot.windows.template_debug.x86_64.exe)   cp "$f" "$tpl_dir/windows_debug_x86_64.exe" ;;
-              godot.web.template_release.wasm32.zip)     cp "$f" "$tpl_dir/web_release.zip" ;;
-              godot.web.template_debug.wasm32.zip)       cp "$f" "$tpl_dir/web_debug.zip" ;;
-              # macOS: macos_*.zip con .app bundle adentro, ya funcional como template
-              # Android: android_*.apk (fat APK de Gradle), ya funcional como template
-              # iOS: ios_*.zip con binario suelto (NO es template completo de iOS, solo se copia para referencia)
-              *) cp "$f" "$tpl_dir/$(basename "$f")" ;;
+              linux_release.x86_64)          cp "$f" "$tpl_dir/linux_release.x86_64" ;;
+              linux_release.arm64)           cp "$f" "$tpl_dir/linux_release.arm64" ;;
+              windows_release_x86_64.exe)    cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
+              windows_release_arm64.exe)     cp "$f" "$tpl_dir/windows_release_arm64.exe" ;;
+              web_release.zip)               cp "$f" "$tpl_dir/web_release.zip" ;;
+              macos_*.zip)                   cp "$f" "$tpl_dir/$(basename "$f")" ;;
+              android_*.apk)                 cp "$f" "$tpl_dir/$(basename "$f")" ;;
+              ios_*.zip)                     cp "$f" "$tpl_dir/$(basename "$f")" ;;
+              version.txt)                   cp "$f" "$tpl_dir/version.txt" ;;
+              *)                             echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
             esac
           done
 
@@ -225,47 +246,4 @@ jobs:
           path: build/${{ matrix.artifact_name }}/
           compression-level: 9
 
-  deploy-web:
-    name: Deploy Web to GitHub Pages
-    needs: [resolve-config, export-game]
-    if: always() && contains(needs.export-game.result, 'success')
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Download Web build
-        uses: actions/download-artifact@v4
-        with:
-          pattern: game-web-*
-          path: web-build
-          merge-multiple: true
-        continue-on-error: true
 
-      - name: Check Web build exists
-        id: check_web
-        run: |
-          if ((Test-Path "web-build") -and ((Get-ChildItem "web-build").Count -gt 0)) {
-            echo "exists=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } else {
-            echo "exists=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
-        shell: pwsh
-
-      - name: Setup Pages
-        if: steps.check_web.outputs.exists == 'true'
-        uses: actions/configure-pages@v5
-
-      - name: Upload Pages artifact
-        if: steps.check_web.outputs.exists == 'true'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: web-build
-
-      - name: Deploy to GitHub Pages
-        if: steps.check_web.outputs.exists == 'true'
-        id: deployment
-        uses: actions/deploy-pages@v4

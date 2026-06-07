@@ -43,16 +43,28 @@ En CI se instala automáticamente, pero el `export_presets.cfg` debe tener el SD
 
 ### 4. Export Presets (desde el editor de Godot)
 
+Crea un preset por cada plataforma que quieras exportar.
+**Los nombres deben coincidir EXACTAMENTE** con los del workflow.
+
 ```
 Proyecto > Exportar...
-  → Añade preset: "Windows"
-  → Añade preset: "Linux/X11"
-  → Añade preset: "macOS"
-  → Añade preset: "Android"
-  → Añade preset: "Web"
+  → Añade → "Windows"          (Windows x86_64)
+  → Añade → "Windows ARM64"    (Windows ARM64)
+  → Añade → "Linux"            (Linux x86_64)
+  → Añade → "Linux ARM64"      (Linux ARM64)
+  → Añade → "macOS"            (macOS universal)
+  → Añade → "Android"          (Android fat APK)
+  → Añade → "Web"              (Web WASM)
 ```
 
-Los nombres deben coincidir exactamente. Commitea el `export_presets.cfg` generado.
+En cada preset:
+- **Export Path**: pon cualquier ruta (el workflow la sobreescribe)
+- **Runnable**: no importa si usas `--export-release`
+- No hace falta configurar nada más en los presets Linux y Windows
+- **Android**: en Opciones → "Advanced Options", deja `ANDROID_HOME` vacío (el CI lo define)
+- **macOS**: el workflow crea un .zip sin firmar; si necesitas notarización, configúralo después
+
+Commitea el `export_presets.cfg` generado.
 
 ### 5. Build Profile (opcional, reduce tamaño del binario)
 
@@ -87,10 +99,6 @@ Opción B — Manual:
 ```
 Actions → Export Game → Run workflow
 ```
-
-### Deploy Web
-
-Automático si el export de Web fue exitoso — se despliega a GitHub Pages.
 
 ---
 
