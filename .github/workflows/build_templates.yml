@@ -152,11 +152,8 @@ jobs:
         run: pip install scons
         shell: pwsh
 
-      - name: Install LLVM/Clang (required for ThinLTO)
-        run: |
-          choco install llvm --no-progress 2>&1
-          $llvmBin = "$env:ProgramFiles\LLVM\bin"
-          echo "PATH=$llvmBin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install MinGW
+        run: choco install mingw --no-progress 2>&1
         shell: pwsh
 
       - name: Setup Visual Studio Dev Shell
@@ -165,11 +162,11 @@ jobs:
       - name: Build Windows Release Template
         run: |
           cd godot
+          $env:PYTHONUTF8 = '1'
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            use_llvm=yes lto=full `
-            d3d12=no $bp `
+            lto=full d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -181,11 +178,11 @@ jobs:
       - name: Build Windows ARM64 Release Template
         run: |
           cd godot
+          $env:PYTHONUTF8 = '1'
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            arch=arm64 lto=full `
-            $bp `
+            arch=arm64 lto=full $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -490,6 +487,11 @@ jobs:
         uses: mymindstorm/setup-emsdk@v14
         with:
           version: latest
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq scons
 
       - name: Build Web Release Template
         run: |
