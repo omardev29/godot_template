@@ -157,7 +157,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            $bp `
+            d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -167,7 +167,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_debug production=yes `
-            $bp `
+            d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -207,6 +207,14 @@ jobs:
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
           fi
 
+      - name: Install Vulkan SDK (MoltenVK)
+        run: |
+          curl -L -o vulkansdk.dmg https://sdk.lunarg.com/sdk/download/latest/mac/vulkan-sdk.dmg
+          hdiutil attach vulkansdk.dmg -nobrowse -quiet
+          /Volumes/vulkansdk/InstallVulkan.app/Contents/MacOS/InstallVulkan --root ~/VulkanSDK --accept-licenses
+          hdiutil detach /Volumes/vulkansdk -quiet
+          echo "VULKAN_SDK_PATH=$HOME/VulkanSDK/macOS" >> $GITHUB_ENV
+
       - name: Install Dependencies
         run: |
           brew install scons yasm
@@ -217,7 +225,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            arch=x86_64 $BP \
+            vulkan_sdk_path=$VULKAN_SDK_PATH arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build macOS Release Template (arm64)
@@ -226,7 +234,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            arch=arm64 $BP \
+            vulkan_sdk_path=$VULKAN_SDK_PATH arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build macOS Debug Template (x86_64)
@@ -235,7 +243,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            arch=x86_64 $BP \
+            vulkan_sdk_path=$VULKAN_SDK_PATH arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build macOS Debug Template (arm64)
@@ -244,7 +252,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_debug production=yes \
-            arch=arm64 $BP \
+            vulkan_sdk_path=$VULKAN_SDK_PATH arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Package macOS templates into .app bundles
