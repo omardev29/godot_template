@@ -41,30 +41,37 @@ En CI se instala automáticamente, pero el `export_presets.cfg` debe tener el SD
 > El NDK no es necesario para export (solo para compilar templates). La firma
 > del APK usa `apksigner` y `zipalign` del SDK build-tools.
 
-### 4. Export Presets (desde el editor de Godot)
+### 4. Export Presets (`export_presets.cfg`)
 
-Crea un preset por cada plataforma que quieras exportar.
-**Los nombres deben coincidir EXACTAMENTE** con los del workflow.
+El repositorio ya incluye un `export_presets.cfg` con los 8 presets preconfigurados:
 
-```
-Proyecto > Exportar...
-  → Añade → "Windows"          (Windows x86_64)
-  → Añade → "Windows ARM64"    (Windows ARM64)
-  → Añade → "Linux"            (Linux x86_64)
-  → Añade → "Linux ARM64"      (Linux ARM64)
-  → Añade → "macOS"            (macOS universal)
-  → Añade → "Android"          (Android fat APK)
-  → Añade → "Web"              (Web WASM)
-```
+| # | Nombre | Plataforma | ARQ |
+|---|---|---|---|
+| 0 | Android | Android | arm64-v8a |
+| 1 | Windows | Windows Desktop | x86_64 |
+| 2 | Web | Web | WASM32 |
+| 3 | Linux | Linux | x86_64 |
+| 4 | macOS | macOS | universal |
+| 5 | iOS | iOS | arm64 |
+| 6 | Linux ARM64 | Linux | arm64 |
+| 7 | Windows ARM64 | Windows Desktop | arm64 |
 
-En cada preset:
-- **Export Path**: pon cualquier ruta (el workflow la sobreescribe)
-- **Runnable**: no importa si usas `--export-release`
-- No hace falta configurar nada más en los presets Linux y Windows
-- **Android**: en Opciones → "Advanced Options", deja `ANDROID_HOME` vacío (el CI lo define)
-- **macOS**: el workflow crea un .zip sin firmar; si necesitas notarización, configúralo después
+Está basado en uno generado por Godot 4.6 limpio, con los nombres exactos que espera el workflow.
+Así no tienes que crearlos desde cero en cada proyecto nuevo.
 
-Commitea el `export_presets.cfg` generado.
+**⚠ Importante:** Si actualizas Godot a una versión **mayor** (ej. 4.6 → 4.7, o 4 → 5):
+1. Borra `export_presets.cfg`
+2. Ábrelo en el editor nuevo (`Proyecto > Exportar...`)
+3. Crea los 8 presets con los mismos nombres de la tabla de arriba
+4. En cada preset:
+   - **Export Path**: pon cualquier ruta (el workflow la sobreescribe)
+   - **Runnable**: no importa si usas `--export-release`
+   - No hace falta configurar nada más en los presets Linux y Windows
+   - **Android**: en Opciones → "Advanced Options", deja `ANDROID_HOME` vacío (el CI lo define)
+   - **macOS**: el workflow crea un .zip sin firmar; si necesitas notarización, configúralo después
+5. Commitea el nuevo `export_presets.cfg`
+
+Los presets de versiones mayores no son compatibles entre sí (cambian opciones internas).
 
 ### 5. Build Profile (opcional, reduce tamaño del binario)
 
