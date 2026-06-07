@@ -210,7 +210,7 @@ jobs:
       - name: Install Vulkan SDK (MoltenVK)
         run: |
           cd godot
-          bash misc/scripts/install_vulkan_sdk_macos.sh
+          bash misc/scripts/install_vulkan_sdk_macos.sh || true
 
       - name: Install Dependencies
         run: |
@@ -369,23 +369,43 @@ PLIST
           $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" --sdk_root=$ANDROID_SDK_ROOT 2>&1 || echo "NDK ya instalado o falló (non-fatal)"
           echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/$NDK_VER" >> $GITHUB_ENV
 
-      - name: Build Android Templates
+      - name: Build Android Release .so
         continue-on-error: true
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           for arch in arm64 arm32 x86_64; do
-            echo "Construyendo android arch=$arch ..."
+            echo "Construyendo android release arch=$arch ..."
             scons platform=android target=template_release production=yes \
-              arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android arch=$arch falló"
+              arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
           done
 
-      - name: Upload Android Templates
+      - name: Build Android Debug .so
+        continue-on-error: true
+        run: |
+          cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          for arch in arm64 arm32 x86_64; do
+            echo "Construyendo android debug arch=$arch ..."
+            scons platform=android target=template_debug production=yes \
+              arch=$arch $BP jobs=$(nproc) 2>&1 || echo "WARNING: android debug arch=$arch falló"
+          done
+
+      - name: Generate Android APK templates (Gradle)
+        continue-on-error: true
+        run: |
+          cd godot/platform/android/java
+          ./gradlew generateGodotTemplates 2>&1 || echo "WARNING: Gradle generateGodotTemplates falló"
+          echo "APKs generados:"
+          ls -la ../../bin/android_*.apk 2>/dev/null || echo "No se encontraron APKs"
+
+      - name: Upload Android Templates (APK)
         uses: actions/upload-artifact@v4
         with:
           name: templates-android
-          path: godot/bin/godot.android.template*
+          path: godot/bin/android_*.apk
           if-no-files-found: warn
 
   build-templates-ios:
@@ -547,7 +567,7 @@ PLIST
 
           # Los artifacts de Linux/Windows suben los binarios directos (godot.*.template*)
           echo "=== Buscando binarios ==="
-          find . -type f \( -name "godot.*.template*" -o -name "*.tpz" -o -name "macos_*.zip" -o -name "ios_*.zip" \) ! -name "*.pdb" ! -name "*.debugsymbols" -print
+          find . -type f \( -name "godot.*.template*" -o -name "*.tpz" -o -name "macos_*.zip" -o -name "ios_*.zip" -o -name "android_*.apk" \) ! -name "*.pdb" ! -name "*.debugsymbols" -print
 
           # Linux y Windows: binarios directos
           find . -type f -name "godot.linuxbsd.template*" ! -name "*.pdb" -exec cp {} tpz/ \; 2>/dev/null || true
@@ -561,7 +581,7 @@ PLIST
           find . -type f -name "ios_*.zip" -exec cp {} tpz/ \; 2>/dev/null || true
 
           # Android: copiar .apk si existen
-          find . -type f -name "godot.android.template*" -exec cp {} tpz/ \; 2>/dev/null || true
+          find . -type f -name "android_*.apk" -exec cp {} tpz/ \; 2>/dev/null || true
 
           echo "=== Archivos en tpz/ ==="
           ls -la tpz/ || echo "(vacio)"
@@ -589,9 +609,9 @@ PLIST
             base=$(basename "$f")
             echo "  $base listo"
           done
-          # Android .apk
-          for f in tpz/godot.android.template_release.*.apk; do
-            [ -f "$f" ] && arch=$(echo "$f" | sed 's/.*template_release\.\(.*\)\.apk/\1/') && mv "$f" "tpz/android_release.${arch}.apk" || true
+          # Android .apk (fat APKs de Gradle, ya en formato canónico)
+          for f in tpz/android_release.apk tpz/android_debug.apk; do
+            [ -f "$f" ] && echo "  $(basename "$f") listo" || true
           done
 
           # version.txt

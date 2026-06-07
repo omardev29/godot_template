@@ -177,9 +177,9 @@ jobs:
               godot.windows.template_debug.x86_64.exe)   cp "$f" "$tpl_dir/windows_debug_x86_64.exe" ;;
               godot.web.template_release.wasm32.zip)     cp "$f" "$tpl_dir/web_release.zip" ;;
               godot.web.template_debug.wasm32.zip)       cp "$f" "$tpl_dir/web_debug.zip" ;;
-              # NOTA: macOS (macos.zip), Android (android_*.apk + android_source.zip) e iOS (ios.zip)
-              # requieren un paso de empaquetado/ensamblado adicional que aun NO se hace aqui.
-              # Se copian tal cual para no perderlos, pero NO funcionaran como template hasta empaquetarlos.
+              # macOS: macos_*.zip con .app bundle adentro, ya funcional como template
+              # Android: android_*.apk (fat APK de Gradle), ya funcional como template
+              # iOS: ios_*.zip con binario suelto (NO es template completo de iOS, solo se copia para referencia)
               *) cp "$f" "$tpl_dir/$(basename "$f")" ;;
             esac
           done
@@ -198,6 +198,12 @@ jobs:
           Write-Host "::error→ Run build_templates workflow first to compile them."
           exit 1
         shell: pwsh
+
+      - name: Setup Android SDK (Android only)
+        if: matrix.name == 'Android'
+        uses: android-actions/setup-android@v3
+        with:
+          accept-licenses: true
 
       - name: Export ${{ matrix.name }}
         run: |
