@@ -19,13 +19,27 @@ Necesitas **2 repositorios**:
 |---|---|
 | `GODOT_CUSTOM_REPO` | `tu-user/godot_custom` |
 
-### 2. GitHub Secrets (solo si godot_custom está en OTRA cuenta)
+### 2. GitHub Secrets (necesario si godot_custom es privado)
 
 `Settings > Secrets and variables > Actions > Secrets`
 
+Si `godot_custom` es **privado**, el `GITHUB_TOKEN` por defecto **no puede** acceder a él.
+Necesitas crear un **PAT (Personal Access Token)** con scope `repo`:
+
+1. Ve a `github.com/settings/tokens` → `Generate new token (classic)`
+2. Selecciona scope `repo` (acceso completo a repos privados)
+3. Copia el token
+
 | Secret | Valor |
 |---|---|
-| `GODOT_CUSTOM_TOKEN` | PAT con scope `repo` |
+| `GODOT_CUSTOM_TOKEN` | El PAT que acabas de crear |
+
+> **Si godot_custom es público:** no necesitas este secret. El `GITHUB_TOKEN` del
+> workflow puede descargar releases de repos públicos sin problema.
+>
+> **Si godot_custom está en la MISMA cuenta que godot_template:** igual necesitas
+> el PAT. El `GITHUB_TOKEN` de cada repo solo tiene acceso a sí mismo, no a otros
+> repos privados de la misma cuenta.
 
 ### 3. Android SDK (solo para export Android)
 
