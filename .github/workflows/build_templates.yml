@@ -80,9 +80,9 @@ jobs:
           sudo apt-get install -qqq build-essential scons pkg-config libx11-dev libxcursor-dev \
             libxinerama-dev libgl1-mesa-dev libglu-dev libasound2-dev libpulse-dev \
             libudev-dev libxi-dev libxrandr-dev yasm libwayland-dev libdbus-1-dev \
-            llvm clang lld
+            llvm clang lld g++-aarch64-linux-gnu
 
-      - name: Build Linux Release Template
+      - name: Build Linux Release Template (x86_64)
         run: |
           cd godot
           BUILD_PROFILE_FLAG=""
@@ -91,6 +91,18 @@ jobs:
           fi
           scons platform=linuxbsd target=template_release production=yes \
             use_llvm=yes \
+            $BUILD_PROFILE_FLAG \
+            jobs=$(nproc) 2>&1
+
+      - name: Build Linux Release Template (ARM64)
+        run: |
+          cd godot
+          BUILD_PROFILE_FLAG=""
+          if [ -f profile.gdbuild ]; then
+            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
+          fi
+          scons platform=linuxbsd target=template_release production=yes \
+            arch=arm64 \
             $BUILD_PROFILE_FLAG \
             jobs=$(nproc) 2>&1
 
@@ -529,6 +541,7 @@ PLIST
           # Renombrar a los nombres canónicos que Godot espera en el .tpz
           # Linux
           [ -f tpz/godot.linuxbsd.template_release.x86_64 ] && mv tpz/godot.linuxbsd.template_release.x86_64 tpz/linux_release.x86_64 || true
+          [ -f tpz/godot.linuxbsd.template_release.arm64 ] && mv tpz/godot.linuxbsd.template_release.arm64 tpz/linux_release.arm64 || true
           # Windows
           [ -f tpz/godot.windows.template_release.x86_64.exe ] && mv tpz/godot.windows.template_release.x86_64.exe tpz/windows_release_x86_64.exe || true
           # Web
@@ -557,7 +570,7 @@ PLIST
           body: |
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
-            **Plataformas:** Linux, Windows, macOS, Android, iOS, Web
+            **Plataformas:** Linux (x86_64 + ARM64), Windows, macOS, Android, iOS, Web
             **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `lto=none`, `optimize=speed`, `use_static_cpp=yes`, `production=yes`
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
