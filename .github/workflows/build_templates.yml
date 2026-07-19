@@ -17,7 +17,12 @@ on:
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
   GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
+  GODOT_SECURE_SCRIPT: Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py
   BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
+  # Debe coincidir con get_ndk_version() de platform/android/detect.py de Godot 4.6
+  ANDROID_NDK_VERSION: '28.1.13356709'
+  # Godot 4.6 requiere Emscripten >= 4.0.0 (la CI oficial usa 4.0.11)
+  EMSDK_VERSION: '4.0.11'
 
 jobs:
   resolve-gdbuild:
@@ -25,7 +30,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       exists: ${{ steps.check.outputs.exists }}
-      path: ${{ steps.check.outputs.path }}
     steps:
       - name: Checkout project repo
         uses: actions/checkout@v4
@@ -35,11 +39,10 @@ jobs:
         run: |
           if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "${{ env.BUILD_PROFILE }}" ]; then
             echo "exists=true" >> $GITHUB_OUTPUT
-            echo "path=$(realpath "${{ env.BUILD_PROFILE }}")" >> $GITHUB_OUTPUT
             echo "Build profile found at ${{ env.BUILD_PROFILE }}"
           else
             echo "exists=false" >> $GITHUB_OUTPUT
-            echo "No build profile specified or file not found"
+            echo "No build profile specified or file not found — building full engine"
           fi
         shell: bash
 
@@ -63,15 +66,30 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
+          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
           rm -rf godot-secure
+          if [ -z "$(git -C godot status --porcelain)" ]; then
+            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          fi
+
+      # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
+      # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
+      # que el DTD de la distro no declara → miles de "validity error" y el build falla.
+      # El atributo es solo metadato de documentación; quitarlo es inofensivo.
+      - name: Fix wayland-scanner DTD validation (deprecated-since)
+        run: |
+          find godot/thirdparty/wayland godot/thirdparty/wayland-protocols \
+            -name '*.xml' -exec sed -i 's/ deprecated-since="[^"]*"//g' {} +
 
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
-            echo "Build profile injected"
+            echo "Build profile injected: ${{ env.BUILD_PROFILE }}"
+          else
+            echo "No build profile specified — building full engine"
           fi
 
       - name: Install Dependencies
@@ -82,36 +100,43 @@ jobs:
             libudev-dev libxi-dev libxrandr-dev yasm libwayland-dev libdbus-1-dev \
             llvm clang lld g++-aarch64-linux-gnu
 
+      # Con clang + LTO los .a intermedios contienen bitcode LLVM: hay que archivar
+      # con llvm-ar (detect.py solo cambia a gcc-ar para GCC) y enlazar con lld.
       - name: Build Linux Release Template (x86_64)
         run: |
           cd godot
-          BUILD_PROFILE_FLAG=""
-          if [ -f profile.gdbuild ]; then
-            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
-          fi
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
-            use_llvm=yes lto=full \
-            $BUILD_PROFILE_FLAG \
+            use_llvm=yes lto=full linker=lld \
+            AR=llvm-ar RANLIB=llvm-ranlib \
+            $BP \
             jobs=$(nproc) 2>&1
 
+      # detect.py de linuxbsd NO tiene cross-compile setup: sin ayuda usaría clang
+      # y produciría binarios x86_64 renombrados a arm64. Se fuerza GCC cross y se
+      # neutralizan sus gcc-ar/gcc-ranlib hardcodeados (necesarios para LTO).
       - name: Build Linux Release Template (ARM64)
         run: |
+          sudo ln -sf "$(which aarch64-linux-gnu-gcc-ar)" /usr/local/bin/gcc-ar
+          sudo ln -sf "$(which aarch64-linux-gnu-gcc-ranlib)" /usr/local/bin/gcc-ranlib
           cd godot
-          BUILD_PROFILE_FLAG=""
-          if [ -f profile.gdbuild ]; then
-            BUILD_PROFILE_FLAG="build_profile=profile.gdbuild"
-          fi
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
-            arch=arm64 lto=full \
+            arch=arm64 use_llvm=no lto=full \
+            CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ \
             cppdefines=ZSTD_DISABLE_ASM \
-            $BUILD_PROFILE_FLAG \
+            $BP \
             jobs=$(nproc) 2>&1
 
       - name: Upload Linux Templates
         uses: actions/upload-artifact@v4
         with:
           name: templates-linux
-          path: godot/bin/godot.linuxbsd.template*
+          path: |
+            godot/bin/godot.linuxbsd.template*
+            !godot/bin/*.debugsymbols
 
   build-templates-windows:
     name: Windows Templates
@@ -134,17 +159,27 @@ jobs:
         run: |
           $env:PYTHONIOENCODING = 'utf-8'
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          "y" | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/
+          "y" | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/
           $LASTEXITCODE = 0
           Remove-Item -Recurse -Force godot-secure
+          if (-not (git -C godot status --porcelain)) {
+            Write-Host "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          }
         shell: pwsh
 
+      # IMPORTANTE: Test-Path "project/$bp" con $bp vacío devuelve $true (es un
+      # directorio) y Copy-Item crearía godot/profile.gdbuild COMO CARPETA,
+      # rompiendo SConstruct con PermissionError. Exigir archivo (-PathType Leaf).
       - name: Inject custom.py and .gdbuild
         run: |
           Copy-Item -Force "project/custom.py" "godot/custom.py"
-          if (Test-Path "project/${{ env.BUILD_PROFILE }}") {
-            Copy-Item -Force "project/${{ env.BUILD_PROFILE }}" "godot/profile.gdbuild"
-            Write-Host "Build profile injected"
+          $bp = "${{ env.BUILD_PROFILE }}"
+          if (-not [string]::IsNullOrEmpty($bp) -and (Test-Path "project/$bp" -PathType Leaf)) {
+            Copy-Item -Force "project/$bp" "godot/profile.gdbuild"
+            Write-Host "Build profile injected: $bp"
+          } else {
+            Write-Host "No build profile specified — building full engine"
           }
         shell: pwsh
 
@@ -152,21 +187,25 @@ jobs:
         run: pip install scons
         shell: pwsh
 
-      - name: Install MinGW
-        run: choco install mingw --no-progress 2>&1
+      # custom.py trae use_llvm=yes → clang-cl + lld-link + llvm-lib (los instala choco)
+      - name: Install LLVM/Clang
+        run: |
+          choco install llvm --no-progress 2>&1
+          $llvmBin = "$env:ProgramFiles\LLVM\bin"
+          echo "PATH=$llvmBin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
         shell: pwsh
 
       - name: Setup Visual Studio Dev Shell
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Build Windows Release Template
+      - name: Build Windows Release Template (x86_64)
         run: |
           cd godot
           $env:PYTHONUTF8 = '1'
           $bp = ""
-          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
+          if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            lto=full d3d12=no $bp `
+            use_llvm=yes lto=full d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -175,14 +214,15 @@ jobs:
         with:
           arch: amd64_arm64
 
+      # ARM64 con MSVC cross: clang-cl no encuentra clang_rt.builtins-arm64 → use_llvm=no
       - name: Build Windows ARM64 Release Template
         run: |
           cd godot
           $env:PYTHONUTF8 = '1'
           $bp = ""
-          if (Test-Path "profile.gdbuild") { $bp = "build_profile=profile.gdbuild" }
+          if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            arch=arm64 lto=full $bp `
+            arch=arm64 use_llvm=no lto=full d3d12=no $bp `
             jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -190,7 +230,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-windows
-          path: godot\bin\godot.windows.template*
+          path: godot\bin\godot.windows.template*.exe
 
   build-templates-macos:
     name: macOS Templates
@@ -212,14 +252,19 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
+          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
           rm -rf godot-secure
+          if [ -z "$(git -C godot status --porcelain)" ]; then
+            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          fi
 
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile injected"
           fi
 
       - name: Install Vulkan SDK (MoltenVK)
@@ -237,7 +282,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes lto=full \
+            lto=full \
             arch=x86_64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -247,75 +292,45 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            use_llvm=yes lto=full \
+            lto=full \
             arch=arm64 $BP \
             jobs=$(sysctl -n hw.ncpu) 2>&1
 
-      - name: Package macOS templates into .app bundle
+      # El export plugin de macOS (EditorExportPlatformMacOS) busca "macos.zip" con
+      # la estructura macos_template.app/Contents/MacOS/godot_macos_release.universal
+      - name: Package macOS templates into macos.zip
         run: |
           set -euo pipefail
           cd godot
 
-          # Crear binario universal con lipo (x86_64 + arm64)
           x86="bin/godot.macos.template_release.x86_64"
           arm="bin/godot.macos.template_release.arm64"
           univ="bin/godot.macos.template_release.universal"
           if [ -f "$x86" ] && [ -f "$arm" ]; then
             lipo -create "$x86" "$arm" -output "$univ"
-            echo "Universal binary created for release"
           elif [ -f "$x86" ]; then
             cp "$x86" "$univ"
-            echo "Only x86_64 available for release"
           elif [ -f "$arm" ]; then
             cp "$arm" "$univ"
-            echo "Only arm64 available for release"
           else
-            echo "WARNING: No binary found for release"
+            echo "::error::No se encontró ningún binario de template macOS"
+            exit 1
           fi
 
-          # macOS .app bundle structure que Godot espera en macos_release.zip
-          app="Godot_release.app"
-          rm -rf "$app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-
-          binary="bin/godot.macos.template_release.universal"
-          if [ ! -f "$binary" ]; then
-            echo "WARNING: $binary not found, skipping macOS"
-          else
-            cp "$binary" "$app/Contents/MacOS/Godot"
-            chmod +x "$app/Contents/MacOS/Godot"
-
-            # Info.plist mínimo — el editor lo sobreescribe al exportar
-            {
-              echo '<?xml version="1.0" encoding="UTF-8"?>'
-              echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
-              echo '<plist version="1.0"><dict>'
-              echo '  <key>CFBundleExecutable</key><string>Godot</string>'
-              echo '  <key>CFBundleIdentifier</key><string>org.godotengine.godot</string>'
-              echo '  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>'
-              echo '  <key>CFBundlePackageType</key><string>APPL</string>'
-              echo '  <key>CFBundleShortVersionString</key><string>'"${GODOT_VERSION}"'</string>'
-              echo '</dict></plist>'
-            } > "$app/Contents/Info.plist"
-            echo "APPL????" > "$app/Contents/PkgInfo"
-
-            # Copiar icono si existe en el source
-            if [ -f "misc/dist/macos/icon.icns" ]; then
-              cp "misc/dist/macos/icon.icns" "$app/Contents/Resources/"
-            fi
-
-            # Empaquetar
-            (cd "$app" && zip -r "../macos_release.zip" .)
-            echo "macos_release.zip creado"
-          fi
+          rm -rf macos_template.app macos.zip
+          cp -r misc/dist/macos_template.app macos_template.app
+          mkdir -p macos_template.app/Contents/MacOS
+          cp "$univ" macos_template.app/Contents/MacOS/godot_macos_release.universal
+          chmod +x macos_template.app/Contents/MacOS/godot_macos_release.universal
+          zip -q -9 -r macos.zip macos_template.app
+          ls -la macos.zip
         shell: bash
 
       - name: Upload macOS Templates
         uses: actions/upload-artifact@v4
         with:
           name: templates-macos
-          path: godot/macos_*.zip
-          if-no-files-found: warn
+          path: godot/macos.zip
 
   build-templates-android:
     name: Android Templates
@@ -337,60 +352,76 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
+          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
           rm -rf godot-secure
+          if [ -z "$(git -C godot status --porcelain)" ]; then
+            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          fi
 
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile injected"
           fi
 
       - name: Install Dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qqq build-essential scons pkg-config openjdk-17-jdk yasm
+          sudo apt-get install -qqq build-essential scons pkg-config yasm
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          accept-licenses: true
-
-      - name: Install Android NDK
+      # Los runners ubuntu-latest ya traen Android SDK + cmdline-tools preinstalados
+      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot 4.6.
+      - name: Ensure Android NDK ${{ env.ANDROID_NDK_VERSION }}
         run: |
-          NDK_VER="25.2.9519653"
-          $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;$NDK_VER" --sdk_root=$ANDROID_SDK_ROOT 2>&1 || echo "NDK ya instalado o falló (non-fatal)"
-          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/$NDK_VER" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          NDK_VER="${{ env.ANDROID_NDK_VERSION }}"
+          if [ -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
+            echo "NDK $NDK_VER ya está instalado"
+          else
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            for i in 1 2 3; do
+              yes | "$SDKMANAGER" --install "ndk;$NDK_VER" && break || { echo "Reintento $i..."; sleep 10; }
+            done
+          fi
+          test -d "$ANDROID_HOME/ndk/$NDK_VER"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VER" >> "$GITHUB_ENV"
 
-      - name: Install Swappy Frame Pacing
+      # production=yes activa swappy=yes por defecto y detect.py ABORTA el build si
+      # faltan las libs. Si la descarga falla, se compila con swappy=no explícito.
+      - name: Install Swappy Frame Pacing (optional)
         run: |
           cd godot
-          python misc/scripts/install_swappy_android.py 2>&1 || echo "WARNING: Swappy installation falló (non-fatal)"
+          python misc/scripts/install_swappy_android.py || echo "WARNING: Swappy download falló, se usará swappy=no"
+          if [ -f thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a ]; then
+            echo "SWAPPY_FLAG=" >> "$GITHUB_ENV"
+          else
+            echo "SWAPPY_FLAG=swappy=no" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Android Release Templates
-        continue-on-error: true
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           for arch in arm64 arm32 x86_64; do
-            echo "Construyendo android release arch=$arch ..."
+            echo "=== Construyendo android release arch=$arch ==="
             extra=""
-            # generate_android_binaries=yes en la última arch genera el APK
+            # generate_android_binaries=yes en la última arch empaqueta el APK vía gradle
             [ "$arch" = "x86_64" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto=full $BP $extra jobs=$(nproc) 2>&1 || echo "WARNING: android release arch=$arch falló"
+              arch=$arch lto=full $BP $SWAPPY_FLAG $extra jobs=$(nproc) 2>&1
           done
           echo "=== APKs generados ==="
-          ls -la bin/android_*.apk 2>/dev/null || echo "WARNING: No se generaron APKs"
+          ls -la bin/android_*.apk
 
       - name: Upload Android Templates (APK)
         uses: actions/upload-artifact@v4
         with:
           name: templates-android
-          path: godot/bin/android_*.apk
-          if-no-files-found: warn
+          path: godot/bin/android_release.apk
 
   build-templates-ios:
     name: iOS Templates
@@ -412,48 +443,50 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
+          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
           rm -rf godot-secure
+          if [ -z "$(git -C godot status --porcelain)" ]; then
+            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          fi
 
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile injected"
           fi
 
       - name: Install Dependencies
         run: |
           brew install scons yasm
 
-      - name: Build iOS Release Template
+      # generate_bundle=yes ensambla el proyecto Xcode y empaqueta bin/godot_ios.zip
+      # con libgodot.ios.release.xcframework dentro (lo que espera el export plugin)
+      - name: Build iOS Release Template + Bundle
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 lto=full cxxflags="-std=gnu++17" $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 lto=full generate_bundle=yes $BP jobs=$(sysctl -n hw.ncpu) 2>&1
 
-      - name: Package iOS template into ios.zip
+      - name: Rename to canonical ios.zip
         run: |
           cd godot
-          binary="bin/godot.ios.template_release.arm64"
-          if [ -f "$binary" ]; then
-            mkdir -p "ios_release"
-            cp "$binary" "ios_release/godot.ios.template_release.arm64"
-            (cd "ios_release" && zip -r "../ios_release.zip" .)
-            echo "ios_release.zip creado"
-          else
-            echo "WARNING: $binary not found, skipping iOS"
-          fi
+          ls -la bin/*.zip
+          Z=$(find bin -maxdepth 1 -name "godot_ios*.zip" -print -quit)
+          test -n "$Z"
+          cp "$Z" ios.zip
+          ls -la ios.zip
         shell: bash
 
       - name: Upload iOS Templates
         uses: actions/upload-artifact@v4
         with:
           name: templates-ios
-          path: godot/ios_*.zip
-          if-no-files-found: warn
+          path: godot/ios.zip
 
   build-templates-web:
     name: Web Templates (WASM)
@@ -475,40 +508,59 @@ jobs:
       - name: Apply Godot Secure (Magic Headers)
         run: |
           git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py" godot/ || true
+          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
           rm -rf godot-secure
+          if [ -z "$(git -C godot status --porcelain)" ]; then
+            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
+            exit 1
+          fi
 
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile injected"
           fi
 
-      - name: Setup Emscripten
+      - name: Setup Emscripten ${{ env.EMSDK_VERSION }}
         uses: mymindstorm/setup-emsdk@v14
         with:
-          version: latest
+          version: ${{ env.EMSDK_VERSION }}
+          no-cache: true
+
+      - name: Verify Emscripten
+        run: emcc -v
 
       - name: Install Dependencies
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq scons
 
-      - name: Build Web Release Template
+      - name: Build Web Release Template (threads)
         run: |
           cd godot
-          source emsdk_env.sh
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_release production=yes \
-            lto=full d3d12=no $BP jobs=$(nproc) 2>&1
+            lto=full $BP jobs=$(nproc) 2>&1
+
+      # thread_support=false en el preset usa web_nothreads_release.zip (además es la
+      # única variante que funciona en GitHub Pages: SharedArrayBuffer exige headers
+      # COOP/COEP que Pages no permite configurar)
+      - name: Build Web Release Template (nothreads)
+        run: |
+          cd godot
+          BP=""
+          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          scons platform=web target=template_release production=yes \
+            threads=no lto=full $BP jobs=$(nproc) 2>&1
 
       - name: Upload Web Templates
         uses: actions/upload-artifact@v4
         with:
           name: templates-web
-          path: godot/bin/godot.web.template*
+          path: godot/bin/godot.web.template_release.wasm32*.zip
 
   create-release:
     name: Publish Templates Release
@@ -530,31 +582,44 @@ jobs:
         continue-on-error: true
 
       - name: Package templates into .tpz format
+        id: tpz
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p tpz
 
-          # Los artifacts de Linux/Windows suben los binarios directos (godot.*.template*)
-          echo "=== Buscando binarios ==="
-          find . -type f \( -name "godot.*.template*" -o -name "*.tpz" -o -name "macos_*.zip" -o -name "ios_*.zip" -o -name "android_*.apk" \) ! -name "*.pdb" ! -name "*.debugsymbols" -print
+          echo "=== Binarios/zips disponibles ==="
+          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" \) ! -path "./tpz/*" | sort
 
-          # Linux y Windows: binarios directos
-          find . -type f -name "godot.linuxbsd.template*" ! -name "*.pdb" -exec cp {} tpz/ \; 2>/dev/null || true
-          find . -type f -name "godot.windows.template*" ! -name "*.pdb" -exec cp {} tpz/ \; 2>/dev/null || true
-          find . -type f -name "godot.web.template*" ! -name "*.pdb" -exec cp {} tpz/ \; 2>/dev/null || true
+          # Copia el primer match de find a un nombre canónico del .tpz
+          cp_first() {
+            local dest="$1"; shift
+            local src
+            src=$(find . -type f "$@" ! -path "./tpz/*" -print -quit)
+            if [ -n "$src" ]; then
+              cp "$src" "$dest"
+              echo "  OK  $(basename "$dest")  <=  $src"
+            else
+              echo "  MISS  $(basename "$dest")"
+            fi
+          }
 
-          # macOS: copiar los .zip empaquetados
-          find . -type f -name "macos_*.zip" -exec cp {} tpz/ \; 2>/dev/null || true
-
-          # iOS: copiar los .zip empaquetados
-          find . -type f -name "ios_*.zip" -exec cp {} tpz/ \; 2>/dev/null || true
-
-          # Android: copiar .apk si existen
-          find . -type f -name "android_*.apk" -exec cp {} tpz/ \; 2>/dev/null || true
+          echo "=== Renombrando a nombres canónicos ==="
+          # Con use_llvm los binarios llevan sufijo .llvm — el glob lo absorbe
+          cp_first tpz/linux_release.x86_64                -name "godot.linuxbsd.template_release.x86_64*" ! -name "*.debugsymbols"
+          cp_first tpz/linux_release.arm64                 -name "godot.linuxbsd.template_release.arm64*" ! -name "*.debugsymbols"
+          cp_first tpz/windows_release_x86_64.exe          -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" ! -name "*.pdb"
+          cp_first tpz/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
+          cp_first tpz/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
+          cp_first tpz/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
+          cp_first tpz/web_release.zip                     -name "godot.web.template_release.wasm32.zip"
+          cp_first tpz/web_nothreads_release.zip           -name "godot.web.template_release.wasm32.nothreads.zip"
+          cp_first tpz/macos.zip                           -name "macos.zip"
+          cp_first tpz/ios.zip                             -name "ios.zip"
+          cp_first tpz/android_release.apk                 -name "android_release.apk"
 
           echo "=== Archivos en tpz/ ==="
-          ls -la tpz/ || echo "(vacio)"
+          ls -la tpz/
 
           if [ -z "$(ls -A tpz/ 2>/dev/null)" ]; then
             echo "WARNING: No hay templates para publicar, se omite el release."
@@ -562,39 +627,11 @@ jobs:
             exit 0
           fi
 
-          # Renombrar a los nombres canónicos que Godot espera en el .tpz
-          # Linux
-          [ -f tpz/godot.linuxbsd.template_release.x86_64 ] && mv tpz/godot.linuxbsd.template_release.x86_64 tpz/linux_release.x86_64 || true
-          [ -f tpz/godot.linuxbsd.template_release.arm64 ] && mv tpz/godot.linuxbsd.template_release.arm64 tpz/linux_release.arm64 || true
-          # Windows x86_64 (con use_llvm=yes el binario tiene sufijo .llvm.exe)
-          win_exe=$(find tpz -maxdepth 1 -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" | head -1)
-          if [ -n "$win_exe" ] && [ -f "$win_exe" ]; then
-            mv "$win_exe" tpz/windows_release_x86_64.exe
-          fi
-          # Windows ARM64
-          win_arm64=$(find tpz -maxdepth 1 -name "godot.windows.template_release.arm64*.exe" | head -1)
-          if [ -n "$win_arm64" ] && [ -f "$win_arm64" ]; then
-            mv "$win_arm64" tpz/windows_release_arm64.exe
-          fi
-          # Web
-          [ -f tpz/godot.web.template_release.wasm32.zip ] && mv tpz/godot.web.template_release.wasm32.zip tpz/web_release.zip || true
-          # macOS e iOS ya vienen empaquetados como macos_*.zip / ios_*.zip
-          for f in tpz/macos_*.zip tpz/ios_*.zip; do
-            [ -f "$f" ] || continue
-            echo "  $(basename "$f") listo"
-          done
-          # Android .apk (fat APK de Gradle, ya en formato canónico)
-          [ -f tpz/android_release.apk ] && echo "  android_release.apk listo" || true
-
-          # version.txt
           echo "${GODOT_VERSION//-/.}" > tpz/version.txt
-
-          echo "=== Archivos renombrados ==="
-          ls -la tpz/
-
-          ( cd tpz && zip -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
+          ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
 
       - name: Create Templates Release
+        if: steps.tpz.outputs.skip_release != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: templates-${{ env.GODOT_VERSION }}
@@ -602,8 +639,8 @@ jobs:
           body: |
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
-            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web
-            **Perfil custom.py:** `disable_3d=yes`, `use_llvm=yes`, `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (sobreescribe custom.py)
+            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web (threads + nothreads)
+            **Perfil custom.py:** `disable_3d=yes`, `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: false

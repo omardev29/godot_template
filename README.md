@@ -43,17 +43,19 @@ Necesitas crear un **PAT (Personal Access Token)** con scope `repo`:
 
 ### 3. Android SDK (solo para export Android)
 
-El workflow de export necesita el Android SDK para firmar y alinear el APK.
-En CI se instala automáticamente, pero el `export_presets.cfg` debe tener el SDK configurado:
+Los runners de GitHub (`ubuntu-latest`) ya traen **Android SDK + Java preinstalados**
+con `ANDROID_HOME` y `JAVA_HOME` definidos. El editor los detecta automáticamente como
+defaults de `export/android/android_sdk_path` y `export/android/java_sdk_path`, así que
+no hay que instalar ni configurar nada en CI.
 
-1. Abre **Proyecto > Exportar...** y selecciona el preset **Android**
-2. En la pestaña **Opciones**, ve a la sección **"Advanced Options"**
-3. Configura `ANDROID_HOME` como variable de entorno (el CI la define automáticamente)
-4. Si el preset pide SDK paths explícitos, déjalos vacíos o usa rutas relativas
-5. Commitea el `export_presets.cfg`
+El preset incluido exporta con `package/signed=false` (APK sin firmar, válido para
+pruebas y sideloading). Para publicar en Google Play necesitarás un keystore de release:
+configura `keystore/release`, `keystore/release_user` y `keystore/release_password` en el
+preset (idealmente leyéndolos de secrets) y vuelve a poner `package/signed=true`.
 
-> El NDK no es necesario para export (solo para compilar templates). La firma
-> del APK usa `apksigner` y `zipalign` del SDK build-tools.
+> Para **compilar** los templates de Android (`build_templates.yml`) sí hace falta el
+> NDK: el workflow usa el SDK preinstalado del runner e instala el NDK exacto que pide
+> Godot 4.6 (`28.1.13356709`) si no está presente.
 
 ### 4. Export Presets (`export_presets.cfg`)
 
@@ -80,9 +82,12 @@ Así no tienes que crearlos desde cero en cada proyecto nuevo.
 4. En cada preset:
    - **Export Path**: pon cualquier ruta (el workflow la sobreescribe)
    - **Runnable**: no importa si usas `--export-release`
-   - No hace falta configurar nada más en los presets Linux y Windows
-   - **Android**: en Opciones → "Advanced Options", deja `ANDROID_HOME` vacío (el CI lo define)
-   - **macOS**: el workflow crea un .zip sin firmar; si necesitas notarización, configúralo después
+   - **Custom Template**: deja `custom_template/release` **vacío** — los templates
+     custom ya se instalan en la carpeta estándar `export_templates/`
+   - **Android**: deja `package/signed=false` en CI (firma de release aparte, ver §3)
+   - **Web**: deja `variant/thread_support=false` — es la única variante que funciona
+     en GitHub Pages (SharedArrayBuffer exige headers COOP/COEP que Pages no permite)
+   - **macOS**: el workflow crea un .zip con firma ad-hoc; si necesitas notarización, configúralo después
 5. Commitea el nuevo `export_presets.cfg`
 
 Los presets de versiones mayores no son compatibles entre sí (cambian opciones internas).
@@ -100,15 +105,17 @@ Proyecto > Herramientas > Editor de configuración de compilación del motor
 
 ## Uso
 ### Compilar el motor (1 vez por versión mayor de Godot)
+
+En el repo `godot_custom`:
 ```
-Actions → Build Export Templates → Run workflow
+Actions → Build Custom Godot Engine (Godot Secure) → Run workflow
   godot_version: 4.6-stable
 ```
 
 ### Compilar export templates (1 vez por proyecto o cambios grandes en el como una nueva versión)
 
 ```
-Actions → Build Export Templates → Run workflow
+Actions → Build Export Templates (Godot Secure + Custom.py) → Run workflow
   godot_version: 4.6-stable
   build_profile_path: profile.gdbuild  (opcional)
 ```
@@ -125,16 +132,23 @@ git push origin v1.0.0
 Opción B — Manual:
 ```
 Actions → Export Game → Run workflow
+  export_presets: all        (o una lista: Windows,Linux,Web)
 ```
+
+### Deploy web (GitHub Pages)
+
+El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
+`Settings > Pages > Build and deployment > Source: GitHub Actions`.
 
 ---
 
 ## Orden recomendado la primera vez
 
-1. Push `godot_custom` → ejecuta `build_engine.yml` con `4.6-stable`
-2. Push proyecto → ejecuta `build_templates.yml` con `4.6-stable`
-3. Haz un commit, pushea un tag `v0.1.0-test` → se ejecuta `export.yml`
-4. Revisa los artifacts y la URL de GitHub Pages
+1. Activa GitHub Pages: `Settings > Pages > Source: GitHub Actions`
+2. Push `godot_custom` → ejecuta `Build Custom Godot Engine (Godot Secure)` con `4.6-stable`
+3. Push proyecto → ejecuta `Build Export Templates (Godot Secure + Custom.py)` con `4.6-stable`
+4. Haz un commit, pushea un tag `v0.1.0-test` → se ejecuta `Export Game`
+5. Revisa los artifacts y la URL de GitHub Pages
 
 ---
 
@@ -144,6 +158,6 @@ Actions → Export Game → Run workflow
 |---|---|
 | `.github/workflows/build_templates.yml` | Compila export templates |
 | `.github/workflows/export.yml` | Exporta el juego + deploy web |
-| `custom.py` | Flags de optimización SCons (2D), incluye `use_llvm=yes` + `lto=none` (templates sobreescriben con `lto=full` vía CLI) |
-| `profile.gdbuild` | Build profile (lo generas desde el editor) |
-| `export_presets.cfg` | Presets de exportación, incluye Android SDK config (lo genera el editor) |
+| `custom.py` | Flags de optimización SCons (2D): `disable_3d=yes`, `use_llvm=yes`, `lto=full`, `optimize=speed`. La CLI de cada workflow tiene prioridad (editor usa `lto=none`, ARM64 usa `use_llvm=no`) |
+| `profile.gdbuild` | Build profile (lo generas desde el editor, opcional) |
+| `export_presets.cfg` | Presets de exportación (los 8 de la tabla) |

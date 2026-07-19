@@ -83,20 +83,21 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 4. **Inyecta `custom.py`** — perfil de optimización 2D
 5. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 6. Compila para **cada plataforma** usando SCons (solo release, sin debug):
-   - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full` (x86_64)
-    - `platform=linuxbsd target=template_release production=yes arch=arm64 lto=full cppdefines=ZSTD_DISABLE_ASM`
+   - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full linker=lld AR=llvm-ar RANLIB=llvm-ranlib` (x86_64)
+   - `platform=linuxbsd target=template_release production=yes arch=arm64 use_llvm=no lto=full CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ cppdefines=ZSTD_DISABLE_ASM`
    - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
-    - `platform=windows target=template_release production=yes arch=arm64 lto=full d3d12=no cppdefines=ZSTD_DISABLE_ASM`
-   - `platform=macos target=template_release production=yes use_llvm=yes lto=full arch=x86_64|arm64`
-   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64)
-   - `platform=ios target=template_release production=yes lto=full arch=arm64`
-   - `platform=web target=template_release production=yes lto=full d3d12=no`
+   - `platform=windows target=template_release production=yes arch=arm64 use_llvm=no lto=full d3d12=no`
+   - `platform=macos target=template_release production=yes lto=full arch=x86_64|arm64` → lipo → `macos.zip` (layout `macos_template.app`)
+   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64; NDK **28.1.13356709**; la última arch con `generate_android_binaries=yes`)
+   - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
+   - `platform=web target=template_release production=yes lto=full` (Emscripten **4.0.11**; se compila dos veces: `threads=yes` y `threads=no`)
 7. **Publica un Release** (`templates-{version}`) con un `.tpz` conteniendo todos los templates
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
 - `lto=full` — Link Time Optimization completa (full LTO / ThinLTO según compilador)
-- `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO)
+- `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO). En macOS/iOS se ignora silenciosamente (Apple Clang siempre). **Nunca en ARM64** (ver sección 3)
+- `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` — Obligatorio con clang + LTO en Linux x86_64: los `.a` intermedios contienen bitcode LLVM y el `ar` de GNU no los indexa
 - `cppdefines=ZSTD_DISABLE_ASM` — Define `ZSTD_DISABLE_ASM` en ARM64 (evita que zstd referencie assembly x86_64 que no existe en cross-compile)
 - `build_profile=profile.gdbuild` — Reduce binario eliminando clases no usadas (solo si existe)
 
@@ -126,7 +127,7 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 - Mejora rendimiento en tiempo de ejecución ~5-10%
 - Los templates de juegos 2D ya son pequeños (~20MB); con LTO se reducen aún más
 
-**Nota:** `custom.py` define `lto = "none"` por defecto, pero `build_templates.yml` sobreescribe con `lto=full` en la línea de comandos de SCons. Esto permite que `custom.py` se use también para compilaciones locales sin LTO (más rápidas).
+**Nota:** `custom.py` define `lto = "full"`, pero `build_engine.yml` pasa `lto=none` explícito en la línea de comandos de SCons (la CLI tiene prioridad sobre custom.py), así que el editor se compila sin LTO y los templates con LTO full.
 
 ---
 
@@ -178,6 +179,28 @@ env.Append(CCFLAGS=env.get("ccflags", "").split())
 | Linux ARM64 | `g++-aarch64-linux-gnu` (GCC cross) | Clang ARM64 cross requiere `--sysroot` y bibliotecas ARM64 que no están en el runner de CI. GCC cross es más simple de instalar (`apt install g++-aarch64-linux-gnu`). |
 | Windows ARM64 | MSVC cross (amd64_arm64) | LLVM para Windows ARM64 no está ampliamente disponible. MSVC cross-compiler viene con Visual Studio Build Tools. |
 | macOS ARM64 | Apple Clang (Xcode) | En macOS nativo sí usamos LLVM (Apple Clang es LLVM-based). Compilamos ARM64 y x86_64 por separado y hacemos lipo para binario universal. |
+
+> **⚠ Importante (bug real):** `platform/linuxbsd/detect.py` **no tiene configuración de
+> cross-compile**. Si compilas `arch=arm64` en un runner x86_64 sin más, usa el
+> compilador nativo y produce un binario **x86_64 renombrado a `.arm64`** (silencioso).
+> Por eso se pasa explícitamente `use_llvm=no CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++`.
+> Además, con `lto=full` + GCC, `detect.py` hardcodea `AR=gcc-ar`/`RANLIB=gcc-ranlib`
+> (los del host), así que el workflow crea symlinks `gcc-ar → aarch64-linux-gnu-gcc-ar`
+> y `gcc-ranlib → aarch64-linux-gnu-gcc-ranlib` antes de compilar.
+> Gracias a `use_sowrap=yes` (default) no hacen falta librerías ARM64 del sistema:
+> X11/Wayland/ALSA se cargan dinámicamente en runtime.
+
+---
+
+### 3b. `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` — clang + LTO en Linux x86_64
+
+Con `use_llvm=yes` + `lto=full`, los objetos y librerías estáticas intermedias contienen
+**bitcode LLVM**, no código máquina. `detect.py` solo cambia `AR`/`RANLIB` a
+`gcc-ar`/`gcc-ranlib` cuando el compilador es GCC; con clang deja el `ar` por defecto
+(GNU ar), que **no puede indexar bitcode LLVM** → el link falla con símbolos no
+resueltos. Por eso se pasa `AR=llvm-ar RANLIB=llvm-ranlib` explícitamente, y
+`linker=lld` para enlazar con el linker de LLVM (más rápido con LTO y soporta
+bitcode nativamente).
 
 ---
 
@@ -250,6 +273,97 @@ No confundir con `production=yes` — ambos se complementan pero son independien
 
 ---
 
+### 10. Fix wayland-scanner: `deprecated-since` (error de ~9000 líneas en Linux)
+
+**Síntoma:** el job de Linux moría con miles de líneas
+`<stdin>:328: element entry: validity error : No declaration for attribute deprecated-since of element entry`.
+
+**Causa:** `platform/linuxbsd/wayland/SCsub` genera código Wayland pasando los XML de
+`thirdparty/wayland-protocols/` al `wayland-scanner` **del sistema** vía stdin (de ahí
+el `<stdin>` del error). Los `wayland-scanner` recientes (wayland ≥ 1.23 compilado con
+libxml2) **validan** el XML contra el DTD instalado en la distro, y ese DTD no declara
+el atributo `deprecated-since` que sí usan las wayland-protocols bundled en Godot 4.6
+(en `<entry>` de `xdg-shell.xml` y otros). Cada atributo inválido = un error de
+validación → miles de líneas y build abortado.
+
+**Fix:** antes de compilar se elimina el atributo de los XML bundled:
+
+```bash
+find godot/thirdparty/wayland godot/thirdparty/wayland-protocols \
+  -name '*.xml' -exec sed -i 's/ deprecated-since="[^"]*"//g' {} +
+```
+
+`deprecated-since` es solo metadato de documentación (marca enums obsoletos); quitarlo
+no cambia el protocolo ni el código generado. Es determinista y funciona con cualquier
+versión de wayland de la distro, a diferencia de compilar un wayland-scanner nuevo o
+desactivar Wayland (`wayland=no`), que haría perder soporte nativo Wayland al juego.
+El mismo fix está aplicado en `build_engine.yml` (el editor también corre wayland-scanner).
+
+---
+
+### 11. Fix `.gdbuild` vacío: `PermissionError: 'profile.gdbuild'` en Windows
+
+**Síntoma:** sin pasar `build_profile_path`, el job de Windows moría en
+`SConstruct:652` con `PermissionError: [Errno 13] Permission denied: 'profile.gdbuild'`.
+
+**Causa:** con `BUILD_PROFILE` vacío, `Test-Path "project/$env:BUILD_PROFILE"` evalúa
+`Test-Path "project/"` → **$true** (es un directorio), y
+`Copy-Item "project/" "godot/profile.gdbuild"` crea `profile.gdbuild` **como carpeta**.
+`Test-Path` posterior también la ve, SCons hace `open()` sobre un directorio y en
+Windows eso es `PermissionError` (en Linux habría sido `IsADirectoryError`; en bash el
+check `[ -f "project/" ]` ya era falso y por eso solo fallaba Windows).
+
+**Fix:** todos los checks exigen archivo de verdad:
+- pwsh: `-not [string]::IsNullOrEmpty($bp) -and (Test-Path "project/$bp" -PathType Leaf)`
+- bash: `[ -n "$BUILD_PROFILE" ] && [ -f "project/$BUILD_PROFILE" ]`
+
+Funciona con y sin `.gdbuild`, como debe ser.
+
+---
+
+### 12. Nombres canónicos de templates (lo que el export plugin espera en Godot 4.6)
+
+El `.tpz` debe contener estos nombres exactos o el export falla con "template not found":
+
+| Plataforma | Nombre canónico | Notas |
+|---|---|---|
+| Linux x86_64 | `linux_release.x86_64` | Con `use_llvm` el binario sale como `godot.linuxbsd.template_release.x86_64.llvm` — hay que renombrar con glob, no con nombre exacto |
+| Linux ARM64 | `linux_release.arm64` | |
+| Windows x86_64 | `windows_release_x86_64.exe` (+ `_console.exe` opcional) | |
+| Windows ARM64 | `windows_release_arm64.exe` (+ `_console.exe` opcional) | |
+| Web threads | `web_release.zip` | |
+| Web sin threads | `web_nothreads_release.zip` | El preset con `variant/thread_support=false` la exige |
+| macOS | `macos.zip` | Dentro: `macos_template.app/Contents/MacOS/godot_macos_release.universal` (se usa `misc/dist/macos_template.app` del source) |
+| iOS | `ios.zip` | Dentro: `libgodot.ios.release.xcframework/...` (se genera con `generate_bundle=yes` → `bin/godot_ios.zip`) |
+| Android | `android_release.apk` | |
+
+---
+
+### 13. Android: NDK exacto + Swappy
+
+- **NDK:** `platform/android/detect.py` de Godot 4.6 fija `get_ndk_version() = "28.1.13356709"`.
+  Cualquier otra versión instalada no sirve; el workflow usa el SDK preinstalado del
+  runner (`$ANDROID_HOME`, evita descargas frágiles) e instala ese NDK exacto vía
+  `sdkmanager` con reintentos si falta.
+- **Swappy:** con `production=yes`, SConstruct activa `swappy=yes` por defecto, y
+  `detect.py` **aborta el build** si faltan `thirdparty/swappy-frame-pacing/*/libswappy_static.a`.
+  Tras intentar `install_swappy_android.py`, el workflow comprueba las libs: si no están,
+  compila con `swappy=no` explícito en lugar de morir.
+
+---
+
+### 14. Web: Emscripten pinneado + variante nothreads
+
+- Godot 4.6 exige **Emscripten ≥ 4.0.0** (`platform/web/detect.py` hace `sys.exit` si es
+  menor). Se usa **4.0.11** (la versión de la CI oficial de Godot 4.6) en lugar de
+  `latest`, que es una lotería.
+- Se compilan **dos** templates: `threads=yes` → `web_release.zip` y
+  `threads=no` → `web_nothreads_release.zip`. La variante nothreads es la única que
+  funciona en **GitHub Pages** (SharedArrayBuffer exige headers COOP/COEP que Pages no
+  permite), y es la que usa el preset incluido (`variant/thread_support=false`).
+
+---
+
 ## Workflow: `export.yml`
 
 ### Propósito
@@ -264,7 +378,7 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 |---|---|
 | `godot_version` | Versión de Godot (default: `4.6-stable`) |
 | `godot_custom_repo` | Override del repo con el editor custom (opcional) |
-| `export_presets` | Presets a exportar (default: `all`) |
+| `export_presets` | Presets a exportar: `all` o lista separada por comas con los nombres exactos (`Windows,Linux,Web`) |
 
 ### Configuración requerida
 
@@ -280,26 +394,35 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 
 Sin este secret, `export.yml` usa `GITHUB_TOKEN` que **solo funciona dentro del mismo repo**. Para cruzar repos necesitas un PAT.
 
+#### GitHub Pages (para el deploy web)
+`Settings > Pages > Build and deployment > Source: GitHub Actions`. Sin esto, el job
+`deploy-web` no tiene dónde desplegar (el resto de exports no lo necesitan).
+
 ### Qué hace
 
-1. **Resuelve configuración** — Determina `CUSTOM_REPO` y `GODOT_VERSION` desde variables/inputs
+1. **Resuelve configuración** (`resolve-config`) — Determina `CUSTOM_REPO`, `GODOT_VERSION`,
+   la versión del juego (del tag) y **genera la matriz dinámicamente** según `export_presets`
 2. **Descarga el editor custom** — Desde el release `engine-{version}` de `godot_custom`
-3. **Descarga los templates custom** — Desde el release `templates-{version}` del proyecto (o fallback a godot_custom)
-4. **Exporta el juego** con `--headless --export-release {preset} build/...` para cada plataforma (Linux, Windows, macOS, Android, Web)
+3. **Descarga los templates custom** — Desde el release `templates-{version}` del proyecto (o fallback a godot_custom) y los instala en `export_templates/{version}` con los nombres canónicos
+4. **Importa assets** (`--headless --import`) y **exporta** con `--headless --export-release {preset} build/...`
 5. **Sube artifacts** a GitHub Actions
-6. **Deploy Web a GitHub Pages** — Toma el artifact de Web y lo despliega automáticamente
+6. **Deploy Web a GitHub Pages** (`deploy-web`) — Solo si el preset Web estaba seleccionado
 
 ### Export presets
 
-Debes **crearlos desde el editor de Godot** (no incluimos `export_presets.cfg` de muestra porque los nombres de preset deben coincidir exactamente). Desde el editor:
+El repo incluye un `export_presets.cfg` con 8 presets (ver README). Los **nombres** deben
+coincidir con la matriz de `export.yml`: `Android`, `Windows`, `Web`, `Linux`, `macOS`,
+`iOS`, `Linux ARM64`, `Windows ARM64` (iOS no está en la matriz: requiere firma manual).
 
-1. `Proyecto > Exportar...`
-2. Añadir presets para: **Windows**, **Linux/X11**, **macOS**, **Android**, **Web**
-3. En cada preset, en `Output Path` puedes poner cualquier ruta (el workflow sobreescribe la salida)
-4. El **nombre del preset** debe coincidir con los usados en la matrix del workflow (`Windows`, `Linux/X11`, `macOS`, `Android`, `Web`)
-5. Commitea el `export_presets.cfg` generado
-
-Si quieres nombres de preset diferentes, edita la matrix en `export.yml`.
+Notas importantes sobre los presets incluidos:
+- `custom_template/release` debe estar **vacío** (`""`): los templates custom ya se
+  instalan en la carpeta estándar `export_templates/`. Si pones una ruta aquí, Godot la
+  usará en su lugar y fallará si no existe.
+- Android sale con `package/signed=false` (APK sin firmar, válido para pruebas). Para
+  Google Play configura un keystore de release (`keystore/release` + secrets).
+- Web usa `variant/thread_support=false` (funciona en GitHub Pages sin headers COOP/COEP).
+- Windows `application/modify_resources=true` es seguro en Linux runners: Godot 4.6
+  modifica el `.rsrc` del PE internamente, ya no necesita rcedit/wine.
 
 ---
 
@@ -357,20 +480,21 @@ Godot Secure funciona así:
 
 **Ambos lados deben compilarse con el mismo Godot Secure** para que los magic headers coincidan.
 
+**Verificación en CI:** el script de Godot Secure se ejecuta con `|| true` (puede salir
+con código no-cero aunque funcione), así que ambos workflows comprueban después con
+`git -C godot status --porcelain` que el source quedó realmente parcheado. Si no hay
+cambios, el job falla con un error claro en vez de compilar un engine sin protección.
+
 ---
 
 ## Cómo modificar el pipeline
 
 ### Añadir una plataforma
-1. Añadir entrada en la matrix de `export.yml`:
-   ```yaml
-   - name: NuevaPlataforma
-     extension: ext
-     artifact_name: game-nueva
-     preset: NombrePreset
-     godot_bin: godot.linuxbsd.editor.x86_64
+1. Añadir entrada en la lista `$all` del job `resolve-config` en `export.yml`:
+   ```pwsh
+   @{ name='NuevaPlataforma'; preset='NombrePreset'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-nueva'; output='game-nueva.ext' }
    ```
-2. Asegurarse de que el preset existe en `export_presets.cfg` (creado desde editor)
+2. Asegurarse de que el preset existe en `export_presets.cfg` con el mismo nombre (`NombrePreset`)
 
 ### Cambiar flags de SCons
 1. Editar `custom.py` con las flags deseadas (están todas comentadas)

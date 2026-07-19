@@ -21,6 +21,9 @@ on:
     tags:
       - 'v*'
 
+permissions:
+  contents: read
+
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
   EXPORT_PRESETS: ${{ inputs.export_presets || 'all' }}
@@ -36,10 +39,15 @@ jobs:
     outputs:
       custom_repo: ${{ steps.resolve.outputs.custom_repo }}
       godot_version: ${{ steps.resolve.outputs.godot_version }}
+      version: ${{ steps.resolve.outputs.version }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+      web_included: ${{ steps.resolve.outputs.web_included }}
     steps:
       - name: Resolve variables
         id: resolve
+        shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
           $ver = "${{ inputs.godot_version || vars.GODOT_VERSION || '4.6-stable' }}"
           if ([string]::IsNullOrEmpty($repo)) {
@@ -48,11 +56,52 @@ jobs:
             Write-Host "::error::Or pass it via workflow_dispatch > godot_custom_repo"
             exit 1
           }
-          echo "custom_repo=$repo" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          echo "godot_version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+          # Version string: tag v1.2.3 -> 1.2.3; manual run -> timestamp
+          $tag = "${{ github.ref_name }}"
+          if ($tag -match '^v(.+)$') {
+            $gameVer = $matches[1]
+          } else {
+            $gameVer = "manual-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))"
+          }
+
+          # Matriz completa. `preset` debe coincidir EXACTAMENTE con los nombres
+          # de export_presets.cfg. `output` es el nombre del fichero exportado
+          # (Web debe ser index.html para GitHub Pages).
+          $all = @(
+            @{ name='Windows';       preset='Windows';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe' }
+            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe' }
+            @{ name='Linux';         preset='Linux';         os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64' }
+            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64' }
+            @{ name='macOS';         preset='macOS';         os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip' }
+            @{ name='Android';       preset='Android';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk' }
+            @{ name='Web';           preset='Web';           os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html' }
+          )
+
+          $sel = "${{ inputs.export_presets || 'all' }}"
+          if ($sel.Trim().ToLower() -eq 'all') {
+            $m = $all
+          } else {
+            $wanted = @($sel.Split(',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+            $m = @($all | Where-Object { $wanted -contains $_.preset.ToLower() })
+            if ($m.Count -eq 0) {
+              Write-Host "::error::export_presets '$sel' no coincide con ningún preset. Válidos: all, $($all.preset -join ', ')"
+              exit 1
+            }
+          }
+
+          $matrixJson = @{ include = @($m) } | ConvertTo-Json -Compress -Depth 5
+          $webIncluded = (@($m | Where-Object { $_.preset -eq 'Web' }).Count -gt 0).ToString().ToLower()
+
+          "custom_repo=$repo"         | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "godot_version=$ver"        | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "version=$gameVer"          | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "matrix=$matrixJson"        | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "web_included=$webIncluded" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Using custom repo: $repo"
           Write-Host "Using Godot version: $ver"
-        shell: pwsh
+          Write-Host "Game version: $gameVer"
+          Write-Host "Matrix: $matrixJson"
 
   export-game:
     name: Export ${{ matrix.name }}
@@ -60,68 +109,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Windows
-            extension: exe
-            artifact_name: game-windows
-            preset: Windows
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
-          - name: Windows ARM64
-            extension: exe
-            artifact_name: game-windows-arm64
-            preset: Windows ARM64
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
-          - name: Linux
-            extension: x86_64
-            artifact_name: game-linux
-            preset: Linux
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
-          - name: Linux ARM64
-            extension: arm64
-            artifact_name: game-linux-arm64
-            preset: Linux ARM64
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
-          - name: macOS
-            extension: zip
-            artifact_name: game-macos
-            preset: macOS
-            godot_bin: godot.macos.editor.universal
-            os: macos-latest
-          - name: Android
-            extension: apk
-            artifact_name: game-android
-            preset: Android
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
-          - name: Web
-            extension: zip
-            artifact_name: game-web
-            preset: Web
-            godot_bin: godot.linuxbsd.editor.x86_64
-            os: ubuntu-latest
+      matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
 
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
         with:
           lfs: true
-
-      - name: Get version string
-        id: version
-        run: |
-          $tag = "${{ github.ref_name }}"
-          if ($tag -match '^v(.+)$') {
-            $ver = $matches[1]
-          } else {
-            $ver = "manual-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))"
-          }
-          echo "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-        shell: pwsh
 
       - name: Download custom editor with Godot Secure
         id: download_engine
@@ -147,8 +141,8 @@ jobs:
         if: steps.download_engine.outputs.status == 'missing'
         run: |
           Write-Host "::error::Custom editor not found in ${{ needs.resolve-config.outputs.custom_repo }} tag engine-${{ needs.resolve-config.outputs.godot_version }}"
-          Write-Host "::error→ Run build_engine workflow in godot_custom first."
-          Write-Host "::error→ If using a PAT, ensure repo scope is granted."
+          Write-Host "::error::Run build_engine workflow in godot_custom first."
+          Write-Host "::error::If using a PAT, ensure repo scope is granted."
           exit 1
         shell: pwsh
 
@@ -184,26 +178,42 @@ jobs:
           fi
 
           mkdir -p tpl-extracted
-          unzip -o "$src"/*.tpz -d tpl-extracted
+          if ! unzip -o "$src"/*.tpz -d tpl-extracted; then
+            echo "WARNING: no se pudo extraer el .tpz"
+            echo "status=missing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-          # El tpz ya contiene los nombres canonicos (linux_release.x86_64, etc.)
-          # por el rename en build_templates.yml. Los copiamos directamente.
+          # El tpz contiene los nombres canónicos que espera Godot 4.6
+          # (linux_release.x86_64, windows_release_x86_64.exe, macos.zip, ios.zip,
+          # web_release.zip, web_nothreads_release.zip, android_release.apk)
           shopt -s globstar nullglob
           for f in tpl-extracted/**/*; do
             [ -f "$f" ] || continue
             case "$(basename "$f")" in
-              linux_release.x86_64)          cp "$f" "$tpl_dir/linux_release.x86_64" ;;
-              linux_release.arm64)           cp "$f" "$tpl_dir/linux_release.arm64" ;;
-              windows_release_x86_64.exe)    cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
-              windows_release_arm64.exe)     cp "$f" "$tpl_dir/windows_release_arm64.exe" ;;
-              web_release.zip)               cp "$f" "$tpl_dir/web_release.zip" ;;
-              macos_*.zip)                   cp "$f" "$tpl_dir/$(basename "$f")" ;;
-              android_*.apk)                 cp "$f" "$tpl_dir/$(basename "$f")" ;;
-              ios_*.zip)                     cp "$f" "$tpl_dir/$(basename "$f")" ;;
-              version.txt)                   cp "$f" "$tpl_dir/version.txt" ;;
-              *)                             echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
+              linux_release.x86_64)                cp "$f" "$tpl_dir/linux_release.x86_64" ;;
+              linux_release.arm64)                 cp "$f" "$tpl_dir/linux_release.arm64" ;;
+              windows_release_x86_64.exe)          cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
+              windows_release_x86_64_console.exe)  cp "$f" "$tpl_dir/windows_release_x86_64_console.exe" ;;
+              windows_release_arm64.exe)           cp "$f" "$tpl_dir/windows_release_arm64.exe" ;;
+              windows_release_arm64_console.exe)   cp "$f" "$tpl_dir/windows_release_arm64_console.exe" ;;
+              web_release.zip)                     cp "$f" "$tpl_dir/web_release.zip" ;;
+              web_nothreads_release.zip)           cp "$f" "$tpl_dir/web_nothreads_release.zip" ;;
+              macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
+              ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
+              android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
+              version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
+              *)                                   echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
             esac
           done
+
+          # Verifica que realmente se instaló al menos un template
+          installed=$(ls -A "$tpl_dir" | grep -vx "version.txt" || true)
+          if [ -z "$installed" ]; then
+            echo "WARNING: el .tpz no contenía templates utilizables"
+            echo "status=missing" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # Godot identifica los templates instalados por esta cadena de version.
           echo "$ver_dir" > "$tpl_dir/version.txt"
@@ -216,15 +226,22 @@ jobs:
         if: steps.download_templates.outputs.status == 'missing'
         run: |
           Write-Host "::error::Export templates with Godot Secure not found."
-          Write-Host "::error→ Run build_templates workflow first to compile them."
+          Write-Host "::error::Run build_templates workflow first to compile them."
           exit 1
         shell: pwsh
 
-      - name: Setup Android SDK (Android only)
-        if: matrix.name == 'Android'
-        uses: android-actions/setup-android@v3
-        with:
-          accept-licenses: true
+      # Los runners ubuntu-latest traen Android SDK + Java preinstalados.
+      # El editor lee ANDROID_HOME/JAVA_HOME como defaults de
+      # export/android/android_sdk_path y export/android/java_sdk_path.
+      - name: Verify Android SDK (Android only)
+        if: matrix.preset == 'Android'
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "JAVA_HOME=$JAVA_HOME"
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/build-tools"
+          ls "$ANDROID_HOME/build-tools"
 
       - name: Export ${{ matrix.name }}
         run: |
@@ -232,18 +249,57 @@ jobs:
             Where-Object { $_.Extension -notin '.pdb', '.debugsymbols', '.exp', '.lib' } |
             Select-Object -First 1
           if (-not $godotBin) { throw "No Godot binary found" }
-          # El binario descargado de un release pierde el bit de ejecucion en Linux.
+          # El binario descargado de un release pierde el bit de ejecucion en Linux/macOS.
           chmod +x "$($godotBin.FullName)"
           Write-Host "Using: $($godotBin.FullName)"
+
+          # Importa assets primero (proyecto fresco, sin .godot/) para que el
+          # export no arranque con la caché de importación vacía.
+          & $godotBin.FullName --headless --import
+          if ($LASTEXITCODE -ne 0) { throw "godot --import failed (exit $LASTEXITCODE)" }
+
           New-Item -ItemType Directory -Path "build/${{ matrix.artifact_name }}" -Force | Out-Null
-          & $godotBin.FullName --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.artifact_name }}.${{ matrix.extension }}"
+          & $godotBin.FullName --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.output }}"
+          if ($LASTEXITCODE -ne 0) { throw "godot --export-release failed (exit $LASTEXITCODE)" }
+          Get-ChildItem -Recurse "build/${{ matrix.artifact_name }}" -Name
         shell: pwsh
 
       - name: Upload ${{ matrix.name }}
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}-${{ steps.version.outputs.version }}
+          name: ${{ matrix.artifact_name }}-${{ needs.resolve-config.outputs.version }}
           path: build/${{ matrix.artifact_name }}/
           compression-level: 9
 
+  deploy-web:
+    name: Deploy Web to GitHub Pages
+    needs: [resolve-config, export-game]
+    # always(): despliega aunque otra plataforma de la matriz haya fallado,
+    # siempre que Web estuviera seleccionada (el artifact debe existir).
+    if: always() && needs.resolve-config.outputs.web_included == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Download Web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: game-web-${{ needs.resolve-config.outputs.version }}
+          path: game-web
 
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: game-web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
