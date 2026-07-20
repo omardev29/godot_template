@@ -1,4 +1,4 @@
-# CICD — Pipeline Godot 4.6
+# CICD — Pipeline Godot 4.7
 
 ## Estructura
 
@@ -6,6 +6,13 @@ Necesitas **2 repositorios**:
 
 1. **`godot_custom`** — Compila el editor con Godot Secure (se hace 1 vez por versión de Godot)
 2. **`tu-proyecto`** — Usa este template. Contiene los workflows de compile de templates + export
+
+> **⚠ Arquitectura (importante):** el script de Godot Secure genera los **magic headers y
+> el security token ALEATORIOS en cada ejecución**. Por eso editor y templates DEBEN
+> compilarse desde **el mismo árbol parcheado**: `build_engine.yml` aplica el script una
+> vez y publica `godot-src-*.tar.gz` en el release `engine-*`; `build_templates.yml`
+> descarga ese tarball y compila desde él. Nunca re-aplica el script — si lo hiciera,
+> los headers no coincidirían y el juego exportado no arrancaría.
 
 ---
 
@@ -34,6 +41,9 @@ Necesitas crear un **PAT (Personal Access Token)** con scope `repo`:
 |---|---|
 | `GODOT_CUSTOM_TOKEN` | El PAT que acabas de crear |
 
+Lo usan **los dos workflows**: `build_templates.yml` (para descargar el source parcheado
+`godot-src-*.tar.gz` del release del engine) y `export.yml` (para descargar el editor).
+
 > **Si godot_custom es público:** no necesitas este secret. El `GITHUB_TOKEN` del
 > workflow puede descargar releases de repos públicos sin problema.
 >
@@ -55,7 +65,7 @@ preset (idealmente leyéndolos de secrets) y vuelve a poner `package/signed=true
 
 > Para **compilar** los templates de Android (`build_templates.yml`) sí hace falta el
 > NDK: el workflow usa el SDK preinstalado del runner e instala el NDK exacto que pide
-> Godot 4.6 (`28.1.13356709`) si no está presente.
+> Godot (`29.0.14206865` en 4.7 / `28.1.13356709` en 4.6) si no está presente.
 
 ### 4. Export Presets (`export_presets.cfg`)
 
@@ -72,10 +82,12 @@ El repositorio ya incluye un `export_presets.cfg` con los 8 presets preconfigura
 | 6 | Linux ARM64 | Linux | arm64 |
 | 7 | Windows ARM64 | Windows Desktop | arm64 |
 
-Está basado en uno generado por Godot 4.6 limpio, con los nombres exactos que espera el workflow.
+Está basado en uno generado por Godot limpio, con los nombres exactos que espera el workflow.
 Así no tienes que crearlos desde cero en cada proyecto nuevo.
 
-**⚠ Importante:** Si actualizas Godot a una versión **mayor** (ej. 4.6 → 4.7, o 4 → 5):
+**⚠ Importante:** Los presets son compatibles entre versiones **menores** (4.6 → 4.7: las
+opciones nuevas toman defaults). Solo debes regenerarlos si actualizas a una versión
+**mayor** (4 → 5) o si el editor avisa de incompatibilidad:
 1. Borra `export_presets.cfg`
 2. Ábrelo en el editor nuevo (`Proyecto > Exportar...`)
 3. Crea los 8 presets con los mismos nombres de la tabla de arriba
@@ -89,8 +101,6 @@ Así no tienes que crearlos desde cero en cada proyecto nuevo.
      en GitHub Pages (SharedArrayBuffer exige headers COOP/COEP que Pages no permite)
    - **macOS**: el workflow crea un .zip con firma ad-hoc; si necesitas notarización, configúralo después
 5. Commitea el nuevo `export_presets.cfg`
-
-Los presets de versiones mayores no son compatibles entre sí (cambian opciones internas).
 
 ### 5. Build Profile (opcional, reduce tamaño del binario)
 
@@ -109,14 +119,18 @@ Proyecto > Herramientas > Editor de configuración de compilación del motor
 En el repo `godot_custom`:
 ```
 Actions → Build Custom Godot Engine (Godot Secure) → Run workflow
-  godot_version: 4.6-stable
+  godot_version: 4.7-stable
 ```
+
+Esto compila el editor Y publica el source parcheado (`godot-src-*.tar.gz`) en el
+release `engine-4.7-stable` — los templates se construyen desde ese mismo source.
 
 ### Compilar export templates (1 vez por proyecto o cambios grandes en el como una nueva versión)
 
 ```
 Actions → Build Export Templates (Godot Secure + Custom.py) → Run workflow
-  godot_version: 4.6-stable
+  godot_version: 4.7-stable
+  godot_custom_repo: (vacío si ya tienes la variable GODOT_CUSTOM_REPO)
   build_profile_path: profile.gdbuild  (opcional)
 ```
 
@@ -145,8 +159,8 @@ El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
 ## Orden recomendado la primera vez
 
 1. Activa GitHub Pages: `Settings > Pages > Source: GitHub Actions`
-2. Push `godot_custom` → ejecuta `Build Custom Godot Engine (Godot Secure)` con `4.6-stable`
-3. Push proyecto → ejecuta `Build Export Templates (Godot Secure + Custom.py)` con `4.6-stable`
+2. Push `godot_custom` → ejecuta `Build Custom Godot Engine (Godot Secure)` con `4.7-stable`
+3. Push proyecto → ejecuta `Build Export Templates (Godot Secure + Custom.py)` con `4.7-stable`
 4. Haz un commit, pushea un tag `v0.1.0-test` → se ejecuta `Export Game`
 5. Revisa los artifacts y la URL de GitHub Pages
 

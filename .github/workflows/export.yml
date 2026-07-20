@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       godot_version:
-        description: 'Godot version (e.g. 4.6-stable)'
+        description: 'Godot version (e.g. 4.7-stable)'
         required: true
         type: string
-        default: '4.6-stable'
+        default: '4.7-stable'
       godot_custom_repo:
         description: 'Override repo with custom engine (user/repo)'
         required: false
@@ -25,7 +25,7 @@ permissions:
   contents: read
 
 env:
-  GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
+  GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
   EXPORT_PRESETS: ${{ inputs.export_presets || 'all' }}
 
 concurrency:
@@ -49,7 +49,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
-          $ver = "${{ inputs.godot_version || vars.GODOT_VERSION || '4.6-stable' }}"
+          $ver = "${{ inputs.godot_version || vars.GODOT_VERSION || '4.7-stable' }}"
           if ([string]::IsNullOrEmpty($repo)) {
             Write-Host "::error::GODOT_CUSTOM_REPO not set."
             Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"

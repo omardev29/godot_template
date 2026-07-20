@@ -1,4 +1,4 @@
-# WORKFLOW — Pipeline CI/CD Godot 4.6
+# WORKFLOW — Pipeline CI/CD Godot 4.7
 
 ## Arquitectura general
 
@@ -8,13 +8,19 @@
 │                              │     │                             │
 │  build_engine.yml            │     │  build_templates.yml        │
 │  ┌────────────────────┐      │     │  ┌─────────────────────┐    │
-│  │ Compila editor      │──────┼─────┼─>│ Compila templates    │    │
-│  │ Godot + Secure      │Release│     │  │ Godot + Secure +    │    │
-│  │ Windows/Linux/Mac   │      │     │  │ custom.py + .gdbuild│    │
-│  └────────────────────┘      │     │  └─────────┬───────────┘    │
-│                              │     │            │ Release         │
-│                              │     │            v                 │
-│                              │     │  ┌─────────────────────┐    │
+│  │ Clona Godot +       │      │     │  │ Descarga el source  │    │
+│  │ aplica Godot Secure │      │     │  │ parcheado (godot-   │    │
+│  │ (1 sola vez)        │      │     │  │ src-*.tar.gz) del   │    │
+│  └─────────┬──────────┘      │     │  │ release engine-*    │    │
+│            │                 │      │  └─────────┬───────────┘    │
+│  ┌─────────┴──────────┐      │     │            │                 │
+│  │ Compila editor      │──────┼─────┼───────────>│ Compila templates│
+│  │ Win/Linux/Mac       │Release│     │          │ custom.py+.gdbuild│
+│  └────────────────────┘      │     │            └─────────┬────────┘
+│  ┌────────────────────┐      │     │            │ Release         │
+│  │ Empaqueta source    │──────┼─────┼──>(godot-src-*.tar.gz)      │
+│  │ parcheado (.tar.gz) │      │     │            v                 │
+│  └────────────────────┘      │     │  ┌─────────────────────┐    │
 │                              │     │  │  export.yml          │    │
 │                              │     │  │  ┌───────────────┐   │    │
 │                              │     │  │  │ Descarga editor│   │    │
@@ -29,7 +35,7 @@
 │                              │     │  │  └───────┬───────┘   │    │
 │                              │     │  │          v           │    │
 │                              │     │  │  ┌───────────────┐   │    │
-│                              │     │  │  │ Exporta juego │   │    │
+│                              │     │  │  │ Import+Export │   │    │
 │                              │     │  │  │ (headless)    │   │    │
 │                              │     │  │  └───────┬───────┘   │    │
 │                              │     │  │          v           │    │
@@ -47,14 +53,21 @@
 └──────────────────────────────┘     └─────────────────────────────┘
 ```
 
+> **Por qué el source parcheado viaja por el release:** el script de Godot Secure genera
+> los magic headers (`PACK_HEADER_MAGIC`, `ENCRYPTED_HEADER_MAGIC`) y el
+> `Security::TOKEN` **aleatorios en cada ejecución** (`generate_random_tag/token`).
+> Editor y templates compilados con dos ejecuciones distintas del script serían
+> incompatibles → el juego no arrancaría. Por eso `build_engine.yml` aplica el script
+> una vez y publica el árbol parcheado; `build_templates.yml` lo descarga.
+
 ## Repositorios
 
 ### `godot_custom` — Compilación del editor
 
-- **Trigger**: `workflow_dispatch` manual (input: versión de Godot)
-- **Qué hace**: Clona Godot source, aplica Godot Secure (magic headers), compila el editor para Windows, Linux y macOS
-- **Output**: Crea un GitHub Release llamado `engine-{version}` con los binarios
-- **Se ejecuta**: Cada vez que sale una nueva versión de Godot (4.6-stable, 4.7-stable, etc.)
+- **Trigger**: `workflow_dispatch` manual (inputs: versión de Godot, script de Godot Secure)
+- **Qué hace**: Clona Godot source, aplica Godot Secure (magic headers) **una vez**, compila el editor para Windows, Linux y macOS, y empaqueta el source parcheado
+- **Output**: Crea un GitHub Release llamado `engine-{version}` con los binarios **y `godot-src-{version}.tar.gz`**
+- **Se ejecuta**: Cada vez que sale una nueva versión de Godot (4.7-stable, 4.8-stable, etc.)
 
 ### `godot_template` — Pipeline del proyecto
 
@@ -73,25 +86,25 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 ### Inputs
 | Input | Descripción |
 |---|---|
-| `godot_version` | Tag de Godot (ej: `4.6-stable`) |
+| `godot_version` | Tag de Godot (ej: `4.7-stable`) |
+| `godot_custom_repo` | Override del repo con el engine custom (default: variable `GODOT_CUSTOM_REPO`) |
 | `build_profile_path` | Ruta al `.gdbuild` relativa a la raíz del repo (opcional) |
 
 ### Qué hace
 1. **Checkout del proyecto** — para obtener `custom.py` y el `.gdbuild`
-2. **Clona Godot source** en la versión indicada
-3. **Aplica Godot Secure** — copia los archivos de magic headers (`core/*`, `drivers/*`)
-4. **Inyecta `custom.py`** — perfil de optimización 2D
-5. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
-6. Compila para **cada plataforma** usando SCons (solo release, sin debug):
+2. **Descarga el source parcheado** — `godot-src-*.tar.gz` del release `engine-{version}` de `godot_custom` (ya tiene Godot Secure aplicado con los MISMOS magic headers/token que el editor; verifica `security_token.h` + `Generated Tag` en `file_access_pack.h` y `file_access_encrypted.h`)
+3. **Inyecta `custom.py`** — perfil de optimización 2D
+4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
+5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
    - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full linker=lld AR=llvm-ar RANLIB=llvm-ranlib` (x86_64)
    - `platform=linuxbsd target=template_release production=yes arch=arm64 use_llvm=no lto=full CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ cppdefines=ZSTD_DISABLE_ASM`
    - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
    - `platform=windows target=template_release production=yes arch=arm64 use_llvm=no lto=full d3d12=no`
    - `platform=macos target=template_release production=yes lto=full arch=x86_64|arm64` → lipo → `macos.zip` (layout `macos_template.app`)
-   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64; NDK **28.1.13356709**; la última arch con `generate_android_binaries=yes`)
+   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64; NDK **29.0.14206865** en 4.7; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
    - `platform=web target=template_release production=yes lto=full` (Emscripten **4.0.11**; se compila dos veces: `threads=yes` y `threads=no`)
-7. **Publica un Release** (`templates-{version}`) con un `.tpz` conteniendo todos los templates
+6. **Publica un Release** (`templates-{version}`) con un `.tpz` conteniendo todos los templates
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
@@ -282,7 +295,7 @@ No confundir con `production=yes` — ambos se complementan pero son independien
 `thirdparty/wayland-protocols/` al `wayland-scanner` **del sistema** vía stdin (de ahí
 el `<stdin>` del error). Los `wayland-scanner` recientes (wayland ≥ 1.23 compilado con
 libxml2) **validan** el XML contra el DTD instalado en la distro, y ese DTD no declara
-el atributo `deprecated-since` que sí usan las wayland-protocols bundled en Godot 4.6
+el atributo `deprecated-since` que sí usan las wayland-protocols bundled en Godot (4.6 y 4.7, ej. `linux-dmabuf-v1.xml`)
 (en `<entry>` de `xdg-shell.xml` y otros). Cada atributo inválido = un error de
 validación → miles de líneas y build abortado.
 
@@ -321,7 +334,7 @@ Funciona con y sin `.gdbuild`, como debe ser.
 
 ---
 
-### 12. Nombres canónicos de templates (lo que el export plugin espera en Godot 4.6)
+### 12. Nombres canónicos de templates (lo que el export plugin espera en Godot 4.6/4.7)
 
 El `.tpz` debe contener estos nombres exactos o el export falla con "template not found":
 
@@ -341,7 +354,7 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 
 ### 13. Android: NDK exacto + Swappy
 
-- **NDK:** `platform/android/detect.py` de Godot 4.6 fija `get_ndk_version() = "28.1.13356709"`.
+- **NDK:** `platform/android/detect.py` fija la versión exacta en `get_ndk_version()`: `29.0.14206865` en Godot 4.7 (`28.1.13356709` en 4.6).
   Cualquier otra versión instalada no sirve; el workflow usa el SDK preinstalado del
   runner (`$ANDROID_HOME`, evita descargas frágiles) e instala ese NDK exacto vía
   `sdkmanager` con reintentos si falta.
@@ -354,8 +367,7 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 
 ### 14. Web: Emscripten pinneado + variante nothreads
 
-- Godot 4.6 exige **Emscripten ≥ 4.0.0** (`platform/web/detect.py` hace `sys.exit` si es
-  menor). Se usa **4.0.11** (la versión de la CI oficial de Godot 4.6) en lugar de
+- Godot 4.6/4.7 exige **Emscripten ≥ 4.0.0** (`platform/web/detect.py` hace `sys.exit` si es menor). Se usa **4.0.11** (la versión de la CI oficial de Godot 4.6 y 4.7) en lugar de
   `latest`, que es una lotería.
 - Se compilan **dos** templates: `threads=yes` → `web_release.zip` y
   `threads=no` → `web_nothreads_release.zip`. La variante nothreads es la única que
@@ -376,7 +388,7 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 ### Inputs
 | Input | Descripción |
 |---|---|
-| `godot_version` | Versión de Godot (default: `4.6-stable`) |
+| `godot_version` | Versión de Godot (default: `4.7-stable`) |
 | `godot_custom_repo` | Override del repo con el editor custom (opcional) |
 | `export_presets` | Presets a exportar: `all` o lista separada por comas con los nombres exactos (`Windows,Linux,Web`) |
 
@@ -421,7 +433,7 @@ Notas importantes sobre los presets incluidos:
 - Android sale con `package/signed=false` (APK sin firmar, válido para pruebas). Para
   Google Play configura un keystore de release (`keystore/release` + secrets).
 - Web usa `variant/thread_support=false` (funciona en GitHub Pages sin headers COOP/COEP).
-- Windows `application/modify_resources=true` es seguro en Linux runners: Godot 4.6
+- Windows `application/modify_resources=true` es seguro en Linux runners: Godot 4.6+
   modifica el `.rsrc` del PE internamente, ya no necesita rcedit/wine.
 
 ---
@@ -480,10 +492,34 @@ Godot Secure funciona así:
 
 **Ambos lados deben compilarse con el mismo Godot Secure** para que los magic headers coincidan.
 
-**Verificación en CI:** el script de Godot Secure se ejecuta con `|| true` (puede salir
-con código no-cero aunque funcione), así que ambos workflows comprueban después con
-`git -C godot status --porcelain` que el source quedó realmente parcheado. Si no hay
-cambios, el job falla con un error claro en vez de compilar un engine sin protección.
+### Lo que hay que saber del script (leído del source)
+
+1. **Siempre termina con `sys.exit(1)`**, incluso cuando todo va bien. Por eso los
+   workflows usan `|| true` / `$LASTEXITCODE = 0` y **no** miran el código de salida.
+2. **Genera valores aleatorios por ejecución**: `baseTag`, `encTag` (→ `PACK_HEADER_MAGIC`
+   y `ENCRYPTED_HEADER_MAGIC` con el comentario `// Generated Tag: "XXXX"`) y
+   `Security::TOKEN` (32 bytes → `core/crypto/security_token.h`). Aplicar el script dos
+   veces produce engines **incompatibles** entre sí.
+3. Si un `find` no coincide (versión equivocada), solo imprime error y **continúa** →
+   puede dejar el parche a medias.
+
+Por eso la arquitectura es:
+- `build_engine.yml` aplica el script **una vez** y publica el árbol parcheado
+  (`godot-src-*.tar.gz`) en el release `engine-*`.
+- `build_templates.yml` **descarga ese árbol** (nunca re-aplica el script).
+- Ambos workflows **verifican los marcadores reales** en vez del exit code:
+  `core/crypto/security_token.h` existe y `Generated Tag` aparece en
+  `core/io/file_access_pack.h` y `core/io/file_access_encrypted.h`. Si falta alguno,
+  el job falla con un error claro en vez de compilar un engine sin protección o a medias.
+
+El script se modifica estos archivos de Godot: `version.py` (solo el nombre visible),
+`editor/export/project_export.cpp`, `core/crypto/security_token.h` (creado),
+`core/io/file_access_pack.h`, `core/io/file_access_encrypted.h` y
+`core/io/file_access_encrypted.cpp`.
+
+Si una futura versión de Godot rompe el script (`v4.6.x`), hay una variante
+`universal/Godot Secure AES-256 Universal v5-Beta.py` en el repo de Godot Secure;
+se puede seleccionar con el input `godot_secure_script` de `build_engine.yml`.
 
 ---
 

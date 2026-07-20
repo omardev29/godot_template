@@ -4,10 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       godot_version:
-        description: 'Godot version tag (e.g. 4.6-stable)'
+        description: 'Godot version tag (e.g. 4.7-stable)'
         required: true
         type: string
-        default: '4.6-stable'
+        default: '4.7-stable'
+      godot_custom_repo:
+        description: 'Repo con el engine custom (user/repo). Default: variable GODOT_CUSTOM_REPO'
+        required: false
+        type: string
       build_profile_path:
         description: 'Path to .gdbuild (relative to repo root), generated via Project > Tools > Engine Compilation Configuration Editor'
         required: false
@@ -15,16 +19,34 @@ on:
         default: ''
 
 env:
-  GODOT_VERSION: ${{ inputs.godot_version || '4.6-stable' }}
-  GODOT_SECURE_REPO: https://github.com/KnifeXRage/Godot-Secure.git
-  GODOT_SECURE_SCRIPT: Godot Secure Scripts/v4.6.x - Latest/Godot Secure AES-256 (Release-v3_v4.6.x - Latest).py
+  GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
   BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
-  # Debe coincidir con get_ndk_version() de platform/android/detect.py de Godot 4.6
-  ANDROID_NDK_VERSION: '28.1.13356709'
-  # Godot 4.6 requiere Emscripten >= 4.0.0 (la CI oficial usa 4.0.11)
+  # Debe coincidir con get_ndk_version() de platform/android/detect.py de Godot 4.7
+  ANDROID_NDK_VERSION: '29.0.14206865'
+  # Godot 4.7 requiere Emscripten >= 4.0.0 (la CI oficial usa 4.0.11)
   EMSDK_VERSION: '4.0.11'
 
 jobs:
+  resolve-config:
+    name: Resolve config
+    runs-on: ubuntu-latest
+    outputs:
+      custom_repo: ${{ steps.resolve.outputs.custom_repo }}
+    steps:
+      - name: Resolve custom engine repo
+        id: resolve
+        run: |
+          $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
+          if ([string]::IsNullOrEmpty($repo)) {
+            Write-Host "::error::GODOT_CUSTOM_REPO not set."
+            Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"
+            Write-Host "::error::Or pass it via workflow_dispatch > godot_custom_repo"
+            exit 1
+          }
+          echo "custom_repo=$repo" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Using custom repo: $repo"
+        shell: pwsh
+
   resolve-gdbuild:
     name: Resolve build profile
     runs-on: ubuntu-latest
@@ -48,7 +70,7 @@ jobs:
 
   build-templates-linux:
     name: Linux Templates
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -56,22 +78,23 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine.
+      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
+      # así que no se puede re-aplicar aquí — editor y templates deben salir del
+      # mismo árbol parcheado o el juego exportado no arrancará.
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
-          rm -rf godot-secure
-          if [ -z "$(git -C godot status --porcelain)" ]; then
-            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          fi
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          echo "Source parcheado OK (idéntico al del editor)"
 
       # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
       # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
@@ -140,7 +163,7 @@ jobs:
 
   build-templates-windows:
     name: Windows Templates
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: windows-latest
     steps:
       - name: Checkout project repo
@@ -148,24 +171,20 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine
+      # (los magic headers/token son aleatorios por ejecución del script — no
+      # re-aplicar aquí o no coincidirán con los del editor).
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          $env:PYTHONIOENCODING = 'utf-8'
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          "y" | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/
-          $LASTEXITCODE = 0
-          Remove-Item -Recurse -Force godot-secure
-          if (-not (git -C godot status --porcelain)) {
-            Write-Host "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          }
+          gh release download "engine-${{ env.GODOT_VERSION }}" --repo "${{ needs.resolve-config.outputs.custom_repo }}" --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          Remove-Item godot-src.tar.gz
+          if (-not (Test-Path "godot/core/crypto/security_token.h" -PathType Leaf)) { Write-Host "::error::Source sin Godot Secure (falta security_token.h)"; exit 1 }
+          if (-not (Select-String -Path "godot/core/io/file_access_pack.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (PACK_HEADER_MAGIC)"; exit 1 }
+          if (-not (Select-String -Path "godot/core/io/file_access_encrypted.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (ENCRYPTED_HEADER_MAGIC)"; exit 1 }
+          Write-Host "Source parcheado OK (idéntico al del editor)"
         shell: pwsh
 
       # IMPORTANTE: Test-Path "project/$bp" con $bp vacío devuelve $true (es un
@@ -234,7 +253,7 @@ jobs:
 
   build-templates-macos:
     name: macOS Templates
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: macos-latest
     steps:
       - name: Checkout project repo
@@ -242,22 +261,23 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine.
+      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
+      # así que no se puede re-aplicar aquí — editor y templates deben salir del
+      # mismo árbol parcheado o el juego exportado no arrancará.
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
-          rm -rf godot-secure
-          if [ -z "$(git -C godot status --porcelain)" ]; then
-            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          fi
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          echo "Source parcheado OK (idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -334,7 +354,7 @@ jobs:
 
   build-templates-android:
     name: Android Templates
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -342,22 +362,23 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine.
+      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
+      # así que no se puede re-aplicar aquí — editor y templates deben salir del
+      # mismo árbol parcheado o el juego exportado no arrancará.
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
-          rm -rf godot-secure
-          if [ -z "$(git -C godot status --porcelain)" ]; then
-            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          fi
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          echo "Source parcheado OK (idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -425,7 +446,7 @@ jobs:
 
   build-templates-ios:
     name: iOS Templates
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: macos-latest
     steps:
       - name: Checkout project repo
@@ -433,22 +454,23 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine.
+      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
+      # así que no se puede re-aplicar aquí — editor y templates deben salir del
+      # mismo árbol parcheado o el juego exportado no arrancará.
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
-          rm -rf godot-secure
-          if [ -z "$(git -C godot status --porcelain)" ]; then
-            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          fi
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          echo "Source parcheado OK (idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -490,7 +512,7 @@ jobs:
 
   build-templates-web:
     name: Web Templates (WASM)
-    needs: resolve-gdbuild
+    needs: [resolve-config, resolve-gdbuild]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -498,22 +520,23 @@ jobs:
         with:
           path: project
 
-      - name: Checkout Godot ${{ env.GODOT_VERSION }}
-        uses: actions/checkout@v4
-        with:
-          repository: godotengine/godot
-          ref: ${{ env.GODOT_VERSION }}
-          path: godot
-
-      - name: Apply Godot Secure (Magic Headers)
+      # El source YA viene parcheado con Godot Secure desde el release del engine.
+      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
+      # así que no se puede re-aplicar aquí — editor y templates deben salir del
+      # mismo árbol parcheado o el juego exportado no arrancará.
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          git clone ${{ env.GODOT_SECURE_REPO }} godot-secure
-          echo y | python "godot-secure/${{ env.GODOT_SECURE_SCRIPT }}" godot/ || true
-          rm -rf godot-secure
-          if [ -z "$(git -C godot status --porcelain)" ]; then
-            echo "::error::Godot Secure no modificó el source de Godot. Revisa GODOT_SECURE_SCRIPT."
-            exit 1
-          fi
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          echo "Source parcheado OK (idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -566,6 +589,7 @@ jobs:
     name: Publish Templates Release
     if: always()
     needs:
+      - resolve-config
       - resolve-gdbuild
       - build-templates-linux
       - build-templates-windows
