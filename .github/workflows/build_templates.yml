@@ -26,6 +26,12 @@ env:
   # Godot 4.7 requiere Emscripten >= 4.0.0 (la CI oficial usa 4.0.11)
   EMSDK_VERSION: '4.0.11'
 
+# Un solo run por versión: dos runs simultáneos podrían publicar en el release
+# templates compilados desde tarballs de engine distintos.
+concurrency:
+  group: build-templates-${{ inputs.godot_version || '4.7-stable' }}
+  cancel-in-progress: false
+
 jobs:
   resolve-config:
     name: Resolve config
@@ -47,24 +53,25 @@ jobs:
           Write-Host "Using custom repo: $repo"
         shell: pwsh
 
+  # Fail-fast: si se pasó un build_profile_path que no existe, mejor fallar aquí
+  # en segundos que dejar que 6 jobs de ~1h compilen el engine completo en silencio.
   resolve-gdbuild:
     name: Resolve build profile
     runs-on: ubuntu-latest
-    outputs:
-      exists: ${{ steps.check.outputs.exists }}
     steps:
       - name: Checkout project repo
         uses: actions/checkout@v4
 
       - name: Check for .gdbuild file
-        id: check
         run: |
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "${{ env.BUILD_PROFILE }}" ]; then
-            echo "exists=true" >> $GITHUB_OUTPUT
+          if [ -z "${{ env.BUILD_PROFILE }}" ]; then
+            echo "No build profile specified — building full engine"
+          elif [ -f "${{ env.BUILD_PROFILE }}" ]; then
             echo "Build profile found at ${{ env.BUILD_PROFILE }}"
           else
-            echo "exists=false" >> $GITHUB_OUTPUT
-            echo "No build profile specified or file not found — building full engine"
+            echo "::error::build_profile_path='${{ env.BUILD_PROFILE }}' no existe en el repo."
+            echo "::error::Corrige la ruta o deja el input vacío para compilar el engine completo."
+            exit 1
           fi
         shell: bash
 
@@ -94,7 +101,10 @@ jobs:
           test -f godot/core/crypto/security_token.h
           grep -q "Generated Tag" godot/core/io/file_access_pack.h
           grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          echo "Source parcheado OK (idéntico al del editor)"
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
 
       # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
       # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
@@ -159,6 +169,7 @@ jobs:
           name: templates-linux
           path: |
             godot/bin/godot.linuxbsd.template*
+            godot/bin/secure_fingerprint.txt
             !godot/bin/*.debugsymbols
 
   build-templates-windows:
@@ -184,7 +195,10 @@ jobs:
           if (-not (Test-Path "godot/core/crypto/security_token.h" -PathType Leaf)) { Write-Host "::error::Source sin Godot Secure (falta security_token.h)"; exit 1 }
           if (-not (Select-String -Path "godot/core/io/file_access_pack.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (PACK_HEADER_MAGIC)"; exit 1 }
           if (-not (Select-String -Path "godot/core/io/file_access_encrypted.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (ENCRYPTED_HEADER_MAGIC)"; exit 1 }
-          Write-Host "Source parcheado OK (idéntico al del editor)"
+          if (-not (Test-Path "godot/SECURE_FINGERPRINT.txt" -PathType Leaf)) { Write-Host "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1 }
+          New-Item -ItemType Directory -Force -Path "godot/bin" | Out-Null
+          Copy-Item "godot/SECURE_FINGERPRINT.txt" "godot/bin/secure_fingerprint.txt"
+          Write-Host "Source parcheado OK (fingerprint $(Get-Content godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
         shell: pwsh
 
       # IMPORTANTE: Test-Path "project/$bp" con $bp vacío devuelve $true (es un
@@ -249,7 +263,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-windows
-          path: godot\bin\godot.windows.template*.exe
+          path: |
+            godot\bin\godot.windows.template*.exe
+            godot\bin\secure_fingerprint.txt
 
   build-templates-macos:
     name: macOS Templates
@@ -277,7 +293,10 @@ jobs:
           test -f godot/core/crypto/security_token.h
           grep -q "Generated Tag" godot/core/io/file_access_pack.h
           grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          echo "Source parcheado OK (idéntico al del editor)"
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -290,7 +309,9 @@ jobs:
       - name: Install Vulkan SDK (MoltenVK)
         run: |
           cd godot
-          bash misc/scripts/install_vulkan_sdk_macos.sh || true
+          # Sin || true: si el SDK de Vulkan (MoltenVK) no se instala, el build
+          # fallaría después con un error mucho más confuso.
+          bash misc/scripts/install_vulkan_sdk_macos.sh
 
       - name: Install Dependencies
         run: |
@@ -350,7 +371,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-macos
-          path: godot/macos.zip
+          path: |
+            godot/macos.zip
+            godot/bin/secure_fingerprint.txt
 
   build-templates-android:
     name: Android Templates
@@ -378,7 +401,10 @@ jobs:
           test -f godot/core/crypto/security_token.h
           grep -q "Generated Tag" godot/core/io/file_access_pack.h
           grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          echo "Source parcheado OK (idéntico al del editor)"
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -394,7 +420,7 @@ jobs:
           sudo apt-get install -qqq build-essential scons pkg-config yasm
 
       # Los runners ubuntu-latest ya traen Android SDK + cmdline-tools preinstalados
-      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot 4.6.
+      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot 4.7.
       - name: Ensure Android NDK ${{ env.ANDROID_NDK_VERSION }}
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -442,7 +468,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-android
-          path: godot/bin/android_release.apk
+          path: |
+            godot/bin/android_release.apk
+            godot/bin/secure_fingerprint.txt
 
   build-templates-ios:
     name: iOS Templates
@@ -470,7 +498,10 @@ jobs:
           test -f godot/core/crypto/security_token.h
           grep -q "Generated Tag" godot/core/io/file_access_pack.h
           grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          echo "Source parcheado OK (idéntico al del editor)"
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -508,7 +539,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-ios
-          path: godot/ios.zip
+          path: |
+            godot/ios.zip
+            godot/bin/secure_fingerprint.txt
 
   build-templates-web:
     name: Web Templates (WASM)
@@ -536,7 +569,10 @@ jobs:
           test -f godot/core/crypto/security_token.h
           grep -q "Generated Tag" godot/core/io/file_access_pack.h
           grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          echo "Source parcheado OK (idéntico al del editor)"
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
 
       - name: Inject custom.py and .gdbuild
         run: |
@@ -583,11 +619,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: templates-web
-          path: godot/bin/godot.web.template_release.wasm32*.zip
+          path: |
+            godot/bin/godot.web.template_release.wasm32*.zip
+            godot/bin/secure_fingerprint.txt
 
   create-release:
     name: Publish Templates Release
-    if: always()
+    # Sin `if: always()`: este job SOLO corre si TODOS los builds de plataforma tienen
+    # éxito. Si falta cualquier plataforma/arquitectura, el workflow falla (estricto).
     needs:
       - resolve-config
       - resolve-gdbuild
@@ -601,19 +640,39 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download all template artifacts (best-effort)
+      - name: Download all template artifacts
         uses: actions/download-artifact@v4
-        continue-on-error: true
 
       - name: Package templates into .tpz format
         id: tpz
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p tpz
+          # Layout oficial de los .tpz de Godot: carpeta templates/ en la raíz del
+          # zip (así el .tpz también se puede instalar a mano desde el editor).
+          mkdir -p tpz/templates
 
           echo "=== Binarios/zips disponibles ==="
-          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" \) ! -path "./tpz/*" | sort
+          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" -o -name "secure_fingerprint.txt" \) ! -path "./tpz/*" | sort
+
+          echo "=== Verificación fingerprint Godot Secure (mismo árbol en TODOS los jobs) ==="
+          # Cada job de plataforma sube el fingerprint del tarball desde el que
+          # compiló. Si build_engine.yml se re-ejecutó a mitad de este run, algún
+          # job habrá descargado OTRO árbol (magic headers distintos) → abortar.
+          nfp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" | wc -l)
+          if [ "$nfp" -ne 6 ]; then
+            echo "::error::Se esperaban 6 secure_fingerprint.txt (uno por artifact de plataforma), hay $nfp."
+            exit 1
+          fi
+          uniq_fp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" -exec cat {} + | sort -u)
+          if [ -z "$uniq_fp" ] || [ "$(echo "$uniq_fp" | wc -l)" -ne 1 ]; then
+            echo "::error::Fingerprints de Godot Secure inconsistentes entre plataformas:"
+            echo "$uniq_fp"
+            echo "::error::Algún job compiló desde OTRO árbol parcheado (¿se re-ejecutó build_engine.yml"
+            echo "::error::mientras corría este workflow?). Re-ejecuta este workflow completo."
+            exit 1
+          fi
+          echo "Fingerprint único en las 6 plataformas: $uniq_fp"
 
           # Copia el primer match de find a un nombre canónico del .tpz
           cp_first() {
@@ -630,32 +689,55 @@ jobs:
 
           echo "=== Renombrando a nombres canónicos ==="
           # Con use_llvm los binarios llevan sufijo .llvm — el glob lo absorbe
-          cp_first tpz/linux_release.x86_64                -name "godot.linuxbsd.template_release.x86_64*" ! -name "*.debugsymbols"
-          cp_first tpz/linux_release.arm64                 -name "godot.linuxbsd.template_release.arm64*" ! -name "*.debugsymbols"
-          cp_first tpz/windows_release_x86_64.exe          -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" ! -name "*.pdb"
-          cp_first tpz/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
-          cp_first tpz/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
-          cp_first tpz/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
-          cp_first tpz/web_release.zip                     -name "godot.web.template_release.wasm32.zip"
-          cp_first tpz/web_nothreads_release.zip           -name "godot.web.template_release.wasm32.nothreads.zip"
-          cp_first tpz/macos.zip                           -name "macos.zip"
-          cp_first tpz/ios.zip                             -name "ios.zip"
-          cp_first tpz/android_release.apk                 -name "android_release.apk"
+          cp_first tpz/templates/linux_release.x86_64                -name "godot.linuxbsd.template_release.x86_64*" ! -name "*.debugsymbols"
+          cp_first tpz/templates/linux_release.arm64                 -name "godot.linuxbsd.template_release.arm64*" ! -name "*.debugsymbols"
+          cp_first tpz/templates/windows_release_x86_64.exe          -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" ! -name "*.pdb"
+          cp_first tpz/templates/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
+          cp_first tpz/templates/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
+          cp_first tpz/templates/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
+          cp_first tpz/templates/web_release.zip                     -name "godot.web.template_release.wasm32.zip"
+          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32.nothreads.zip"
+          cp_first tpz/templates/macos.zip                           -name "macos.zip"
+          cp_first tpz/templates/ios.zip                             -name "ios.zip"
+          cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
+          cp_first tpz/templates/secure_fingerprint.txt              -name "secure_fingerprint.txt"
 
-          echo "=== Archivos en tpz/ ==="
-          ls -la tpz/
+          echo "=== Archivos en tpz/templates/ ==="
+          ls -la tpz/templates/
 
-          if [ -z "$(ls -A tpz/ 2>/dev/null)" ]; then
-            echo "WARNING: No hay templates para publicar, se omite el release."
-            echo "skip_release=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          echo "=== Verificación estricta: TODAS las plataformas y arquitecturas ==="
+          # El .tpz DEBE contener todos los templates obligatorios. Los wrappers de
+          # consola de Windows son auxiliares (el export no los exige) → no obligatorios.
+          required="
+            linux_release.x86_64
+            linux_release.arm64
+            windows_release_x86_64.exe
+            windows_release_arm64.exe
+            web_release.zip
+            web_nothreads_release.zip
+            macos.zip
+            ios.zip
+            android_release.apk
+            secure_fingerprint.txt
+          "
+          missing=0
+          for f in $required; do
+            if [ -f "tpz/templates/$f" ]; then
+              echo "  OK    $f"
+            else
+              echo "  FALTA $f"; missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Faltan templates obligatorios (ver 'FALTA' arriba). El .tpz debe"
+            echo "::error::contener TODAS las plataformas y arquitecturas — no se publica un release parcial."
+            exit 1
           fi
 
-          echo "${GODOT_VERSION//-/.}" > tpz/version.txt
+          echo "${GODOT_VERSION//-/.}" > tpz/templates/version.txt
           ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
 
       - name: Create Templates Release
-        if: steps.tpz.outputs.skip_release != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: templates-${{ env.GODOT_VERSION }}
@@ -665,6 +747,9 @@ jobs:
 
             **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web (threads + nothreads)
             **Perfil custom.py:** `disable_3d=yes`, `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
+
+            **Verificación:** el .tpz incluye `templates/secure_fingerprint.txt` (fingerprint
+            del árbol Godot Secure); `export.yml` lo compara con el del editor y falla si no coinciden.
           files: |
             Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
           draft: false

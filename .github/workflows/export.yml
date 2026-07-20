@@ -24,10 +24,8 @@ on:
 permissions:
   contents: read
 
-env:
-  GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
-  EXPORT_PRESETS: ${{ inputs.export_presets || 'all' }}
-
+# Sin bloque env: la única fuente de verdad de versión/presets es el job
+# resolve-config (sus outputs), para que no haya dos sitios que puedan divergir.
 concurrency:
   group: export-${{ github.ref }}
   cancel-in-progress: true
@@ -153,8 +151,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          ver="${{ needs.resolve-config.outputs.godot_version }}"   # e.g. 4.6-stable
-          ver_dir="${ver//-/.}"                                     # Godot espera 4.6.stable, no 4.6-stable
+          ver="${{ needs.resolve-config.outputs.godot_version }}"   # e.g. 4.7-stable
+          ver_dir="${ver//-/.}"                                     # Godot espera 4.7.stable, no 4.7-stable
           repo="${{ needs.resolve-config.outputs.custom_repo }}"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             tpl_dir="$HOME/Library/Application Support/Godot/export_templates/$ver_dir"
@@ -184,7 +182,7 @@ jobs:
             exit 0
           fi
 
-          # El tpz contiene los nombres canónicos que espera Godot 4.6
+          # El tpz contiene los nombres canónicos que espera Godot 4.7
           # (linux_release.x86_64, windows_release_x86_64.exe, macos.zip, ios.zip,
           # web_release.zip, web_nothreads_release.zip, android_release.apk)
           shopt -s globstar nullglob
@@ -202,6 +200,7 @@ jobs:
               macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
               ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
               android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
+              secure_fingerprint.txt)              cp "$f" tpz_secure_fingerprint.txt ;;
               version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
               *)                                   echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
             esac
@@ -230,6 +229,43 @@ jobs:
           exit 1
         shell: pwsh
 
+      # INVARIANTE CRÍTICA: los magic headers de Godot Secure son aleatorios por
+      # ejecución de build_engine.yml. Si se re-ejecutó build_engine sin re-ejecutar
+      # build_templates, editor y templates salen de árboles DISTINTOS y el juego
+      # exportado no arrancaría (y nada lo detectaría hasta runtime). Aquí se
+      # comparan los fingerprints de ambos releases y se falla ANTES de exportar.
+      - name: Verify Godot Secure fingerprint (editor vs templates)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ver="${{ needs.resolve-config.outputs.godot_version }}"
+          repo="${{ needs.resolve-config.outputs.custom_repo }}"
+
+          if ! gh release download "engine-$ver" --repo "$repo" \
+               --pattern "godot-secure-fingerprint.txt" --output engine_secure_fingerprint.txt 2>/dev/null; then
+            echo "::error::El release engine-$ver de $repo no tiene godot-secure-fingerprint.txt."
+            echo "::error::Es anterior al mecanismo de verificación: re-ejecuta build_engine.yml y después build_templates.yml."
+            exit 1
+          fi
+          if [ ! -f tpz_secure_fingerprint.txt ]; then
+            echo "::error::El .tpz de templates no contiene secure_fingerprint.txt (templates antiguos)."
+            echo "::error::Re-ejecuta build_templates.yml contra el engine actual."
+            exit 1
+          fi
+
+          efp=$(tr -d '[:space:]' < engine_secure_fingerprint.txt)
+          tfp=$(tr -d '[:space:]' < tpz_secure_fingerprint.txt)
+          if [ "$efp" != "$tfp" ]; then
+            echo "::error::Fingerprint del editor ($efp) != fingerprint de los templates ($tfp)."
+            echo "::error::Editor y templates provienen de árboles Godot Secure DISTINTOS: el juego exportado NO arrancaría."
+            echo "::error::Causa típica: se re-ejecutó build_engine.yml después de compilar los templates."
+            echo "::error::Solución: re-ejecuta build_templates.yml y vuelve a lanzar este export."
+            exit 1
+          fi
+          echo "Fingerprint OK: editor y templates provienen del mismo árbol parcheado ($efp)"
+
       # Los runners ubuntu-latest traen Android SDK + Java preinstalados.
       # El editor lee ANDROID_HOME/JAVA_HOME como defaults de
       # export/android/android_sdk_path y export/android/java_sdk_path.
@@ -242,6 +278,47 @@ jobs:
           test -d "$ANDROID_HOME/platform-tools"
           test -d "$ANDROID_HOME/build-tools"
           ls "$ANDROID_HOME/build-tools"
+
+      # Android NO instala APKs sin firmar, así que el preset lleva
+      # package/signed=true y aquí SIEMPRE se configura un keystore de release vía
+      # las variables de entorno oficiales de Godot (GODOT_ANDROID_KEYSTORE_RELEASE_*,
+      # que actúan de fallback cuando keystore/release está vacío en el preset):
+      #   - Con secrets ANDROID_KEYSTORE_*: firma con TU clave (Play Store / updates).
+      #   - Sin secrets: keystore efímero generado en el runner — el APK se instala
+      #     para pruebas/sideload, pero cada run firma con una clave distinta.
+      - name: Setup Android keystore (Android only)
+        if: matrix.preset == 'Android'
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KS_B64" ]; then
+            if [ -z "$KS_USER" ] || [ -z "$KS_PASS" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 está definido pero faltan ANDROID_KEYSTORE_USER y/o ANDROID_KEYSTORE_PASSWORD."
+              exit 1
+            fi
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/release.keystore"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$KS_USER"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$KS_PASS"
+            } >> "$GITHUB_ENV"
+            echo "Keystore de release configurado desde secrets"
+          else
+            keytool -genkeypair -v -keystore "$RUNNER_TEMP/ci-ephemeral.keystore" \
+              -alias ci -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass ci-ephemeral -keypass ci-ephemeral \
+              -dname "CN=CI Ephemeral, O=CI, C=ES"
+            {
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/ci-ephemeral.keystore"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=ci"
+              echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=ci-ephemeral"
+            } >> "$GITHUB_ENV"
+            echo "::warning::Sin secrets ANDROID_KEYSTORE_*: el APK se firma con un keystore efímero de CI (instalable para pruebas; NO sirve para actualizar una app ya publicada). Configura los secrets para firmar con tu clave (ver README §3)."
+          fi
 
       - name: Export ${{ matrix.name }}
         run: |
@@ -287,10 +364,22 @@ jobs:
       id-token: write
     steps:
       - name: Download Web artifact
+        id: dl_web
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: game-web-${{ needs.resolve-config.outputs.version }}
           path: game-web
+
+      # Con `if: always()` este job corre aunque otra plataforma de la matriz haya
+      # fallado; si el que falló fue el PROPIO export Web, el artifact no existe.
+      # Este paso convierte el "Artifact not found" críptico en un error claro.
+      - name: Fail if Web export did not produce an artifact
+        if: steps.dl_web.outcome == 'failure'
+        run: |
+          echo "::error::No existe el artifact web: el job 'Export Web' falló o no llegó a subirlo."
+          echo "::error::Revisa el log de 'Export Web' en este mismo run."
+          exit 1
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

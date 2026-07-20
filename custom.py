@@ -1,4 +1,4 @@
-# custom.py — Perfil de optimización para Godot 4.6
+# custom.py — Perfil de optimización para Godot 4.7
 # Coloca este archivo en la raíz del source de Godot antes de compilar.
 # Se aplica automáticamente al usar SCons.
 #
@@ -31,8 +31,9 @@
 #   Ponlo en "yes" SOLO para templates de depuración.
 #
 # separate_debug_symbols = yes
-#   Separa los símbolos de depuración en archivo aparte.
-#   Permite depurar en producción sin inflar el binario.
+#   Separa los símbolos de depuración en archivo aparte (.debugsymbols).
+#   SOLO tiene efecto junto con debug_symbols=yes: con debug_symbols=no
+#   no se generan símbolos y no hay nada que separar.
 #
 # production = yes
 #   Activa optimizaciones de producción (incluye las de custom.py
@@ -67,7 +68,8 @@ use_llvm = "yes"                 # LLVM/clang mejora tiempos de compilación en 
 lto = "full"                     # LTO completo (solo aplica a templates; engine usa lto=none vía CLI)
 optimize = "speed"               # Prioriza velocidad de ejecución
 debug_symbols = "no"             # Sin símbolos de debug en release
-separate_debug_symbols = "yes"   # Pero extráelos por si acaso
+# separate_debug_symbols = "yes" # Actívalo SOLO junto con debug_symbols=yes
+                                 # (con debug_symbols=no es un no-op)
 use_static_cpp = "yes"           # Enlazado estático de runtime C++
 production = "yes"               # Perfil de producción
 

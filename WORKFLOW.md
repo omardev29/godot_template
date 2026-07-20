@@ -65,8 +65,8 @@
 ### `godot_custom` — Compilación del editor
 
 - **Trigger**: `workflow_dispatch` manual (inputs: versión de Godot, script de Godot Secure)
-- **Qué hace**: Clona Godot source, aplica Godot Secure (magic headers) **una vez**, compila el editor para Windows, Linux y macOS, y empaqueta el source parcheado
-- **Output**: Crea un GitHub Release llamado `engine-{version}` con los binarios **y `godot-src-{version}.tar.gz`**
+- **Qué hace**: Clona Godot source, aplica Godot Secure (magic headers) **una vez**, compila el editor para Windows (x86_64 + ARM64), Linux (x86_64 + ARM64) y macOS (universal), y empaqueta el source parcheado
+- **Output**: Crea un GitHub Release llamado `engine-{version}` con los binarios, **`godot-src-{version}.tar.gz`** y `godot-secure-fingerprint.txt` (fingerprint del árbol parcheado, ver sección Godot Secure)
 - **Se ejecuta**: Cada vez que sale una nueva versión de Godot (4.7-stable, 4.8-stable, etc.)
 
 ### `godot_template` — Pipeline del proyecto
@@ -92,7 +92,7 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 
 ### Qué hace
 1. **Checkout del proyecto** — para obtener `custom.py` y el `.gdbuild`
-2. **Descarga el source parcheado** — `godot-src-*.tar.gz` del release `engine-{version}` de `godot_custom` (ya tiene Godot Secure aplicado con los MISMOS magic headers/token que el editor; verifica `security_token.h` + `Generated Tag` en `file_access_pack.h` y `file_access_encrypted.h`)
+2. **Descarga el source parcheado** — `godot-src-*.tar.gz` del release `engine-{version}` de `godot_custom` (ya tiene Godot Secure aplicado con los MISMOS magic headers/token que el editor; verifica `security_token.h` + `Generated Tag` en `file_access_pack.h` y `file_access_encrypted.h`, y exige `SECURE_FINGERPRINT.txt`, el fingerprint del árbol que acabará dentro del `.tpz`)
 3. **Inyecta `custom.py`** — perfil de optimización 2D
 4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
@@ -104,11 +104,11 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
    - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64; NDK **29.0.14206865** en 4.7; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
    - `platform=web target=template_release production=yes lto=full` (Emscripten **4.0.11**; se compila dos veces: `threads=yes` y `threads=no`)
-6. **Publica un Release** (`templates-{version}`) con un `.tpz` conteniendo todos los templates
+6. **Publica un Release** (`templates-{version}`) con un `.tpz` (layout oficial: carpeta `templates/` en la raíz del zip) conteniendo todos los templates + `secure_fingerprint.txt`. Antes de empaquetar verifica que las **6 plataformas** compilaron desde el **mismo** árbol parcheado (fingerprints idénticos)
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
-- `lto=full` — Link Time Optimization completa (full LTO / ThinLTO según compilador)
+- `lto=full` — Link Time Optimization completa (`-flto`; ThinLTO solo se usaría pasando `lto=thin`, ver sección 1)
 - `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO). En macOS/iOS se ignora silenciosamente (Apple Clang siempre). **Nunca en ARM64** (ver sección 3)
 - `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` — Obligatorio con clang + LTO en Linux x86_64: los `.a` intermedios contienen bitcode LLVM y el `ar` de GNU no los indexa
 - `cppdefines=ZSTD_DISABLE_ASM` — Define `ZSTD_DISABLE_ASM` en ARM64 (evita que zstd referencie assembly x86_64 que no existe en cross-compile)
@@ -135,7 +135,11 @@ El editor es una herramienta de desarrollo que se compila frecuentemente (cada n
 **Templates (`build_templates.yml`): `lto=full`**
 
 Los export templates son los binarios que ejecutan los jugadores. Aquí el tiempo de compilación no importa (se hace 1 vez por versión de Godot), pero la calidad del binario final sí:
-- `lto=full` con `use_llvm=yes` activa **ThinLTO** (no full LTO — Godot mapea `lto=full` a ThinLTO cuando usa LLVM). ThinLTO da ~90% de los beneficios de full LTO con ~20% del overhead.
+- `lto=full` aplica **full LTO real** (`-flto`) también con clang — verificado en
+  `platform/linuxbsd/detect.py` de 4.7. ThinLTO (`-flto=thin`) solo se usa si pasas
+  `lto=thin` explícito, o con `lto=auto` (el default que pone `production` cuando no
+  se pasa `lto`), que con LLVM resuelve a thin. Full LTO da el mejor binario a costa
+  del link más lento; si el tiempo de link molestara, `lto=thin` es el trade-off.
 - Reduce el tamaño del binario ~5-15% (dead code elimination, cross-module inlining)
 - Mejora rendimiento en tiempo de ejecución ~5-10%
 - Los templates de juegos 2D ya son pequeños (~20MB); con LTO se reducen aún más
@@ -144,18 +148,22 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 
 ---
 
-### 2. `cppdefines=ZSTD_DISABLE_ASM` en ARM64 — Fix de zstd assembly
+### 2. `cppdefines=ZSTD_DISABLE_ASM` en ARM64 — Red de seguridad de zstd
 
-**Problema:** La biblioteca zstd incluye código assembly optimizado para x86_64 en `thirdparty/zstd/decompress/huf_decompress_amd64.S`. Este archivo solo se compila cuando `env["arch"] == "x86_64"` (ver `core/SCsub:147-153`), por lo que en teoría ARM64 nunca debería compilarlo.
+**Contexto:** zstd trae assembly optimizado para x86_64 en
+`thirdparty/zstd/decompress/huf_decompress_amd64.S`. En `core/SCsub` (4.7) ese `.S`
+solo se compila si `env["arch"] == "x86_64"` **y** el compilador no es MSVC; y el
+propio código C de zstd solo referencia esas funciones si el compilador define
+`__x86_64__` (gating de `ZSTD_ASM_SUPPORTED` en `common/portability_macros.h`).
+En un cross-compile aarch64 correcto, ni se compila el `.S` ni se referencia nada.
 
-**Pero sucede esto:** Cuando el mismo runner de CI compila secuencialmente x86_64 y luego ARM64 (como en `build_templates.yml` donde Linux x86_64 y ARM64 son steps del mismo job), SCons a veces retiene artefactos de build obsoletos en el cache. El linker de ARM64 termina buscando símbolos que solo existen en x86_64:
-
-```
-LINK : error LNK2019: unresolved external symbol
-  HUF_decompress4X2_usingDTable_internal_fast_asm_loop
-```
-
-**Solución:** `cppdefines=ZSTD_DISABLE_ASM` (variable minúscula de Godot 4, ver `SConstruct:348`) define la macro `ZSTD_DISABLE_ASM` en el preprocesador de C, forzando a zstd a usar la implementación puramente en C (portable). Esto es una red de seguridad: incluso si el assembly se compila o hay objetos stale, el código C nunca referencia las funciones assembly.
+**Por qué se pasa igualmente:** es una red de seguridad barata contra el fallo
+silencioso descrito en la sección 3: `detect.py` de linuxbsd NO configura
+cross-compile, así que si el toolchain no queda bien apuntado (sin `CC/CXX`
+explícitos), compila con el compilador del host — que SÍ define `__x86_64__` — y
+zstd intentaría usar el assembly, muriendo en el link con símbolos
+`HUF_decompress4X2_..._asm_loop` no resueltos. Con la macro definida, zstd usa
+siempre la ruta C portable, se configure como se configure el toolchain.
 
 **Nota técnica:** Godot 4 usa variables SCons **minúsculas** para opciones de usuario (`ccflags`, `cppdefines`). Usar `CCFLAGS=` (mayúscula) bypassa el sistema y el define nunca llega al compilador:
 
@@ -220,10 +228,15 @@ bitcode nativamente).
 ### 4. `d3d12=no` — Sin Direct3D 12
 
 Desactiva el backend de renderizado Direct3D 12. Necesario porque:
-- El SDK de D3D12 (`dxcompiler.dll`, `dxil.dll`, cabeceras) **no está instalado** en los runners Windows de GitHub Actions
-- Con `d3d12=yes` (default en Godot), SCons falla al buscar `d3d12.h` o al enlazar con `dxcompiler.lib`
-- Godot usa `d3d11` automáticamente si D3D12 no está disponible en el sistema del jugador
-- D3D12 solo aporta beneficios en hardware muy moderno; D3D11 funciona en todas las máquinas Windows desde Windows 7
+- `d3d12` viene **activado por defecto** en Windows (`get_flags()` de
+  `platform/windows/detect.py` 4.7) y compilarlo exige dependencias que no están en
+  los runners: las libs estáticas Mesa/NIR (`check_d3d12_installed()` aborta con
+  `sys.exit(255)` si faltan)
+- **Godot no tiene backend D3D11**: sin D3D12, en Windows el juego usa Vulkan
+  (Forward+/Mobile) o el renderer Compatibility (OpenGL; opcionalmente vía ANGLE,
+  que traduce GL a D3D11, si se distribuyen sus DLLs)
+- Para un juego 2D, Vulkan/GL cubren todo el hardware objetivo; D3D12 solo
+  aportaría en escenarios muy concretos de hardware moderno
 
 ---
 
@@ -248,30 +261,42 @@ Enlaza estáticamente `libc++` (LLVM) o `libstdc++` (GCC) dentro del binario.
 |---|---|---|
 | Windows | Requiere `VCRUNTIME140.dll` + `MSVCP140.dll` | Sin DLLs externas |
 | Linux | Depende de `libstdc++.so.6` del sistema | Binario autónomo |
-| macOS | Depende de `libc++.dylib` del sistema | Binario autónomo |
+| macOS | Enlaza la `libc++` del sistema (estable, siempre presente) | Sin efecto — la opción no aplica en macOS |
 
-**Coste:** ~1-3MB extra por binario. Para distribución, este coste es trivial comparado con evitar errores de DLL faltantes en máquinas de jugadores.
+**Coste:** ~1-3MB extra por binario. Para distribución, este coste es trivial comparado con evitar errores de DLL faltantes en máquinas de jugadores. En macOS la opción no cambia nada: siempre se enlaza la `libc++` del sistema (aplica a Linux, MinGW y MSVC `/MT`).
 
 ---
 
 ### 7. `production=yes`
 
-Estándar de Godot para compilaciones de distribución:
-- `optimize=speed` — Prioriza velocidad sobre tamaño
-- Desactiva asserts, debug checks, y código de profiling interno
-- Activa LTO si está configurado
-- Elimina mensajes de depuración del engine
+Estándar de Godot para compilaciones de distribución. Lo que hace realmente
+(bloque `if env["production"]` de `SConstruct` 4.7):
+- `use_static_cpp=yes` (default, sobreescribible por CLI)
+- `debug_symbols=no` (default, sobreescribible por CLI)
+- En Android: `swappy=yes` (default, sobreescribible por CLI — ver sección 13)
+- `lto=auto` si no se pasa `lto` en la CLI (cada `detect.py` elige; con LLVM
+  resuelve a ThinLTO). Nuestros workflows SÍ pasan `lto` explícito, así que esto
+  no entra en juego.
 
-Usamos `production=yes` tanto en editor como en templates. En el editor no hay desventaja apreciable.
+**No** toca `optimize` (su default `auto` ya resuelve a `speed` en targets
+release) ni los asserts/checks de debug (eso lo determina el target:
+`template_release` sin `dev_build` ya compila sin ellos). Usamos `production=yes`
+tanto en editor como en templates.
 
 ---
 
-### 8. `separate_debug_symbols=yes`
+### 8. Símbolos de debug: `debug_symbols=no` (y por qué NO `separate_debug_symbols`)
 
-Genera símbolos de debug en archivos `.debugsymbols` separados del binario. Beneficios:
-- Binarios de release más pequeños (sin símbolos embebidos)
-- Si ocurre un crash, se pueden cargar los symbols para obtener backtrace, si están disponibles
-- Los jugadores nunca ven los archivos de símbolos
+El pipeline compila con `debug_symbols=no`: los binarios salen sin símbolos, punto.
+`separate_debug_symbols=yes` **solo tiene efecto junto con `debug_symbols=yes`**
+(genera los símbolos y los separa a un archivo `.debugsymbols`, dejando el binario
+limpio); con `debug_symbols=no` no hay símbolos que separar y la opción es un no-op
+— por eso se eliminó de los workflows y de `custom.py` (antes se pasaba y no hacía
+nada).
+
+Si algún día quieres backtraces simbolizados de crashes de jugadores: pasa
+`debug_symbols=yes separate_debug_symbols=yes` y sube los `.debugsymbols` como
+artifact (hoy los uploads los excluyen expresamente).
 
 ---
 
@@ -350,6 +375,11 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 | iOS | `ios.zip` | Dentro: `libgodot.ios.release.xcframework/...` (se genera con `generate_bundle=yes` → `bin/godot_ios.zip`) |
 | Android | `android_release.apk` | |
 
+El `.tpz` usa el **layout oficial** (todo bajo una carpeta `templates/` en la raíz
+del zip, como los tpz de godotengine.org, así también se puede instalar a mano desde
+el editor) e incluye además `templates/version.txt` y
+`templates/secure_fingerprint.txt` (la verificación editor ↔ templates de `export.yml`).
+
 ---
 
 ### 13. Android: NDK exacto + Swappy
@@ -399,12 +429,18 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 |---|---|
 | `GODOT_CUSTOM_REPO` | Ej: `tu-user/godot_custom` — repositorio donde está el editor compilado |
 
-#### GitHub Secrets (opcional, solo si godot_custom está en otra cuenta/org)
+#### GitHub Secrets (opcionales)
 | Secret | Descripción |
 |---|---|
-| `GODOT_CUSTOM_TOKEN` | PAT con scope `repo` para descargar releases de godot_custom |
+| `GODOT_CUSTOM_TOKEN` | PAT con scope `repo` para descargar releases de godot_custom (necesario si es privado) |
+| `ANDROID_KEYSTORE_BASE64` | Keystore de release Android en base64 (firma con TU clave) |
+| `ANDROID_KEYSTORE_USER` | Alias de la clave dentro del keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | Contraseña del keystore/clave |
 
-Sin este secret, `export.yml` usa `GITHUB_TOKEN` que **solo funciona dentro del mismo repo**. Para cruzar repos necesitas un PAT.
+Sin `GODOT_CUSTOM_TOKEN`, `export.yml` usa `GITHUB_TOKEN` que **solo funciona dentro
+del mismo repo**. Para cruzar repos privados necesitas un PAT.
+Sin los secrets `ANDROID_KEYSTORE_*`, el APK se firma con un keystore efímero de CI
+(instalable para pruebas; para Play Store y updates configura los secrets — ver README §2/§3).
 
 #### GitHub Pages (para el deploy web)
 `Settings > Pages > Build and deployment > Source: GitHub Actions`. Sin esto, el job
@@ -416,9 +452,16 @@ Sin este secret, `export.yml` usa `GITHUB_TOKEN` que **solo funciona dentro del 
    la versión del juego (del tag) y **genera la matriz dinámicamente** según `export_presets`
 2. **Descarga el editor custom** — Desde el release `engine-{version}` de `godot_custom`
 3. **Descarga los templates custom** — Desde el release `templates-{version}` del proyecto (o fallback a godot_custom) y los instala en `export_templates/{version}` con los nombres canónicos
-4. **Importa assets** (`--headless --import`) y **exporta** con `--headless --export-release {preset} build/...`
-5. **Sube artifacts** a GitHub Actions
-6. **Deploy Web a GitHub Pages** (`deploy-web`) — Solo si el preset Web estaba seleccionado
+4. **Verifica el fingerprint de Godot Secure** — compara `godot-secure-fingerprint.txt`
+   (asset del release del engine) con `secure_fingerprint.txt` (del `.tpz`). Si no
+   coinciden, **falla antes de exportar**: editor y templates saldrían de árboles
+   parcheados distintos y el juego no arrancaría
+5. **Configura el keystore Android** (solo preset Android) — con los secrets
+   `ANDROID_KEYSTORE_*` o, en su defecto, un keystore efímero generado en CI (vía
+   variables de entorno `GODOT_ANDROID_KEYSTORE_RELEASE_*`)
+6. **Importa assets** (`--headless --import`) y **exporta** con `--headless --export-release {preset} build/...`
+7. **Sube artifacts** a GitHub Actions
+8. **Deploy Web a GitHub Pages** (`deploy-web`) — Solo si el preset Web estaba seleccionado
 
 ### Export presets
 
@@ -430,8 +473,12 @@ Notas importantes sobre los presets incluidos:
 - `custom_template/release` debe estar **vacío** (`""`): los templates custom ya se
   instalan en la carpeta estándar `export_templates/`. Si pones una ruta aquí, Godot la
   usará en su lugar y fallará si no existe.
-- Android sale con `package/signed=false` (APK sin firmar, válido para pruebas). Para
-  Google Play configura un keystore de release (`keystore/release` + secrets).
+- Android sale con `package/signed=true`: el APK va **siempre firmado** (Android no
+  instala APKs sin firmar, ni siquiera por sideload). Los campos `keystore/release*`
+  del preset se dejan **vacíos**: Godot lee las variables de entorno
+  `GODOT_ANDROID_KEYSTORE_RELEASE_{PATH,USER,PASSWORD}` como fallback
+  (`get_or_env` del export plugin), y el workflow siempre las define — con tu clave
+  (secrets) o con un keystore efímero de CI.
 - Web usa `variant/thread_support=false` (funciona en GitHub Pages sin headers COOP/COEP).
 - Windows `application/modify_resources=true` es seguro en Linux runners: Godot 4.6+
   modifica el `.rsrc` del PE internamente, ya no necesita rcedit/wine.
@@ -448,8 +495,7 @@ Archivo SCons que establece flags por defecto para la compilación de templates:
 | `disable_advanced_gui` | `no` | Mantiene GUI avanzada |
 | `lto` | `full` | LTO completo. Solo afecta a templates porque engine usa `lto=none` explícito en `build_engine.yml` |
 | `optimize` | `speed` | Prioriza velocidad |
-| `debug_symbols` | `no` | Sin símbolos de debug |
-| `separate_debug_symbols` | `yes` | Símbolos separados |
+| `debug_symbols` | `no` | Sin símbolos de debug (`separate_debug_symbols` está comentado: sería un no-op, ver sección 8) |
 | `use_static_cpp` | `yes` | Enlazado estático runtime C++ |
 | `production` | `yes` | Perfil de producción |
 
@@ -494,8 +540,9 @@ Godot Secure funciona así:
 
 ### Lo que hay que saber del script (leído del source)
 
-1. **Siempre termina con `sys.exit(1)`**, incluso cuando todo va bien. Por eso los
-   workflows usan `|| true` / `$LASTEXITCODE = 0` y **no** miran el código de salida.
+1. **Siempre termina con `sys.exit(1)`**, incluso cuando todo va bien. Por eso
+   `build_engine.yml` — el único workflow que lo aplica — lo invoca con `|| true`
+   y **no** mira el código de salida.
 2. **Genera valores aleatorios por ejecución**: `baseTag`, `encTag` (→ `PACK_HEADER_MAGIC`
    y `ENCRYPTED_HEADER_MAGIC` con el comentario `// Generated Tag: "XXXX"`) y
    `Security::TOKEN` (32 bytes → `core/crypto/security_token.h`). Aplicar el script dos
@@ -507,6 +554,13 @@ Por eso la arquitectura es:
 - `build_engine.yml` aplica el script **una vez** y publica el árbol parcheado
   (`godot-src-*.tar.gz`) en el release `engine-*`.
 - `build_templates.yml` **descarga ese árbol** (nunca re-aplica el script).
+- **Fingerprint anti-desajuste:** `prepare-source` calcula un hash de los archivos
+  parcheados y lo publica como `SECURE_FINGERPRINT.txt` (dentro del tarball) y
+  `godot-secure-fingerprint.txt` (asset del release `engine-*`).
+  `build_templates.yml` lo exige, comprueba que las 6 plataformas usaron el MISMO
+  árbol y lo incluye en el `.tpz`; `export.yml` compara editor vs templates y falla
+  **antes de exportar** si difieren (p. ej. tras re-ejecutar `build_engine.yml` sin
+  re-ejecutar `build_templates.yml`, que invalida los templates publicados).
 - Ambos workflows **verifican los marcadores reales** en vez del exit code:
   `core/crypto/security_token.h` existe y `Generated Tag` aparece en
   `core/io/file_access_pack.h` y `core/io/file_access_encrypted.h`. Si falta alguno,
@@ -542,5 +596,9 @@ se puede seleccionar con el input `godot_secure_script` de `build_engine.yml`.
 3. Los workflows de export usan esa versión
 
 ### Usar otro método de protección PCK
-- Reemplazar el paso de "Apply Godot Secure" en ambos workflows por el método deseado
-- O removerlo completamente si no se necesita protección
+- Reemplazar el paso "Apply Godot Secure" del job `prepare-source` de
+  `build_engine.yml` — es el **único** sitio donde se aplica (`build_templates.yml`
+  solo descarga el árbol ya parcheado, nunca lo re-aplica)
+- O removerlo completamente si no se necesita protección — en ese caso quita también
+  las verificaciones de marcadores (`security_token.h` / `Generated Tag`) y de
+  fingerprint de los tres workflows

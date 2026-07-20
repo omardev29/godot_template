@@ -7,12 +7,22 @@ Necesitas **2 repositorios**:
 1. **`godot_custom`** — Compila el editor con Godot Secure (se hace 1 vez por versión de Godot)
 2. **`tu-proyecto`** — Usa este template. Contiene los workflows de compile de templates + export
 
+> **Nota:** este template contiene solo el pipeline (workflows, presets, `custom.py`).
+> Añade encima tu proyecto Godot (`project.godot` en la raíz del repo) antes de
+> ejecutar el export — sin proyecto no hay nada que exportar.
+
 > **⚠ Arquitectura (importante):** el script de Godot Secure genera los **magic headers y
 > el security token ALEATORIOS en cada ejecución**. Por eso editor y templates DEBEN
 > compilarse desde **el mismo árbol parcheado**: `build_engine.yml` aplica el script una
 > vez y publica `godot-src-*.tar.gz` en el release `engine-*`; `build_templates.yml`
 > descarga ese tarball y compila desde él. Nunca re-aplica el script — si lo hiciera,
 > los headers no coincidirían y el juego exportado no arrancaría.
+>
+> Como salvaguarda, los artefactos llevan un **fingerprint** del árbol parcheado
+> (asset `godot-secure-fingerprint.txt` en el release `engine-*` y
+> `templates/secure_fingerprint.txt` dentro del `.tpz`): `export.yml` los compara y
+> **falla antes de exportar** si editor y templates no salen del mismo árbol (p. ej.
+> si re-ejecutaste `build_engine.yml` sin re-ejecutar `build_templates.yml`).
 
 ---
 
@@ -25,6 +35,7 @@ Necesitas **2 repositorios**:
 | Variable | Valor |
 |---|---|
 | `GODOT_CUSTOM_REPO` | `tu-user/godot_custom` |
+| `GODOT_VERSION` (opcional) | Versión que usa `export.yml` cuando se dispara **por tag** (sin inputs). Si no existe, usa `4.7-stable` |
 
 ### 2. GitHub Secrets (necesario si godot_custom es privado)
 
@@ -51,6 +62,26 @@ Lo usan **los dos workflows**: `build_templates.yml` (para descargar el source p
 > el PAT. El `GITHUB_TOKEN` de cada repo solo tiene acceso a sí mismo, no a otros
 > repos privados de la misma cuenta.
 
+#### Secrets de firma Android (opcionales, necesarios para distribuir)
+
+`export.yml` firma el APK **siempre** (Android no instala APKs sin firmar). Sin
+estos secrets usa un keystore efímero generado en CI (solo pruebas); con ellos
+firma con tu clave (necesario para Google Play y para poder actualizar la app):
+
+| Secret | Valor |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Tu keystore en base64: `base64 -w0 release.keystore` |
+| `ANDROID_KEYSTORE_USER` | Alias de la clave dentro del keystore |
+| `ANDROID_KEYSTORE_PASSWORD` | Contraseña del keystore/clave |
+
+Para crear un keystore de release (guárdalo bien: es la identidad de tu app):
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias mi-juego \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 release.keystore   # → pega la salida en ANDROID_KEYSTORE_BASE64
+```
+
 ### 3. Android SDK (solo para export Android)
 
 Los runners de GitHub (`ubuntu-latest`) ya traen **Android SDK + Java preinstalados**
@@ -58,10 +89,18 @@ con `ANDROID_HOME` y `JAVA_HOME` definidos. El editor los detecta automáticamen
 defaults de `export/android/android_sdk_path` y `export/android/java_sdk_path`, así que
 no hay que instalar ni configurar nada en CI.
 
-El preset incluido exporta con `package/signed=false` (APK sin firmar, válido para
-pruebas y sideloading). Para publicar en Google Play necesitarás un keystore de release:
-configura `keystore/release`, `keystore/release_user` y `keystore/release_password` en el
-preset (idealmente leyéndolos de secrets) y vuelve a poner `package/signed=true`.
+El preset incluido exporta con `package/signed=true` y el workflow configura el
+keystore por variables de entorno (`GODOT_ANDROID_KEYSTORE_RELEASE_*`), así el APK
+sale **siempre firmado e instalable** (un APK sin firmar no se puede ni sideloadear):
+
+- **Sin secrets** → keystore efímero generado en el runner: vale para pruebas y
+  sideload, pero cada run firma con una clave distinta (no puedes actualizar una
+  instalación hecha con el APK de otro run: desinstala e instala de nuevo).
+- **Con los secrets `ANDROID_KEYSTORE_*`** (ver §2) → firma con tu clave de
+  release: apto para Google Play y para updates.
+
+Deja los campos `keystore/release*` del preset **vacíos**: Godot lee las variables
+de entorno como fallback y así el keystore nunca se commitea al repo.
 
 > Para **compilar** los templates de Android (`build_templates.yml`) sí hace falta el
 > NDK: el workflow usa el SDK preinstalado del runner e instala el NDK exacto que pide
@@ -96,7 +135,8 @@ opciones nuevas toman defaults). Solo debes regenerarlos si actualizas a una ver
    - **Runnable**: no importa si usas `--export-release`
    - **Custom Template**: deja `custom_template/release` **vacío** — los templates
      custom ya se instalan en la carpeta estándar `export_templates/`
-   - **Android**: deja `package/signed=false` en CI (firma de release aparte, ver §3)
+   - **Android**: deja `package/signed=true` y los campos `keystore/release*` vacíos
+     (la firma la inyecta el workflow por variables de entorno, ver §3)
    - **Web**: deja `variant/thread_support=false` — es la única variante que funciona
      en GitHub Pages (SharedArrayBuffer exige headers COOP/COEP que Pages no permite)
    - **macOS**: el workflow crea un .zip con firma ad-hoc; si necesitas notarización, configúralo después
@@ -114,7 +154,7 @@ Proyecto > Herramientas > Editor de configuración de compilación del motor
 ---
 
 ## Uso
-### Compilar el motor (1 vez por versión mayor de Godot)
+### Compilar el motor (1 vez por versión de Godot)
 
 En el repo `godot_custom`:
 ```
@@ -124,6 +164,11 @@ Actions → Build Custom Godot Engine (Godot Secure) → Run workflow
 
 Esto compila el editor Y publica el source parcheado (`godot-src-*.tar.gz`) en el
 release `engine-4.7-stable` — los templates se construyen desde ese mismo source.
+
+> **⚠ Si re-ejecutas este workflow**, los magic headers cambian y los templates ya
+> publicados quedan invalidados: re-ejecuta después `build_templates.yml`. Si se te
+> olvida, `export.yml` lo detecta por el fingerprint y falla con un error claro (en
+> vez de exportar un juego que no arranca en la máquina del jugador).
 
 ### Compilar export templates (1 vez por proyecto o cambios grandes en el como una nueva versión)
 
