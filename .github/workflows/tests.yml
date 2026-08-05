@@ -1,0 +1,469 @@
+name: Test Exported Games
+
+# Se invoca desde export.yml (workflow_call) justo después de exportar, con los
+# artifacts ya disponibles en el mismo run. También se puede lanzar a mano contra
+# los artifacts de un run anterior pasando su run_id.
+#
+# ─── FILOSOFÍA ───────────────────────────────────────────────────────────────
+# "Compila" y "arranca" son cosas distintas. Un export puede salir con exit 0 y
+# producir un binario que no abre: template incompatible, .pck que no se puede
+# leer (magic headers desalineados), autoload que revienta, recurso que falta.
+# Estos tests cubren dos niveles:
+#
+#   NIVEL 1 (estático)  — sin ejecutar nada. Formato, arquitectura, contenido del
+#                         paquete, y que el .pck lleve el magic de Godot Secure.
+#                         Corre para TODAS las plataformas, incluidas las que no
+#                         se pueden ejecutar en CI (iOS, ARM, Android).
+#   NIVEL 2 (arranque)  — ejecuta el juego de verdad con `--headless --quit-after`
+#                         y analiza la salida. Es el que detecta "compila pero no abre".
+#
+# Lo que estos tests NO pueden garantizar está documentado al final del archivo.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Sufijo de versión de los artifacts (el mismo que usó export.yml)'
+        required: true
+        type: string
+      frames:
+        description: 'Frames a ejecutar en el test de arranque'
+        required: false
+        type: number
+        default: 300
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run ID de un Export Game anterior del que tomar los artifacts'
+        required: true
+        type: string
+      version:
+        description: 'Sufijo de versión de esos artifacts (ej: 1.0.0 o manual-20260805-120000)'
+        required: true
+        type: string
+      frames:
+        required: false
+        type: string
+        default: '300'
+
+permissions:
+  contents: read
+
+env:
+  FRAMES: ${{ inputs.frames || 300 }}
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # NIVEL 1 — Verificación estática de todos los artifacts
+  # Un solo job barato que descarga todo y comprueba formato/arquitectura/contenido.
+  # ───────────────────────────────────────────────────────────────────────────
+  static-checks:
+    name: Nivel 1 — Verificación estática
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all game artifacts (same run)
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Download artifacts from a previous run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" --dir artifacts
+          ls -la artifacts
+
+      - name: Install tools
+        run: sudo apt-get update -qq && sudo apt-get install -qqq file binutils unzip
+
+      - name: Static verification
+        shell: bash
+        run: |
+          set -uo pipefail
+          V="${{ inputs.version }}"
+          fail=0
+          ok()   { echo "  ✅ $1"; }
+          bad()  { echo "::error::$1"; fail=1; }
+          skip() { echo "  ⏭️  $1"; }
+
+          # Guard: sin artifacts, todas las comprobaciones se "saltarían" y el job
+          # pasaría en verde sin haber verificado nada. Eso es peor que fallar.
+          NART=$(find artifacts -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+          if [ "$NART" -eq 0 ]; then
+            echo "::error::No hay ningún artifact de juego que verificar."
+            echo "::error::¿Falló export-game por completo, o el sufijo de versión '$V' no coincide?"
+            exit 1
+          fi
+          echo "Artifacts encontrados ($NART):"
+          find artifacts -mindepth 1 -maxdepth 1 -type d | sed 's|artifacts/|  |'
+          echo
+
+          # Localiza el único fichero que cumple un patrón dentro del artifact de una
+          # plataforma. Devuelve vacío si el artifact no existe (plataforma no exportada).
+          find_in() { # $1=artifact  $2=patrón
+            local d="artifacts/$1"
+            [ -d "$d" ] || return 1
+            find "$d" -type f -name "$2" -print -quit
+          }
+
+          echo "══════ Escritorio: formato y arquitectura ══════"
+          # $1=artifact  $2=patrón  $3=cadena que DEBE aparecer en `file`
+          check_bin() {
+            local art="$1" pat="$2" want="$3" f info
+            if ! f=$(find_in "$art" "$pat") || [ -z "$f" ]; then
+              skip "$art — no exportado en este run"; return
+            fi
+            [ -s "$f" ] || { bad "$art: '$f' está vacío"; return; }
+            info=$(file -b "$f")
+            case "$info" in
+              *"$want"*) ok "$art: $(basename "$f") — $info" ;;
+              *)         bad "$art: se esperaba '$want' y es: $info" ;;
+            esac
+          }
+
+          check_bin "game-linux-$V"         'game-linux.x86_64'       'ELF 64-bit LSB'
+          check_bin "game-linux-$V"         'game-linux.x86_64'       'x86-64'
+          check_bin "game-linux-arm64-$V"   'game-linux-arm64.arm64'  'ARM aarch64'
+          check_bin "game-windows-$V"       'game-windows.exe'        'PE32+'
+          check_bin "game-windows-$V"       'game-windows.exe'        'x86-64'
+          check_bin "game-windows-arm64-$V" 'game-windows-arm64.exe'  'Aarch64'
+          check_bin "game-freebsd-$V"       'game-freebsd.x86_64'     'FreeBSD'
+          check_bin "game-openbsd-$V"       'game-openbsd.x86_64'     'OpenBSD'
+
+          echo
+          echo "══════ Linux: compatibilidad glibc (la razón del toolchain buildroot) ══════"
+          for a in "game-linux-$V:game-linux.x86_64" "game-linux-arm64-$V:game-linux-arm64.arm64"; do
+            art="${a%%:*}"; pat="${a##*:}"
+            if f=$(find_in "$art" "$pat") && [ -n "$f" ]; then
+              MAX=$(readelf -W --dyn-syms "$f" 2>/dev/null \
+                    | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+              if [ -z "$MAX" ]; then
+                ok "$art: sin símbolos versionados de glibc"
+              elif [ "$(printf '%s\n2.28\n' "$MAX" | sort -V | tail -1)" = "2.28" ]; then
+                ok "$art: glibc máx $MAX (≤ 2.28 → corre en distros desde ~2019)"
+              else
+                bad "$art: exige glibc $MAX (> 2.28). No arrancará en Debian 12 / Ubuntu 22.04."
+              fi
+            fi
+          done
+
+          echo
+          echo "══════ Godot Secure: el .pck NO debe llevar el magic estándar ══════"
+          # Un .pck de Godot vanilla empieza por "GDPC". Godot Secure aleatoriza
+          # PACK_HEADER_MAGIC, así que si vemos "GDPC" el parcheo NO se aplicó y
+          # cualquier gdsdecomp abriría el juego.
+          pck_checked=0
+          while IFS= read -r pck; do
+            pck_checked=1
+            MAGIC=$(head -c4 "$pck" | tr -d '\0')
+            if [ "$MAGIC" = "GDPC" ]; then
+              bad "$(basename "$pck"): magic 'GDPC' estándar → Godot Secure NO se aplicó."
+            else
+              ok "$(basename "$pck"): magic no estándar ($(head -c4 "$pck" | xxd -p)) → Godot Secure activo"
+            fi
+          done < <(find artifacts -type f -name '*.pck')
+          [ "$pck_checked" = 1 ] || skip "ningún .pck suelto (¿embed_pck=true?)"
+
+          echo
+          echo "══════ Android: las 4 ABIs dentro del APK ══════"
+          if apk=$(find_in "game-android-$V" '*.apk') && [ -n "$apk" ]; then
+            unzip -l "$apk" > /tmp/apk.txt
+            grep -q 'AndroidManifest.xml' /tmp/apk.txt \
+              && ok "APK: AndroidManifest.xml presente" \
+              || bad "APK: falta AndroidManifest.xml"
+            grep -qE 'META-INF/.*\.(RSA|EC|DSA)' /tmp/apk.txt \
+              && ok "APK: firmado" \
+              || bad "APK: NO parece firmado (no se podrá instalar)"
+            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              grep -q "lib/$abi/" /tmp/apk.txt \
+                && ok "APK: ABI $abi presente" \
+                || bad "APK: falta la ABI $abi (el preset la tiene activada)"
+            done
+          else
+            skip "game-android — no exportado en este run"
+          fi
+
+          echo
+          echo "══════ Web: los tres archivos que necesita el navegador ══════"
+          if [ -d "artifacts/game-web-$V" ]; then
+            d="artifacts/game-web-$V"
+            for req in 'index.html' '*.wasm' '*.pck' '*.js'; do
+              n=$(find "$d" -type f -name "$req" | wc -l)
+              [ "$n" -gt 0 ] && ok "Web: $req ($n)" || bad "Web: falta $req"
+            done
+            if w=$(find "$d" -type f -name '*.wasm' -print -quit) && [ -n "$w" ]; then
+              # Todo módulo WebAssembly empieza por \0asm
+              [ "$(head -c4 "$w" | xxd -p)" = "0061736d" ] \
+                && ok "Web: cabecera WASM válida" \
+                || bad "Web: '$w' no es un módulo WebAssembly válido"
+            fi
+          else
+            skip "game-web — no exportado en este run"
+          fi
+
+          echo
+          echo "══════ iOS: proyecto Xcode ══════"
+          if [ -d "artifacts/game-ios-xcode-$V" ]; then
+            find "artifacts/game-ios-xcode-$V" -name '*.xcodeproj' -o -name 'project.pbxproj' \
+              | head -1 | grep -q . \
+              && ok "iOS: proyecto Xcode presente" \
+              || bad "iOS: no se encuentra el .xcodeproj (¿export_project_only=true?)"
+          else
+            skip "game-ios-xcode — no exportado en este run"
+          fi
+
+          echo
+          [ "$fail" -eq 0 ] && echo "NIVEL 1 OK" || { echo "::error::NIVEL 1 FALLIDO"; exit 1; }
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # NIVEL 2 — Arranque real. Este es el test que responde a "compila pero no abre".
+  # ───────────────────────────────────────────────────────────────────────────
+  boot-test:
+    name: Nivel 2 — Arranque (${{ matrix.name }})
+    needs: static-checks
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-latest
+            artifact: game-linux
+            bin: game-linux.x86_64
+          # Runners ARM64 nativos: disponibles en repos privados desde 2026-01-29.
+          # Es la única forma de ejecutar de verdad el binario ARM sin emulación.
+          - name: Linux ARM64
+            os: ubuntu-24.04-arm
+            artifact: game-linux-arm64
+            bin: game-linux-arm64.arm64
+          - name: Windows x86_64
+            os: windows-latest
+            artifact: game-windows
+            bin: game-windows.exe
+          - name: macOS
+            os: macos-latest
+            artifact: game-macos
+            bin: ''          # viene en .zip, se resuelve en el paso
+    steps:
+      # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
+      - uses: actions/checkout@v4
+
+      - name: Download artifact (same run)
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-${{ inputs.version }}
+          path: game
+
+      - name: Download artifact from a previous run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name "${{ matrix.artifact }}-${{ inputs.version }}" --dir game
+        shell: bash
+
+      # Un servidor sin GPU necesita al menos las libs de X11 presentes para que el
+      # driver headless de Godot cargue sin sorpresas.
+      - name: Prepare Linux runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qqq libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 \
+            libgl1 libasound2t64 libpulse0 libudev1 || \
+          sudo apt-get install -qqq libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 \
+            libgl1 libasound2 libpulse0 libudev1
+
+      - name: Unpack macOS app
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          cd game
+          Z=$(find . -name '*.zip' -print -quit)
+          test -n "$Z" && unzip -q "$Z"
+          APP=$(find . -maxdepth 2 -name '*.app' -print -quit)
+          test -n "$APP" || { echo "::error::No se encontró el .app dentro del zip"; exit 1; }
+          BIN=$(find "$APP/Contents/MacOS" -type f -perm +111 -print -quit)
+          test -n "$BIN" || { echo "::error::No se encontró el ejecutable dentro del .app"; exit 1; }
+          # Firma ad-hoc + descarga => Gatekeeper. En CI se quita la cuarentena.
+          xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+          chmod +x "$BIN"
+          echo "GAME_BIN=$PWD/$BIN" >> "$GITHUB_ENV"
+
+      - name: Boot test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -uo pipefail
+          BIN="${GAME_BIN:-}"
+          if [ -z "$BIN" ]; then
+            BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
+          fi
+          test -n "$BIN" || { echo "::error::No se encontró el ejecutable"; exit 1; }
+          chmod +x "$BIN"
+          echo "Ejecutando: $BIN"
+
+          # `timeout` es imprescindible: un juego que se cuelga se comería el job entero.
+          # --headless fuerza display/audio nulos; --quit-after N sale tras N frames.
+          set +e
+          timeout 180 "$BIN" --headless --quit-after "${FRAMES}" --verbose > boot.log 2>&1
+          rc=$?
+          set -e
+          echo "───── salida (últimas 60 líneas) ─────"
+          tail -60 boot.log
+
+          if [ "$rc" -eq 124 ]; then
+            echo "::error::El juego NO terminó en 180 s: se colgó antes de completar ${FRAMES} frames."
+            exit 1
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::El juego salió con código $rc (se esperaba 0)."
+            exit 1
+          fi
+          bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
+
+      - name: Boot test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = Get-ChildItem -Recurse game -Filter '${{ matrix.bin }}' | Select-Object -First 1
+          if (-not $bin) { throw "No se encontró el ejecutable" }
+          Write-Host "Ejecutando: $($bin.FullName)"
+          $p = Start-Process -FilePath $bin.FullName `
+                 -ArgumentList '--headless','--quit-after',"$env:FRAMES",'--verbose' `
+                 -RedirectStandardOutput boot.log -RedirectStandardError boot.err `
+                 -NoNewWindow -PassThru
+          if (-not $p.WaitForExit(180000)) {
+            $p.Kill()
+            Write-Host "::error::El juego NO terminó en 180 s: se colgó."
+            exit 1
+          }
+          Get-Content boot.err -ErrorAction SilentlyContinue | Add-Content boot.log
+          Write-Host "───── salida (últimas 60 líneas) ─────"
+          Get-Content boot.log -Tail 60
+          if ($p.ExitCode -ne 0) {
+            Write-Host "::error::El juego salió con código $($p.ExitCode) (se esperaba 0)."
+            exit 1
+          }
+          bash "$env:GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
+
+      - name: Upload boot log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootlog-${{ matrix.artifact }}-${{ inputs.version }}
+          path: |
+            boot.log
+            boot.err
+          if-no-files-found: ignore
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # NIVEL 2b — BSD: se ejecuta dentro de la misma VM que lo compiló.
+  # ───────────────────────────────────────────────────────────────────────────
+  boot-test-bsd:
+    name: Nivel 2 — Arranque (${{ matrix.name }})
+    needs: static-checks
+    runs-on: ubuntu-latest
+    continue-on-error: true      # BSD es de mejor esfuerzo, igual que al compilar
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: FreeBSD
+            artifact: game-freebsd
+            bin: game-freebsd.x86_64
+            vm: freebsd
+          - name: OpenBSD
+            artifact: game-openbsd
+            bin: game-openbsd.x86_64
+            vm: openbsd
+    steps:
+      - name: Download artifact
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}-${{ inputs.version }}
+          path: game
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: |
+          echo "::warning::${{ matrix.name }} no se exportó en este run; nada que probar."
+          exit 0
+
+      - name: Boot test inside FreeBSD VM
+        if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success'
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.0'
+          usesh: true
+          copyback: false
+          run: |
+            set -e
+            BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            chmod +x "$BIN"
+            "$BIN" --headless --quit-after 300 --verbose 2>&1 | tail -60
+
+      - name: Boot test inside OpenBSD VM
+        if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '7.9'
+          usesh: true
+          copyback: false
+          run: |
+            set -e
+            BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            chmod +x "$BIN"
+            "$BIN" --headless --quit-after 300 --verbose 2>&1 | tail -60
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # NIVEL 2c — Web: cargar el juego en un navegador headless de verdad.
+  # Es la única forma de saber que el WASM instancia y el .pck se lee.
+  # ───────────────────────────────────────────────────────────────────────────
+  boot-test-web:
+    name: Nivel 2 — Arranque (Web)
+    needs: static-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download web artifact
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: game-web-${{ inputs.version }}
+          path: web
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: echo "::warning::Web no se exportó en este run." && exit 0
+
+      - name: Setup Node + Playwright
+        if: steps.dl.outcome == 'success'
+        run: |
+          npm init -y >/dev/null 2>&1
+          npm i -D playwright >/dev/null 2>&1
+          npx playwright install --with-deps chromium
+
+      - name: Run game in headless Chromium
+        if: steps.dl.outcome == 'success'
+        run: |
+          # Godot Web con hilos exige COOP/COEP; el preset usa nothreads, así que un
+          # http.server básico basta. Se sirve en local porque file:// no permite fetch.
+          python3 -m http.server 8000 --directory web &
+          SRV=$!
+          sleep 2
+          node .github/scripts/web_boot_test.js "http://localhost:8000/index.html"
+          rc=$?
+          kill $SRV 2>/dev/null || true
+          exit $rc

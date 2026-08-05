@@ -42,15 +42,32 @@ Necesitas **2 repositorios**:
 `Settings > Secrets and variables > Actions > Secrets`
 
 Si `godot_custom` es **privado**, el `GITHUB_TOKEN` por defecto **no puede** acceder a él.
-Necesitas crear un **PAT (Personal Access Token)** con scope `repo`:
+Necesitas un **PAT (Personal Access Token)**. Usa uno **fine-grained**, no el clásico: el
+clásico con scope `repo` da **escritura sobre todos tus repositorios**, cuando aquí solo hace
+falta *leer los releases de uno*.
 
-1. Ve a `github.com/settings/tokens` → `Generate new token (classic)`
-2. Selecciona scope `repo` (acceso completo a repos privados)
-3. Copia el token
+1. `github.com/settings/personal-access-tokens/new`
+2. **Token name**: `godot-cicd-read` · **Expiration**: 1 año
+3. **Resource owner**: tu usuario u organización
+4. **Repository access** → `Only select repositories` → selecciona **`godot_custom`**
+5. **Permissions** → *Repository permissions* → **Contents: Read-only**
+   (Metadata: Read-only se añade solo; no marques nada más)
+6. `Generate token` y copia el valor — no volverás a verlo
 
 | Secret | Valor |
 |---|---|
-| `GODOT_CUSTOM_TOKEN` | El PAT que acabas de crear |
+| `GODOT_CUSTOM_TOKEN` | El PAT fine-grained que acabas de crear |
+
+> **⚠ Los secrets y variables NO viajan con los archivos.** Si copias estos workflows a otro
+> repositorio (tu proyecto de juego real), tienes que crear `GODOT_CUSTOM_REPO` y
+> `GODOT_CUSTOM_TOKEN` **en ese repositorio**. Es el fallo nº1 al estrenar el pipeline: sin
+> ellos, `resolve-config` aborta en 5 segundos.
+>
+> Además, **`build_templates.yml` y `export.yml` deben vivir en el MISMO repositorio**:
+> `build_templates.yml` publica el release `templates-*` en su propio repo y `export.yml` lo
+> busca en `${{ github.repository }}`.
+>
+> Recuerda renovar el token cuando caduque (los fine-grained tienen un máximo de 1 año).
 
 Lo usan **los dos workflows**: `build_templates.yml` (para descargar el source parcheado
 `godot-src-*.tar.gz` del release del engine) y `export.yml` (para descargar el editor).
@@ -104,22 +121,33 @@ de entorno como fallback y así el keystore nunca se commitea al repo.
 
 > Para **compilar** los templates de Android (`build_templates.yml`) sí hace falta el
 > NDK: el workflow usa el SDK preinstalado del runner e instala el NDK exacto que pide
-> Godot (`29.0.14206865` en 4.7 / `28.1.13356709` en 4.6) si no está presente.
+> Godot. La versión NO está hardcodeada: el job `preflight` la deriva de `get_ndk_version()`
+> del propio source, así que una subida de Godot no rompe este paso.
 
 ### 4. Export Presets (`export_presets.cfg`)
 
-El repositorio ya incluye un `export_presets.cfg` con los 8 presets preconfigurados:
+El repositorio ya incluye un `export_presets.cfg` con los 10 presets preconfigurados:
 
-| # | Nombre | Plataforma | ARQ |
-|---|---|---|---|
-| 0 | Android | Android | arm64-v8a |
-| 1 | Windows | Windows Desktop | x86_64 |
-| 2 | Web | Web | WASM32 |
-| 3 | Linux | Linux | x86_64 |
-| 4 | macOS | macOS | universal |
-| 5 | iOS | iOS | arm64 |
-| 6 | Linux ARM64 | Linux | arm64 |
-| 7 | Windows ARM64 | Windows Desktop | arm64 |
+| # | Nombre | Plataforma | ARQ | Notas |
+|---|---|---|---|---|
+| 0 | Android | Android | arm64-v8a + armeabi-v7a + x86 + x86_64 | APK gordo con las 4 ABIs |
+| 1 | Windows | Windows Desktop | x86_64 | |
+| 2 | Web | Web | WASM32 | `thread_support=false` (obligatorio en Pages) |
+| 3 | Linux | Linux | x86_64 | glibc 2.28 → corre en distros desde ~2019 |
+| 4 | macOS | macOS | universal | firma ad-hoc |
+| 5 | iOS | iOS | arm64 | `export_project_only=true` → proyecto Xcode sin firmar |
+| 6 | Linux ARM64 | Linux | arm64 | |
+| 7 | Windows ARM64 | Windows Desktop | arm64 | |
+| 8 | **FreeBSD** | Linux* | x86_64 | *usa `custom_template/release`, ver abajo |
+| 9 | **OpenBSD** | Linux* | x86_64 | *idem — soporte experimental |
+
+> **Por qué FreeBSD/OpenBSD son `platform="Linux"`:** Godot cubre BSD con la misma
+> `platform=linuxbsd` al compilar, pero **no tiene un hueco de export template propio**:
+> `EditorExportPlatformLinuxBSD::get_template_file_name()` siempre devuelve
+> `"linux_<target>.<arch>"`. Por eso estos dos presets son presets de Linux a los que
+> `export.yml` les inyecta el binario BSD en `custom_template/release` justo antes de
+> exportar. Ese campo se deja **vacío en el repositorio** a propósito: la ruta solo existe
+> dentro del runner, y si se commiteara rompería el proyecto al abrirlo en local.
 
 Está basado en uno generado por Godot limpio, con los nombres exactos que espera el workflow.
 Así no tienes que crearlos desde cero en cada proyecto nuevo.
@@ -129,7 +157,7 @@ opciones nuevas toman defaults). Solo debes regenerarlos si actualizas a una ver
 **mayor** (4 → 5) o si el editor avisa de incompatibilidad:
 1. Borra `export_presets.cfg`
 2. Ábrelo en el editor nuevo (`Proyecto > Exportar...`)
-3. Crea los 8 presets con los mismos nombres de la tabla de arriba
+3. Crea los 10 presets con los mismos nombres de la tabla de arriba
 4. En cada preset:
    - **Export Path**: pon cualquier ruta (el workflow la sobreescribe)
    - **Runnable**: no importa si usas `--export-release`
@@ -219,4 +247,180 @@ El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
 | `.github/workflows/export.yml` | Exporta el juego + deploy web |
 | `custom.py` | Flags de optimización SCons (2D): `disable_3d=yes`, `use_llvm=yes`, `lto=full`, `optimize=speed`. La CLI de cada workflow tiene prioridad (editor usa `lto=none`, ARM64 usa `use_llvm=no`) |
 | `profile.gdbuild` | Build profile (lo generas desde el editor, opcional) |
-| `export_presets.cfg` | Presets de exportación (los 8 de la tabla) |
+| `export_presets.cfg` | Presets de exportación (los 10 de la tabla) |
+
+---
+
+## Qué garantiza este pipeline y qué no
+
+### ✅ Linux es multi-entorno sin hacer nada
+
+`platform/linuxbsd/detect.py` compila por defecto con `x11=yes`, `wayland=yes`, `libdecor=yes`
+y —lo importante— **`use_sowrap=yes`**, que carga `libX11`/`libwayland` por `dlopen` en tiempo
+de ejecución en vez de enlazarlas.
+
+**Un único binario sirve para X11 y para Wayland nativo. No hace falta XWayland**, ni compilar
+variantes distintas, ni que el usuario tenga instaladas ambas pilas.
+
+### ✅ Los binarios de Linux corren en distros antiguas
+
+Los templates de Linux se compilan con el **toolchain buildroot oficial de Godot**
+(GCC 13.2 contra **glibc 2.28**), no con el compilador del runner. Compilar en `ubuntu-latest`
+a secas produce binarios contra glibc 2.39 que **no arrancan** en Debian 12, Ubuntu 22.04 ni
+Linux Mint. El job verifica el resultado con `readelf` y avisa si algo pide más de 2.28.
+
+### ⚠️ `disable_3d` — el editor tiene 3D, los templates no
+
+`custom.py` puede desactivar el motor 3D para reducir el binario. Pero **`build_engine.yml` NO
+usa `custom.py`**: el editor siempre lleva 3D y los templates no. Esa asimetría **falla en
+silencio** — el juego funciona en el editor y se rompe al exportarlo.
+
+La trampa concreta: en `scene/register_scene_types.cpp`, **`GDREGISTER_CLASS(WorldEnvironment)`
+está dentro del bloque `#ifndef _3D_DISABLED`**. Y `WorldEnvironment` es justo lo que usa un
+juego **2D** para *glow* y post-procesado.
+
+Antes de exportar con `disable_3d="yes"`:
+
+```bash
+grep -rn "WorldEnvironment\|Camera3D\|Node3D\|MeshInstance" --include=*.tscn --include=*.gd .
+```
+
+Si sale cualquier cosa, pon `disable_3d = "no"` en `custom.py`. Cuesta ~10-15 MB de binario;
+una pantalla negra en la máquina del jugador cuesta más.
+
+### ⚠️ Godot Secure ofusca, pero NO cifra
+
+Todos los presets llevan `encrypt_pck=false`. Lo que aporta Godot Secure es la
+**aleatorización de los magic headers** (`PACK_HEADER_MAGIC`, `ENCRYPTED_HEADER_MAGIC`): un
+`gdsdecomp` estándar no abre tu `.pck`. Pero **el contenido no está cifrado**, pese a que el
+script se llame "AES-256".
+
+Para cifrado real harían falta **dos** cosas, no una: `encrypt_pck=true` en los presets **y**
+la variable `SCRIPT_AES256_ENCRYPTION_KEY` definida al compilar los templates (la clave se
+hornea en el binario). Ahora mismo el pipeline no define lo segundo, así que activar solo lo
+primero produciría un juego que no puede descifrarse a sí mismo.
+
+Lo que sí está activo: `script_export_mode=2` (tokens binarios comprimidos), así que los `.gd`
+no viajan en texto plano.
+
+### 🔒 Todo depende de que `godot_custom` siga privado
+
+El release `engine-*` incluye `godot-src-*.tar.gz`, que contiene `core/crypto/security_token.h`
+y los headers parcheados — es decir, **los secretos en claro**. Tiene que ser así para que
+`build_templates.yml` compile desde el mismo árbol.
+
+**Si haces público `godot_custom`, entregas las llaves.** Trátalo como una invariante del
+diseño, no como un detalle de configuración.
+
+### ℹ️ No hay templates de debug, por diseño
+
+El `.tpz` solo contiene `*_release.*`. Implica: nada de `--export-debug`, nada de despliegue
+remoto en un clic desde el editor. `export.yml` usa siempre `--export-release`, así que es
+coherente — pero conviene saberlo.
+
+### ℹ️ Android: APK, no AAB
+
+El preset genera un APK con las 4 ABIs (grande, pero instalable en cualquier dispositivo).
+Google Play prefiere un **AAB** con *splits* por ABI, lo que exigiría `use_gradle_build=true`
+y meter `android_source.zip` en el `.tpz`. No está implementado.
+
+### ℹ️ iOS y BSD salen sin probar
+
+- **iOS** produce un **proyecto Xcode sin firmar** (`export_project_only=true`). Se abre en un
+  Mac, se pone el team ID y se compila allí. Para instalarlo en un dispositivo real hace falta
+  una cuenta de Apple Developer de pago.
+- **FreeBSD/OpenBSD** se compilan dentro de una VM (`vmactions`) con `lto=none` para no chocar
+  con el límite de 6 h por job. **OpenBSD es experimental**: `platform/linuxbsd/detect.py`
+  tiene ramas específicas para FreeBSD pero **ninguna para OpenBSD**. Si algún día deja de
+  compilar, quítalo de la lista `required` de `build_templates.yml` y de la matriz de
+  `export.yml`.
+- Ningún binario BSD ni el proyecto iOS se ejecuta en CI: salen sin verificación de arranque.
+
+---
+
+## Tests: "compila" ≠ "arranca"
+
+`tests.yml` se ejecuta **automáticamente al final de `export.yml`** y verifica que los
+binarios funcionan de verdad. Existe porque un export puede terminar con éxito y producir
+un ejecutable que no abre: template incompatible, `.pck` ilegible por magic headers
+desalineados, un autoload que revienta, un recurso que falta.
+
+### Nivel 1 — Estático (todas las plataformas, segundos)
+
+Sin ejecutar nada: formato y arquitectura con `file`, glibc máxima con `readelf`, las 4 ABIs
+y la firma dentro del APK, los archivos del export Web, el proyecto Xcode de iOS.
+
+Incluye una comprobación específica de este pipeline: **el `.pck` NO debe empezar por `GDPC`**.
+Ese es el magic estándar de Godot; si aparece, Godot Secure **no se aplicó** y cualquier
+`gdsdecomp` abriría el juego. Es la única verificación de extremo a extremo de que la
+ofuscación llegó al artefacto final.
+
+### Nivel 2 — Arranque real
+
+Ejecuta el juego con `--headless --quit-after 300 --verbose` bajo un `timeout`, y analiza la
+salida. Cubre Linux x86_64/ARM64 (runners ARM nativos), Windows x86_64, macOS, FreeBSD y
+OpenBSD (dentro de su VM), y Web en un Chromium headless con Playwright.
+
+**El detalle que lo hace útil:** Godot puede salir con **código 0 aunque un script haya
+fallado** — imprime `SCRIPT ERROR: ...`, sigue con la escena rota y termina limpiamente. Por
+eso `scan_boot_log.sh` analiza el log y falla ante patrones como `SCRIPT ERROR:`,
+`No loader found for resource` o `Failed to instantiate scene`, filtrando el ruido benigno
+de headless (drivers de audio/vídeo ausentes).
+
+### Qué NO garantizan estos tests
+
+Con esto pasas de "el CI dijo verde" a **alta confianza de que el binario arranca, el `.pck`
+se lee y la escena principal se instancia**. No llega al 100%, y conviene saber por qué:
+
+| No cubierto | Por qué |
+|---|---|
+| Renderizado real | En `--headless` no hay GPU. Un shader que falla solo en Vulkan/GL no se detecta |
+| Todo lo posterior al frame 300 | ~5 segundos de juego. Un bug en el nivel 3 no aparece |
+| Input, audio, red | Sin dispositivos ni interacción |
+| Rendimiento | Un runner de CI no dice nada del rendimiento real |
+| Android / iOS ejecutándose | Solo verificación estática (harían falta emulador y firma) |
+| Comportamiento del juego | Se comprueba que arranca, no que sea *correcto* |
+
+### Cómo subir del ~95% al ~99%
+
+Añade una **escena de humo** al proyecto: `res://tests/ci_smoke.tscn` que instancie los
+sistemas clave (guardado, autoloads, carga de niveles, señales críticas), y que llame a
+`get_tree().quit(0)` si todo va bien o `quit(1)` si algo falla. Que el juego la arranque
+cuando detecte un flag propio:
+
+```gdscript
+func _ready() -> void:
+    if "--ci-smoke" in OS.get_cmdline_user_args():
+        get_tree().change_scene_to_file("res://tests/ci_smoke.tscn")
+```
+
+Y en `tests.yml`, añade `-- --ci-smoke` al comando de arranque. Así el test deja de comprobar
+"el motor no explota" y pasa a comprobar "los sistemas de MI juego funcionan" — que es lo
+único que puede acercarte al 99%.
+
+### Ejecutar los tests a mano
+
+```
+Actions → Test Exported Games → Run workflow
+  run_id:  <el ID del run de Export Game cuyos artifacts quieres probar>
+  version: <el sufijo, ej. 1.0.0 o manual-20260805-120000>
+```
+
+---
+
+## Resiliencia frente a nuevas versiones de Godot
+
+El job **`preflight`** corre antes que todos los builds (~30 s) y valida contra el source real
+que siguen existiendo las opciones de SCons que se usan, que los nombres canónicos de export
+template no han cambiado, y que el pin de Emscripten sigue siendo ≥ el mínimo que exige Godot.
+
+Además, **la versión del NDK de Android ya no está hardcodeada**: se deriva de
+`get_ndk_version()` del propio source. Una subida de Godot que cambie el NDK ya no rompe nada.
+
+Al subir de versión (p. ej. 4.7 → 4.8), si algo cambió upstream **fallas en 30 segundos con un
+mensaje concreto**, en vez de descubrirlo tras horas de compilación o publicando un `.tpz` que
+el editor no reconoce.
+
+Lo que `preflight` **no** puede cubrir: la ruta del script de Godot Secure, que es específica
+por versión. Si sale una revisión del script para 4.8, pásala con el input
+`godot_secure_script` de `build_engine.yml`.

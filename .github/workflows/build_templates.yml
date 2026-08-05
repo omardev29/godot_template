@@ -21,10 +21,17 @@ on:
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
   BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
-  # Debe coincidir con get_ndk_version() de platform/android/detect.py de Godot 4.7
-  ANDROID_NDK_VERSION: '29.0.14206865'
-  # Godot 4.7 requiere Emscripten >= 4.0.0 (la CI oficial usa 4.0.11)
+  # El NDK NO se fija aquí: se DERIVA de get_ndk_version() del propio source en el job
+  # de Android (ver "Derive Android NDK version"). Así una subida de Godot no rompe el
+  # workflow por una constante desactualizada.
+  #
+  # Emscripten sí se fija (el source solo declara el MÍNIMO, no la versión recomendada).
+  # El job `preflight` verifica que este pin sigue siendo >= el mínimo que exige Godot.
   EMSDK_VERSION: '4.0.11'
+  # Toolchain oficial de la CI de Godot: GCC 13.2 contra glibc 2.28 (Debian 10 / CentOS 8).
+  # Compilar con el gcc del runner (glibc 2.39) produce binarios que NO arrancan en
+  # distros anteriores a Ubuntu 24.04. Además aporta el cross-toolchain aarch64.
+  BUILDROOT_SDK: 'godot-2026.05.x-1'
 
 # Un solo run por versión: dos runs simultáneos podrían publicar en el release
 # templates compilados desde tarballs de engine distintos.
@@ -75,9 +82,134 @@ jobs:
           fi
         shell: bash
 
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
+  # una hora. Cada suposición que hace este workflow sobre Godot (nombres de opciones
+  # de SCons, nombres canónicos de export template, versiones de toolchain) se
+  # comprueba aquí contra el tarball real. Una subida de versión que cambie algo
+  # falla en ~30 s con un mensaje preciso, en vez de fallar tras horas de compilación
+  # o —peor— publicar un .tpz que el editor no reconoce.
+  # ─────────────────────────────────────────────────────────────────────────────
+  preflight:
+    name: Preflight (validar contrato con el source)
+    needs: resolve-config
+    runs-on: ubuntu-latest
+    outputs:
+      ndk_version: ${{ steps.checks.outputs.ndk_version }}
+    steps:
+      - name: Download source (solo los archivos necesarios)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz \
+            godot/SConstruct \
+            godot/platform/android/detect.py \
+            godot/platform/linuxbsd/detect.py \
+            godot/platform/windows/detect.py \
+            godot/platform/macos/detect.py \
+            godot/platform/ios/detect.py \
+            godot/platform/web/detect.py \
+            godot/platform/linuxbsd/export/export_plugin.cpp \
+            godot/platform/windows/export/export_plugin.cpp \
+            godot/platform/macos/export/export_plugin.cpp \
+            godot/platform/android/export/export_plugin.cpp \
+            godot/platform/web/export/export_plugin.h
+          rm godot-src.tar.gz
+
+      - name: Validate contract
+        id: checks
+        shell: bash
+        run: |
+          set -uo pipefail
+          fail=0
+          ok()   { echo "  OK    $1"; }
+          bad()  { echo "::error::$1"; fail=1; }
+
+          echo "=== 1. Opciones de SCons globales (SConstruct) ==="
+          for o in build_profile disable_3d disable_advanced_gui threads cppdefines \
+                   production debug_symbols optimize lto arch; do
+            if grep -qE "opts\.Add\((Bool|Enum)?Variable\(\"$o\"|opts\.Add\(\"$o\"" godot/SConstruct; then
+              ok "$o"
+            else
+              bad "La opción global de SCons '$o' ya no existe en SConstruct."
+            fi
+          done
+
+          echo "=== 2. Opciones por plataforma (detect.py) ==="
+          check_plat() { # $1=plataforma  $2..=opciones
+            local p="$1"; shift
+            for o in "$@"; do
+              if grep -qE "\"$o\"" "godot/platform/$p/detect.py"; then
+                ok "$p: $o"
+              else
+                bad "La opción '$o' ya no existe en platform/$p/detect.py (la usa este workflow)."
+              fi
+            done
+          }
+          check_plat linuxbsd use_llvm linker x11 wayland
+          check_plat windows  use_llvm d3d12
+          check_plat android  generate_android_binaries swappy
+          check_plat ios      generate_bundle
+
+          echo "=== 3. Nombres canónicos de export template ==="
+          # Si Godot cambia estas fórmulas, el .tpz deja de ser reconocible por el editor.
+          grep -q 'return "linux_" + p_target + "." + p_arch;' \
+            godot/platform/linuxbsd/export/export_plugin.cpp \
+            && ok 'linux_<target>.<arch>' \
+            || bad 'Cambió la fórmula del nombre de template de Linux (esperado: "linux_" + target + "." + arch).'
+          grep -q 'return "windows_" + p_target + "_" + p_arch + ".exe";' \
+            godot/platform/windows/export/export_plugin.cpp \
+            && ok 'windows_<target>_<arch>.exe' \
+            || bad 'Cambió la fórmula del nombre de template de Windows.'
+          grep -q '"macos.zip"' godot/platform/macos/export/export_plugin.cpp \
+            && ok 'macos.zip' || bad 'macos.zip ya no es el nombre del template de macOS.'
+          grep -q 'godot_macos_' godot/platform/macos/export/export_plugin.cpp \
+            && ok 'godot_macos_<target>.<arch>' \
+            || bad 'Cambió el nombre del binario dentro de macos_template.app.'
+          grep -q '"android_release.apk"' godot/platform/android/export/export_plugin.cpp \
+            && ok 'android_release.apk' || bad 'android_release.apk ya no es el nombre del template de Android.'
+          grep -q '_nothreads' godot/platform/web/export/export_plugin.h \
+            && ok 'web_nothreads_release.zip' \
+            || bad 'La variante nothreads de Web ya no existe: revisa variant/thread_support en los presets.'
+
+          echo "=== 4. Emscripten: el pin debe ser >= el mínimo del source ==="
+          MIN=$(grep -oE 'minimum Emscripten version to build Godot is [0-9]+\.[0-9]+\.[0-9]+' \
+                  godot/platform/web/detect.py | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          PIN="${{ env.EMSDK_VERSION }}"
+          if [ -z "$MIN" ]; then
+            bad "No se pudo leer la versión mínima de Emscripten de platform/web/detect.py."
+          elif [ "$(printf '%s\n%s\n' "$MIN" "$PIN" | sort -V | head -1)" = "$MIN" ]; then
+            ok "emsdk $PIN >= mínimo $MIN"
+          else
+            bad "EMSDK_VERSION=$PIN es ANTERIOR al mínimo que exige Godot ($MIN). Sube el pin en env."
+          fi
+
+          echo "=== 5. Versión del NDK de Android (derivada del source) ==="
+          NDK=$(grep -A2 'def get_ndk_version' godot/platform/android/detect.py \
+                  | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if [ -n "$NDK" ]; then
+            ok "NDK derivado: $NDK"
+            echo "ndk_version=$NDK" >> "$GITHUB_OUTPUT"
+          else
+            bad "No se pudo derivar el NDK de get_ndk_version() en platform/android/detect.py."
+          fi
+
+          echo
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::PREFLIGHT FALLIDO: el source de Godot ${{ env.GODOT_VERSION }} no cumple las"
+            echo "::error::suposiciones de este workflow (ver los errores de arriba). No se lanzan los"
+            echo "::error::builds. Corrige los flags/nombres afectados antes de reintentar."
+            exit 1
+          fi
+          echo "Preflight OK — el contrato con el source de Godot ${{ env.GODOT_VERSION }} se mantiene."
+
   build-templates-linux:
     name: Linux Templates
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -125,43 +257,93 @@ jobs:
             echo "No build profile specified — building full engine"
           fi
 
-      - name: Install Dependencies
+      # Solo herramientas de HOST. Las libs de X11/Wayland/ALSA no hacen falta:
+      # linuxbsd usa use_sowrap=yes por defecto (carga las libs por dlopen en runtime)
+      # y compila contra los headers embebidos en thirdparty/linuxbsd_headers.
+      # wayland-scanner sí es una herramienta de host y se necesita.
+      - name: Install host tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -qqq build-essential scons pkg-config libx11-dev libxcursor-dev \
-            libxinerama-dev libgl1-mesa-dev libglu-dev libasound2-dev libpulse-dev \
-            libudev-dev libxi-dev libxrandr-dev yasm libwayland-dev libdbus-1-dev \
-            llvm clang lld g++-aarch64-linux-gnu
+          sudo apt-get install -qqq scons pkg-config yasm libwayland-bin
 
-      # Con clang + LTO los .a intermedios contienen bitcode LLVM: hay que archivar
-      # con llvm-ar (detect.py solo cambia a gcc-ar para GCC) y enlazar con lld.
+      # Toolchain oficial de la CI de Godot: GCC 13.2 contra glibc 2.28 (Debian 10).
+      # Compilar con el gcc del runner (glibc 2.39) da binarios que NO arrancan en
+      # Debian 12, Ubuntu 22.04, Mint... Trae además el cross-toolchain aarch64, lo
+      # que elimina el apaño anterior (g++-aarch64-linux-gnu + symlinks de gcc-ar en
+      # /usr/local/bin + ZSTD_DISABLE_ASM como red de seguridad).
+      - name: Download Godot buildroot SDKs (glibc 2.28)
+        run: |
+          set -euo pipefail
+          BR="${{ env.BUILDROOT_SDK }}"
+          for a in x86_64 aarch64; do
+            echo "=== SDK $a ==="
+            curl -fL --retry 3 -O \
+              "https://github.com/godotengine/buildroot/releases/download/$BR/${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
+            tar xf "${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
+            rm "${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
+            # El SDK viene con rutas absolutas del build original: hay que reubicarlo.
+            ( cd "${a}-godot-linux-gnu_sdk-buildroot" && ./relocate-sdk.sh )
+          done
+
+          # Verificar que los binarios existen Y compilan de verdad. Sin esto, un prefijo
+          # mal escrito en CC/CXX haría que SCons cayera al compilador del host y produjera
+          # binarios de la arquitectura equivocada (o con glibc 2.39) SIN avisar.
+          echo "=== Verificando toolchains ==="
+          printf 'int main(void){return 0;}\n' > /tmp/tc_check.c
+          for a in x86_64 aarch64; do
+            SDK="$PWD/${a}-godot-linux-gnu_sdk-buildroot/bin"
+            for t in gcc g++ gcc-ar gcc-ranlib; do
+              test -x "$SDK/${a}-godot-linux-gnu-$t" \
+                || { echo "::error::Falta $SDK/${a}-godot-linux-gnu-$t"; exit 1; }
+            done
+            "$SDK/${a}-godot-linux-gnu-gcc" /tmp/tc_check.c -o "/tmp/tc_$a" \
+              || { echo "::error::El toolchain $a no compila un hola-mundo."; exit 1; }
+            echo "  $a -> $("$SDK/${a}-godot-linux-gnu-gcc" -dumpversion) | $(file -b "/tmp/tc_$a" | cut -d, -f1-2)"
+          done
+          rm -f /tmp/tc_check.c /tmp/tc_x86_64 /tmp/tc_aarch64
+
       - name: Build Linux Release Template (x86_64)
         run: |
+          set -euo pipefail
+          export PATH="$PWD/x86_64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
-            use_llvm=yes lto=full linker=lld \
-            AR=llvm-ar RANLIB=llvm-ranlib \
+            arch=x86_64 use_llvm=no lto=full \
+            CC=x86_64-godot-linux-gnu-gcc CXX=x86_64-godot-linux-gnu-g++ \
+            AR=x86_64-godot-linux-gnu-gcc-ar RANLIB=x86_64-godot-linux-gnu-gcc-ranlib \
             $BP \
             jobs=$(nproc) 2>&1
 
-      # detect.py de linuxbsd NO tiene cross-compile setup: sin ayuda usaría clang
-      # y produciría binarios x86_64 renombrados a arm64. Se fuerza GCC cross y se
-      # neutralizan sus gcc-ar/gcc-ranlib hardcodeados (necesarios para LTO).
       - name: Build Linux Release Template (ARM64)
         run: |
-          sudo ln -sf "$(which aarch64-linux-gnu-gcc-ar)" /usr/local/bin/gcc-ar
-          sudo ln -sf "$(which aarch64-linux-gnu-gcc-ranlib)" /usr/local/bin/gcc-ranlib
+          set -euo pipefail
+          export PATH="$PWD/aarch64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
             arch=arm64 use_llvm=no lto=full \
-            CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ \
-            cppdefines=ZSTD_DISABLE_ASM \
+            CC=aarch64-godot-linux-gnu-gcc CXX=aarch64-godot-linux-gnu-g++ \
+            AR=aarch64-godot-linux-gnu-gcc-ar RANLIB=aarch64-godot-linux-gnu-gcc-ranlib \
             $BP \
             jobs=$(nproc) 2>&1
+
+      # La razón de ser del toolchain buildroot: si esto reporta más de 2.28, el
+      # binario no arrancará en distros antiguas y el SDK no se aplicó bien.
+      - name: Verify glibc compatibility
+        run: |
+          set -uo pipefail
+          for f in godot/bin/godot.linuxbsd.template_release.*; do
+            case "$f" in *.debugsymbols) continue ;; esac
+            MAX=$(readelf -W --dyn-syms "$f" 2>/dev/null \
+                  | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+            echo "$f -> glibc máximo requerido: ${MAX:-ninguno}"
+            if [ -n "$MAX" ] && [ "$(printf '%s\n2.28\n' "$MAX" | sort -V | tail -1)" != "2.28" ]; then
+              echo "::warning::$f requiere glibc $MAX (> 2.28): no arrancará en distros antiguas."
+            fi
+          done
 
       - name: Upload Linux Templates
         uses: actions/upload-artifact@v4
@@ -174,7 +356,7 @@ jobs:
 
   build-templates-windows:
     name: Windows Templates
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: windows-latest
     steps:
       - name: Checkout project repo
@@ -269,7 +451,7 @@ jobs:
 
   build-templates-macos:
     name: macOS Templates
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: macos-latest
     steps:
       - name: Checkout project repo
@@ -377,7 +559,7 @@ jobs:
 
   build-templates-android:
     name: Android Templates
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -420,11 +602,16 @@ jobs:
           sudo apt-get install -qqq build-essential scons pkg-config yasm
 
       # Los runners ubuntu-latest ya traen Android SDK + cmdline-tools preinstalados
-      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot 4.7.
-      - name: Ensure Android NDK ${{ env.ANDROID_NDK_VERSION }}
+      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot.
+      # La versión NO está hardcodeada: viene de get_ndk_version() del propio source,
+      # derivada por el job `preflight`. Así una subida de Godot no rompe este job.
+      - name: Ensure Android NDK ${{ needs.preflight.outputs.ndk_version }}
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          NDK_VER="${{ env.ANDROID_NDK_VERSION }}"
+          NDK_VER="${{ needs.preflight.outputs.ndk_version }}"
+          if [ -z "$NDK_VER" ]; then
+            echo "::error::preflight no pudo derivar la versión del NDK."; exit 1
+          fi
           if [ -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
             echo "NDK $NDK_VER ya está instalado"
           else
@@ -453,11 +640,14 @@ jobs:
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          for arch in arm64 arm32 x86_64; do
+          # Las 4 ABIs que soporta Godot (platform/android/detect.py: supported_arches).
+          # El preset las activa todas, así que el APK cubre cualquier dispositivo.
+          for arch in arm64 arm32 x86_64 x86_32; do
             echo "=== Construyendo android release arch=$arch ==="
             extra=""
-            # generate_android_binaries=yes en la última arch empaqueta el APK vía gradle
-            [ "$arch" = "x86_64" ] && extra="generate_android_binaries=yes"
+            # generate_android_binaries=yes en la ÚLTIMA arch empaqueta el APK vía gradle
+            # con los .so de todas las arquitecturas ya compiladas.
+            [ "$arch" = "x86_32" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
               arch=$arch lto=full $BP $SWAPPY_FLAG $extra jobs=$(nproc) 2>&1
           done
@@ -474,7 +664,7 @@ jobs:
 
   build-templates-ios:
     name: iOS Templates
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: macos-latest
     steps:
       - name: Checkout project repo
@@ -545,7 +735,7 @@ jobs:
 
   build-templates-web:
     name: Web Templates (WASM)
-    needs: [resolve-config, resolve-gdbuild]
+    needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout project repo
@@ -596,17 +786,16 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq scons
 
-      - name: Build Web Release Template (threads)
-        run: |
-          cd godot
-          BP=""
-          [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-          scons platform=web target=template_release production=yes \
-            lto=full $BP jobs=$(nproc) 2>&1
-
-      # thread_support=false en el preset usa web_nothreads_release.zip (además es la
-      # única variante que funciona en GitHub Pages: SharedArrayBuffer exige headers
-      # COOP/COEP que Pages no permite configurar)
+      # SOLO se compila la variante nothreads. El preset lleva variant/thread_support=false,
+      # y _get_template_name() de platform/web/export/export_plugin.h construye el nombre
+      # como web + [_dlink] + [_nothreads] + _release.zip → con thread_support=false el
+      # editor pide web_nothreads_release.zip y NUNCA web_release.zip. Compilar la variante
+      # con hilos era un build WASM completo desperdiciado en cada run.
+      #
+      # Además es la única que funciona en GitHub Pages: SharedArrayBuffer exige headers
+      # COOP/COEP que Pages no deja configurar. Si algún día se hospeda en un servidor
+      # propio con esos headers, hay que reañadir aquí el build sin `threads=no` y volver
+      # a incluir web_release.zip en la lista `required` de create-release.
       - name: Build Web Release Template (nothreads)
         run: |
           cd godot
@@ -623,6 +812,232 @@ jobs:
             godot/bin/godot.web.template_release.wasm32*.zip
             godot/bin/secure_fingerprint.txt
 
+  # ─────────────────────────────────────────────────────────────────────────────
+  # BSD — no hay runners nativos ni plataforma de export propia en Godot.
+  #
+  # Godot cubre FreeBSD/OpenBSD/NetBSD con la MISMA platform=linuxbsd, pero
+  # EditorExportPlatformLinuxBSD::get_template_file_name() siempre devuelve
+  # "linux_<target>.<arch>": no existe un hueco de template para BSD. Por eso estos
+  # binarios NO usan el nombre canónico — se instalan aparte y los presets FreeBSD/
+  # OpenBSD los consumen vía custom_template/release (lo inyecta export.yml).
+  #
+  # Se compila dentro de una VM (vmactions) sobre el runner de Ubuntu. Es lento, así
+  # que se usa lto=none a propósito: con lto=full el riesgo de chocar con el límite
+  # de 6 h por job es alto y perderías el run entero.
+  # ─────────────────────────────────────────────────────────────────────────────
+  build-templates-freebsd:
+    name: FreeBSD Templates (x86_64)
+    needs: [resolve-config, resolve-gdbuild, preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    # BSD es soporte de mejor esfuerzo: si falla, el release se publica igual con las 6
+    # plataformas principales. Godot tiene un issue ABIERTO (#110606) que rompe el build
+    # de FreeBSD desde 4.5 — se mitiga con sdl=no, pero no hay garantía.
+    continue-on-error: true
+    steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: re-ejecuta build_engine.yml."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          cp project/custom.py godot/custom.py
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt))"
+
+      # ── Por qué cada flag ────────────────────────────────────────────────────
+      # sdl=no          Godot 4.5+ vendoriza SDL3 para joypads y su código usa
+      #                 <linux/input.h> y el syscall SYS_gettid, que NO existen en BSD.
+      #                 Es el issue ABIERTO godotengine/godot#110606 (PR #114233 sin
+      #                 mergear). `sdl=no` desactiva el driver de input SDL3 y esquiva
+      #                 los dos. Coste: sin soporte de mando por SDL en BSD.
+      # use_static_cpp=no  FreeBSD usa libc++, no libstdc++. `-static-libstdc++` (que
+      #                 añade custom.py con use_static_cpp=yes) es un linuxismo.
+      #                 libc++ está siempre en el sistema base, así que enlazar dinámico
+      #                 es seguro.
+      # execinfo        Se deja en su default (no): el crash handler de Godot depende de
+      #                 glibc; detect.py ya lo desactiva solo en libc no-glibc.
+      # lto=none        Dentro de la VM el build es lento; con lto=full el riesgo de
+      #                 chocar con el límite de 6 h por job es alto.
+      # mem/cpu         El runner tiene 16 GB y 4 vCPU. 6144 MB (el default de la acción)
+      #                 se queda corto para 4 g++ en paralelo sobre Godot.
+      # evdev-proto     Instalado por si algún día se reactiva sdl=yes (aporta
+      #                 <linux/input.h> en /usr/local/include).
+      - name: Build inside FreeBSD VM
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.0'
+          usesh: true
+          copyback: true
+          mem: '13000'
+          cpu: '4'
+          prepare: |
+            pkg install -y scons pkgconf yasm wayland evdev-proto
+          run: |
+            set -e
+            cd godot
+            BP=""
+            [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+            scons platform=linuxbsd target=template_release production=yes \
+              arch=x86_64 use_llvm=no use_static_cpp=no sdl=no lto=none \
+              $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            ls -la bin/
+            # El copyback rsyncea TODO el workspace. Sin limpiar los objetos, son varios
+            # GB de .o cruzando la red virtual por nada.
+            find . -name '*.o' -delete
+            find . -name '*.os' -delete
+
+      # Comprobación crítica: el binario tiene que ser realmente de FreeBSD. Si algo
+      # fallara y el copyback trajera un ELF de Linux, el .tpz llevaría un binario
+      # inservible y nadie se enteraría hasta que un jugador lo ejecutara.
+      - name: Verify it is a FreeBSD binary
+        run: |
+          set -euo pipefail
+          SRC=$(find godot/bin -maxdepth 1 -name 'godot.linuxbsd.template_release.x86_64*' \
+                ! -name '*.debugsymbols' -print -quit)
+          test -n "$SRC" || { echo "::error::La VM de FreeBSD no produjo ningún binario."; exit 1; }
+          INFO=$(file -b "$SRC")
+          echo "$SRC -> $INFO"
+          case "$INFO" in
+            *FreeBSD*) echo "OK: ELF de FreeBSD" ;;
+            *) echo "::error::'$SRC' NO es un binario de FreeBSD: $INFO"; exit 1 ;;
+          esac
+          case "$INFO" in
+            *x86-64*|*x86_64*) ;;
+            *) echo "::error::Arquitectura inesperada: $INFO"; exit 1 ;;
+          esac
+          cp "$SRC" godot/bin/freebsd_release.x86_64
+          chmod +x godot/bin/freebsd_release.x86_64
+
+      - name: Upload FreeBSD Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-freebsd
+          path: |
+            godot/bin/freebsd_release.x86_64
+            godot/bin/secure_fingerprint.txt
+
+  build-templates-openbsd:
+    name: OpenBSD Templates (x86_64)
+    needs: [resolve-config, resolve-gdbuild, preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    # La plataforma MÁS frágil del pipeline: platform/linuxbsd/detect.py tiene ramas
+    # explícitas para FreeBSD pero NINGUNA para OpenBSD. No bloquea el release.
+    continue-on-error: true
+    steps:
+      - name: Checkout project repo
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Download patched Godot source (engine release)
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download "engine-${{ env.GODOT_VERSION }}" \
+            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+          tar xzf godot-src.tar.gz
+          rm godot-src.tar.gz
+          test -f godot/core/crypto/security_token.h
+          grep -q "Generated Tag" godot/core/io/file_access_pack.h
+          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
+          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: re-ejecuta build_engine.yml."; exit 1; }
+          mkdir -p godot/bin
+          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+          cp project/custom.py godot/custom.py
+          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
+            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          fi
+          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt))"
+
+      # ── Por qué cada flag (OpenBSD es el caso más delicado) ──────────────────
+      # ulimit -d       OpenBSD limita `datasize` por clase de login (~1 GB por defecto).
+      #                 Compilar C++ grande lo revienta con "out of memory" que NO es
+      #                 falta de RAM. Es la causa nº1 de fallo al compilar proyectos
+      #                 grandes en OpenBSD y hay que subirlo ANTES de scons.
+      # CC=cc CXX=c++   OpenBSD trae clang en el sistema base como cc/c++; `gcc` no
+      #                 existe. SCons por defecto busca gcc/g++ y no lo encontraría.
+      # use_llvm=no     ¡Contraintuitivo! detect.py hace, si use_llvm y no es FreeBSD:
+      #                   use_static_cpp=yes -> LINKCOM += " -l:libatomic.a"
+      #                   use_static_cpp=no  -> LIBS += ["atomic"]
+      #                 Ambas rutas exigen libatomic, que es de GCC y OpenBSD no trae.
+      #                 Con use_llvm=no se salta ese bloque; el compilador sigue siendo
+      #                 clang porque lo forzamos con CC/CXX (detect.py solo activa
+      #                 use_llvm solo si el basename de CXX contiene "clang++").
+      # use_static_cpp=no  `-static-libgcc`/`-static-libstdc++` son linuxismos; OpenBSD
+      #                 usa libc++ del sistema base.
+      # wayland=no      Con wayland=yes, detect.py añade LIBS=["rt"] (línea 512,
+      #                 comentada como "Needed by glibc"). OpenBSD no tiene librt: sus
+      #                 funciones están en libc. El escritorio BSD es X11 de todos modos.
+      # sdl=no          Mismo motivo que en FreeBSD: SDL3 usa <linux/input.h> y SYS_gettid.
+      - name: Build inside OpenBSD VM
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: '7.9'
+          usesh: true
+          copyback: true
+          mem: '13000'
+          cpu: '4'
+          prepare: |
+            pkg_add -I scons pkgconf yasm
+          run: |
+            set -e
+            ulimit -d unlimited 2>/dev/null || ulimit -d 8388608 || true
+            echo "datasize limit: $(ulimit -d)"
+            cd godot
+            BP=""
+            [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+            scons platform=linuxbsd target=template_release production=yes \
+              arch=x86_64 CC=cc CXX=c++ \
+              use_llvm=no use_static_cpp=no wayland=no sdl=no lto=none \
+              $BP jobs=$(sysctl -n hw.ncpuonline) 2>&1
+            ls -la bin/
+            find . -name '*.o' -delete
+            find . -name '*.os' -delete
+
+      - name: Verify it is an OpenBSD binary
+        run: |
+          set -euo pipefail
+          SRC=$(find godot/bin -maxdepth 1 -name 'godot.linuxbsd.template_release.x86_64*' \
+                ! -name '*.debugsymbols' -print -quit)
+          test -n "$SRC" || { echo "::error::La VM de OpenBSD no produjo ningún binario."; exit 1; }
+          INFO=$(file -b "$SRC")
+          echo "$SRC -> $INFO"
+          case "$INFO" in
+            *OpenBSD*) echo "OK: ELF de OpenBSD" ;;
+            *) echo "::error::'$SRC' NO es un binario de OpenBSD: $INFO"; exit 1 ;;
+          esac
+          cp "$SRC" godot/bin/openbsd_release.x86_64
+          chmod +x godot/bin/openbsd_release.x86_64
+
+      - name: Upload OpenBSD Templates
+        uses: actions/upload-artifact@v4
+        with:
+          name: templates-openbsd
+          path: |
+            godot/bin/openbsd_release.x86_64
+            godot/bin/secure_fingerprint.txt
+
   create-release:
     name: Publish Templates Release
     # Sin `if: always()`: este job SOLO corre si TODOS los builds de plataforma tienen
@@ -630,12 +1045,15 @@ jobs:
     needs:
       - resolve-config
       - resolve-gdbuild
+      - preflight
       - build-templates-linux
       - build-templates-windows
       - build-templates-macos
       - build-templates-android
       - build-templates-ios
       - build-templates-web
+      - build-templates-freebsd
+      - build-templates-openbsd
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -659,11 +1077,15 @@ jobs:
           # Cada job de plataforma sube el fingerprint del tarball desde el que
           # compiló. Si build_engine.yml se re-ejecutó a mitad de este run, algún
           # job habrá descargado OTRO árbol (magic headers distintos) → abortar.
+          # 6 plataformas obligatorias (linux, windows, macos, android, ios, web) + hasta
+          # 2 BSD opcionales (continue-on-error: pueden faltar sin hundir el release).
           nfp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" | wc -l)
-          if [ "$nfp" -ne 6 ]; then
-            echo "::error::Se esperaban 6 secure_fingerprint.txt (uno por artifact de plataforma), hay $nfp."
+          if [ "$nfp" -lt 6 ] || [ "$nfp" -gt 8 ]; then
+            echo "::error::Se esperaban entre 6 y 8 secure_fingerprint.txt (6 plataformas"
+            echo "::error::obligatorias + hasta 2 BSD opcionales), hay $nfp."
             exit 1
           fi
+          echo "Fingerprints encontrados: $nfp (6 obligatorios + $((nfp - 6)) BSD)"
           uniq_fp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" -exec cat {} + | sort -u)
           if [ -z "$uniq_fp" ] || [ "$(echo "$uniq_fp" | wc -l)" -ne 1 ]; then
             echo "::error::Fingerprints de Godot Secure inconsistentes entre plataformas:"
@@ -695,11 +1117,14 @@ jobs:
           cp_first tpz/templates/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
           cp_first tpz/templates/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
           cp_first tpz/templates/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
-          cp_first tpz/templates/web_release.zip                     -name "godot.web.template_release.wasm32.zip"
           cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32.nothreads.zip"
           cp_first tpz/templates/macos.zip                           -name "macos.zip"
           cp_first tpz/templates/ios.zip                             -name "ios.zip"
           cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
+          # BSD: nombres NO canónicos a propósito (Godot no tiene hueco de template para
+          # BSD). export.yml los instala y los enchufa vía custom_template/release.
+          cp_first tpz/templates/freebsd_release.x86_64              -name "freebsd_release.x86_64"
+          cp_first tpz/templates/openbsd_release.x86_64              -name "openbsd_release.x86_64"
           cp_first tpz/templates/secure_fingerprint.txt              -name "secure_fingerprint.txt"
 
           echo "=== Archivos en tpz/templates/ ==="
@@ -708,12 +1133,13 @@ jobs:
           echo "=== Verificación estricta: TODAS las plataformas y arquitecturas ==="
           # El .tpz DEBE contener todos los templates obligatorios. Los wrappers de
           # consola de Windows son auxiliares (el export no los exige) → no obligatorios.
+          # web_release.zip NO está: el preset usa thread_support=false, así que el editor
+          # solo pide web_nothreads_release.zip (ver comentario en el job de Web).
           required="
             linux_release.x86_64
             linux_release.arm64
             windows_release_x86_64.exe
             windows_release_arm64.exe
-            web_release.zip
             web_nothreads_release.zip
             macos.zip
             ios.zip
@@ -729,10 +1155,24 @@ jobs:
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "::error::Faltan templates obligatorios (ver 'FALTA' arriba). El .tpz debe"
-            echo "::error::contener TODAS las plataformas y arquitecturas — no se publica un release parcial."
+            echo "::error::Faltan templates OBLIGATORIOS (ver 'FALTA' arriba). El .tpz debe"
+            echo "::error::contener todas las plataformas principales — no se publica un release parcial."
             exit 1
           fi
+
+          # BSD es de mejor esfuerzo: se informa, no se aborta. Así un fallo de OpenBSD
+          # (la plataforma más frágil) no impide publicar las 8 principales.
+          echo "=== Opcionales (BSD) ==="
+          bsd_ok=""
+          for f in freebsd_release.x86_64 openbsd_release.x86_64; do
+            if [ -f "tpz/templates/$f" ]; then
+              echo "  OK     $f"; bsd_ok="$bsd_ok $f"
+            else
+              echo "  AUSENTE $f — su job falló o no se ejecutó; el release sale sin él."
+              echo "::warning::$f no está en el .tpz: el preset correspondiente de export.yml fallará."
+            fi
+          done
+          echo "bsd_included=$(echo $bsd_ok | xargs)" >> "$GITHUB_OUTPUT"
 
           echo "${GODOT_VERSION//-/.}" > tpz/templates/version.txt
           ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
@@ -745,8 +1185,18 @@ jobs:
           body: |
             Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
 
-            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS, Android, iOS, Web (threads + nothreads)
-            **Perfil custom.py:** `disable_3d=yes`, `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
+            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS (universal),
+            Android (arm64 + arm32 + x86_64 + x86_32), iOS, Web (nothreads), FreeBSD (x86_64), OpenBSD (x86_64)
+
+            **Perfil custom.py:** `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
+
+            **Linux:** compilado con el toolchain buildroot oficial de Godot (GCC 13.2 / **glibc 2.28**),
+            así que los binarios arrancan en distros desde ~2019. Un único binario sirve para X11 y
+            Wayland nativo (`use_sowrap=yes`), sin XWayland.
+
+            **BSD:** nombres no canónicos (`freebsd_release.x86_64`, `openbsd_release.x86_64`);
+            `export.yml` los enchufa vía `custom_template/release`. Compilados con `lto=none` para
+            no chocar con el límite de 6 h por job dentro de la VM.
 
             **Verificación:** el .tpz incluye `templates/secure_fingerprint.txt` (fingerprint
             del árbol Godot Secure); `export.yml` lo compara con el del editor y falla si no coinciden.

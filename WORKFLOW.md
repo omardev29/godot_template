@@ -96,23 +96,33 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 3. **Inyecta `custom.py`** — perfil de optimización 2D
 4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
-   - `platform=linuxbsd target=template_release production=yes use_llvm=yes lto=full linker=lld AR=llvm-ar RANLIB=llvm-ranlib` (x86_64)
-   - `platform=linuxbsd target=template_release production=yes arch=arm64 use_llvm=no lto=full CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ cppdefines=ZSTD_DISABLE_ASM`
+   - **Linux x86_64 y ARM64** — con el **toolchain buildroot oficial de Godot** (GCC 13.2 /
+     glibc 2.28), no con el compilador del runner:
+     `platform=linuxbsd target=template_release production=yes arch=<x86_64|arm64> use_llvm=no lto=full CC/CXX/AR/RANLIB=<sdk>-godot-linux-gnu-*`
    - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
    - `platform=windows target=template_release production=yes arch=arm64 use_llvm=no lto=full d3d12=no`
    - `platform=macos target=template_release production=yes lto=full arch=x86_64|arm64` → lipo → `macos.zip` (layout `macos_template.app`)
-   - `platform=android target=template_release production=yes lto=full` (arm64, arm32, x86_64; NDK **29.0.14206865** en 4.7; la última arch con `generate_android_binaries=yes`)
+   - `platform=android target=template_release production=yes lto=full` (**arm64, arm32, x86_64, x86_32**; NDK **derivado de `get_ndk_version()`**; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
-   - `platform=web target=template_release production=yes lto=full` (Emscripten **4.0.11**; se compila dos veces: `threads=yes` y `threads=no`)
-6. **Publica un Release** (`templates-{version}`) con un `.tpz` (layout oficial: carpeta `templates/` en la raíz del zip) conteniendo todos los templates + `secure_fingerprint.txt`. Antes de empaquetar verifica que las **6 plataformas** compilaron desde el **mismo** árbol parcheado (fingerprints idénticos)
+   - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **4.0.11**; **solo la variante nothreads**, ver sección 14)
+   - **FreeBSD / OpenBSD x86_64** — dentro de una VM (`vmactions`), `lto=none`, ver sección 15
+6. **Publica un Release** (`templates-{version}`) con un `.tpz` (layout oficial: carpeta `templates/` en la raíz del zip) conteniendo todos los templates + `secure_fingerprint.txt`. Antes de empaquetar verifica que las **8 plataformas** compilaron desde el **mismo** árbol parcheado (fingerprints idénticos)
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
-- `lto=full` — Link Time Optimization completa (`-flto`; ThinLTO solo se usaría pasando `lto=thin`, ver sección 1)
-- `use_llvm=yes` — Usa Clang/LLVM en x86_64 (menor tamaño y mejor LTO). En macOS/iOS se ignora silenciosamente (Apple Clang siempre). **Nunca en ARM64** (ver sección 3)
-- `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` — Obligatorio con clang + LTO en Linux x86_64: los `.a` intermedios contienen bitcode LLVM y el `ar` de GNU no los indexa
-- `cppdefines=ZSTD_DISABLE_ASM` — Define `ZSTD_DISABLE_ASM` en ARM64 (evita que zstd referencie assembly x86_64 que no existe en cross-compile)
+- `lto=full` — Link Time Optimization completa (`-flto`; ThinLTO solo se usaría pasando `lto=thin`, ver sección 1). **Excepción: BSD usa `lto=none`** para no agotar el límite de 6 h dentro de la VM
+- `use_llvm=yes` — Solo en **Windows x86_64**. En Linux ya no se usa: el toolchain buildroot es GCC (ver sección 3). En macOS/iOS se ignora silenciosamente (Apple Clang siempre) porque su `detect.py` no declara esa opción y el `SConstruct` de 4.7 no aborta ante variables desconocidas
+- `CC/CXX/AR/RANLIB=<arch>-godot-linux-gnu-*` — Apuntan al SDK buildroot. Sustituyen al antiguo apaño de `linker=lld` + `AR=llvm-ar` (clang+LTO) y a los symlinks de `gcc-ar` para el cross ARM64
+- `threads=no` — Web: genera `godot.web.template_release.wasm32.nothreads.zip`, la única variante que pide el preset
 - `build_profile=profile.gdbuild` — Reduce binario eliminando clases no usadas (solo si existe)
+
+### Job `preflight`
+
+Antes de lanzar los 8 builds, un job de ~30 s descarga solo los archivos necesarios del tarball
+y valida el **contrato con el source de Godot**: que existan las opciones de SCons usadas, que
+los nombres canónicos de export template no hayan cambiado, que el pin de Emscripten siga
+siendo ≥ el mínimo declarado, y deriva la versión del NDK. Si Godot cambia algo upstream, el
+workflow falla en segundos con un mensaje preciso en vez de tras horas de compilación.
 
 ---
 
@@ -148,80 +158,98 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 
 ---
 
-### 2. `cppdefines=ZSTD_DISABLE_ASM` en ARM64 — Red de seguridad de zstd
+### 2. Toolchain buildroot en Linux — glibc 2.28 y adiós al cross-compile artesanal
 
-**Contexto:** zstd trae assembly optimizado para x86_64 en
-`thirdparty/zstd/decompress/huf_decompress_amd64.S`. En `core/SCsub` (4.7) ese `.S`
-solo se compila si `env["arch"] == "x86_64"` **y** el compilador no es MSVC; y el
-propio código C de zstd solo referencia esas funciones si el compilador define
-`__x86_64__` (gating de `ZSTD_ASM_SUPPORTED` en `common/portability_macros.h`).
-En un cross-compile aarch64 correcto, ni se compila el `.S` ni se referencia nada.
+**El problema que resuelve (y que antes pasaba desapercibido):** compilar en `ubuntu-latest`
+enlaza contra la **glibc del runner (2.39)**. Un binario así **no arranca** en Debian 12
+(2.36), Ubuntu 22.04 (2.35) ni Linux Mint: el usuario solo ve
+`version 'GLIBC_2.39' not found`. Para un juego que se distribuye, es descalificatorio.
 
-**Por qué se pasa igualmente:** es una red de seguridad barata contra el fallo
-silencioso descrito en la sección 3: `detect.py` de linuxbsd NO configura
-cross-compile, así que si el toolchain no queda bien apuntado (sin `CC/CXX`
-explícitos), compila con el compilador del host — que SÍ define `__x86_64__` — y
-zstd intentaría usar el assembly, muriendo en el link con símbolos
-`HUF_decompress4X2_..._asm_loop` no resueltos. Con la macro definida, zstd usa
-siempre la ruta C portable, se configure como se configure el toolchain.
+**La solución:** el mismo toolchain que usa la CI oficial de Godot —
+[`godotengine/buildroot`](https://github.com/godotengine/buildroot), **GCC 13.2 contra
+glibc 2.28** (Debian 10 / CentOS 8, ~2019). Se descarga como tarball público, sin Docker:
 
-**Nota técnica:** Godot 4 usa variables SCons **minúsculas** para opciones de usuario (`ccflags`, `cppdefines`). Usar `CCFLAGS=` (mayúscula) bypassa el sistema y el define nunca llega al compilador:
-
-```python
-# SConstruct:348-349 — Godot define variables minúsculas
-opts.Add("cppdefines", "Custom defines for the pre-processor")
-opts.Add("ccflags", "Custom flags for both the C and C++ compilers")
-
-# SConstruct:628-629 — Godot aplica las variables al environment
-env.Append(CPPDEFINES=env.get("cppdefines", "").split())
-env.Append(CCFLAGS=env.get("ccflags", "").split())
+```bash
+BR=godot-2026.05.x-1
+curl -fL -O https://github.com/godotengine/buildroot/releases/download/$BR/x86_64-godot-linux-gnu_sdk-buildroot.tar.bz2
+tar xf x86_64-godot-linux-gnu_sdk-buildroot.tar.bz2
+( cd x86_64-godot-linux-gnu_sdk-buildroot && ./relocate-sdk.sh )   # trae rutas absolutas
+export PATH="$PWD/x86_64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
 ```
 
-**Impacto en rendimiento:** La diferencia entre assembly y C puro para Huffman decoding en zstd es marginal (~2-3%). Para un juego 2D que comprime texturas y datos de escena, es imperceptible.
+**Beneficio secundario, y no menor:** el mismo release publica el SDK **`aarch64`**. Eso
+sustituye por completo el montaje anterior para ARM64, que era la parte más frágil del
+pipeline:
 
-**Por qué no usar `builtin_zstd=no`:** Desactivar zstd embebido requeriría instalar `libzstd-dev` en todas las plataformas (incluyendo ARM64 cross-compile), y la versión del sistema podría ser incompatible con la que espera Godot. Es más fiable mantener `builtin_zstd=yes` con `ZSTD_DISABLE_ASM`.
+| Antes | Ahora |
+|---|---|
+| `apt install g++-aarch64-linux-gnu` | SDK `aarch64-godot-linux-gnu` |
+| `sudo ln -sf ... /usr/local/bin/gcc-ar` (para saltarse los `gcc-ar` hardcodeados de `detect.py` con LTO) | `AR=aarch64-...-gcc-ar` explícito |
+| `cppdefines=ZSTD_DISABLE_ASM` como red de seguridad | Innecesario: el toolchain nunca define `__x86_64__` |
+| glibc 2.39 | glibc 2.28 |
+
+**Por qué desaparece `ZSTD_DISABLE_ASM`:** zstd trae assembly x86_64 en
+`thirdparty/zstd/decompress/huf_decompress_amd64.S`, y su código C solo lo referencia si el
+compilador define `__x86_64__` (gating de `ZSTD_ASM_SUPPORTED`). Aquella macro era una red de
+seguridad contra el fallo silencioso de compilar con el compilador del host creyendo que
+cross-compilabas. Con un toolchain aarch64 de verdad, el fallo que prevenía ya no puede ocurrir.
+
+**Coste:** se pierde clang en Linux, y con él un ~5-10% de tamaño de binario. A cambio, el juego
+arranca en cualquier Linux desde ~2019. Para distribuir, no hay color.
+
+**Verificación:** el workflow comprueba el resultado con
+`readelf -W --dyn-syms | grep GLIBC_` y avisa si algún binario pide más de 2.28 — señal de que
+el SDK no se aplicó.
 
 ---
 
-### 3. `use_llvm=yes` — Por qué LLVM y no GCC/MSVC
+### 3. Qué compilador usa cada plataforma
 
-**Qué hace:** Usa Clang/LLVM como compilador (en lugar de GCC en Linux/macOS, o MSVC en Windows).
-
-**Por qué en x86_64 sí:**
-- **Binarios más pequeños:** Clang produce código ~5-10% más compacto que GCC/MSVC
-- **ThinLTO superior:** El sistema LTO de LLVM es más maduro y eficiente que GCC LTO
-- **Windows:** Sin LLVM, Godot en Windows compila con MSVC y da binarios ~15% más grandes
-- **macOS:** Apple Clang (Xcode) es el compilador nativo y optimiza para Apple Silicon
-
-**Por qué NO en ARM64:**
-
-| Plataforma | Compilador ARM64 | Razón |
+| Plataforma | Compilador | Por qué |
 |---|---|---|
-| Linux ARM64 | `g++-aarch64-linux-gnu` (GCC cross) | Clang ARM64 cross requiere `--sysroot` y bibliotecas ARM64 que no están en el runner de CI. GCC cross es más simple de instalar (`apt install g++-aarch64-linux-gnu`). |
-| Windows ARM64 | MSVC cross (amd64_arm64) | LLVM para Windows ARM64 no está ampliamente disponible. MSVC cross-compiler viene con Visual Studio Build Tools. |
-| macOS ARM64 | Apple Clang (Xcode) | En macOS nativo sí usamos LLVM (Apple Clang es LLVM-based). Compilamos ARM64 y x86_64 por separado y hacemos lipo para binario universal. |
+| **Linux x86_64 / ARM64** | **GCC 13.2 del SDK buildroot** | La compatibilidad con glibc antigua pesa más que el ~5-10% de tamaño que daría clang (ver sección 2) |
+| **Windows x86_64** | Clang/LLVM (`use_llvm=yes`) | MSVC produce binarios ~15% más grandes |
+| **Windows ARM64** | MSVC cross (`amd64_arm64`) | `clang-cl` no encuentra `clang_rt.builtins-arm64` en el runner |
+| **macOS / iOS** | Apple Clang | Es el compilador nativo; `use_llvm` ni siquiera existe como opción en su `detect.py` |
+| **Android** | Clang del NDK | Lo impone el NDK |
+| **Web** | Emscripten (clang) | Único backend |
+| **FreeBSD / OpenBSD** | Clang/GCC base del sistema, dentro de la VM | Lo que traiga el sistema operativo |
 
-> **⚠ Importante (bug real):** `platform/linuxbsd/detect.py` **no tiene configuración de
-> cross-compile**. Si compilas `arch=arm64` en un runner x86_64 sin más, usa el
-> compilador nativo y produce un binario **x86_64 renombrado a `.arm64`** (silencioso).
-> Por eso se pasa explícitamente `use_llvm=no CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++`.
-> Además, con `lto=full` + GCC, `detect.py` hardcodea `AR=gcc-ar`/`RANLIB=gcc-ranlib`
-> (los del host), así que el workflow crea symlinks `gcc-ar → aarch64-linux-gnu-gcc-ar`
-> y `gcc-ranlib → aarch64-linux-gnu-gcc-ranlib` antes de compilar.
-> Gracias a `use_sowrap=yes` (default) no hacen falta librerías ARM64 del sistema:
-> X11/Wayland/ALSA se cargan dinámicamente en runtime.
+> **Nota sobre `custom.py`:** define `use_llvm = "yes"`, que **solo existe** como opción en
+> `linuxbsd` y `windows` (verificado en sus `detect.py`). En macOS, iOS, Android y Web la
+> variable simplemente se ignora: el `SConstruct` de Godot 4.7 **no tiene chequeo de
+> `UnknownVariables`**, así que SCons descarta las claves no declaradas sin abortar. La CLI de
+> cada job tiene prioridad sobre `custom.py`, y por eso Linux acaba con `use_llvm=no` pese a
+> lo que diga el archivo.
+
+> **⚠ El bug silencioso que esto evitaba:** `platform/linuxbsd/detect.py` **no configura
+> cross-compile**. Compilar `arch=arm64` en un runner x86_64 sin apuntar `CC`/`CXX` a un
+> toolchain aarch64 produce un binario **x86_64 renombrado a `.arm64`**, sin ningún error.
+> El SDK buildroot lo hace imposible porque `CC`/`CXX`/`AR`/`RANLIB` apuntan siempre al
+> toolchain de destino de forma explícita.
+>
+> Gracias a `use_sowrap=yes` (default) tampoco hacen falta librerías del sistema para la
+> arquitectura destino: X11/Wayland/ALSA se cargan por `dlopen` en runtime y se compila contra
+> los headers embebidos en `thirdparty/linuxbsd_headers`. Ese mismo mecanismo es el que hace
+> que **un solo binario de Linux valga para X11 y para Wayland nativo, sin XWayland**.
 
 ---
 
-### 3b. `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` — clang + LTO en Linux x86_64
+### 3b. `AR`/`RANLIB` con LTO — por qué siempre hay que pasarlos
 
-Con `use_llvm=yes` + `lto=full`, los objetos y librerías estáticas intermedias contienen
-**bitcode LLVM**, no código máquina. `detect.py` solo cambia `AR`/`RANLIB` a
-`gcc-ar`/`gcc-ranlib` cuando el compilador es GCC; con clang deja el `ar` por defecto
-(GNU ar), que **no puede indexar bitcode LLVM** → el link falla con símbolos no
-resueltos. Por eso se pasa `AR=llvm-ar RANLIB=llvm-ranlib` explícitamente, y
-`linker=lld` para enlazar con el linker de LLVM (más rápido con LTO y soporta
-bitcode nativamente).
+`lto=full` hace que los `.o` y `.a` intermedios contengan **bitcode del compilador**, no código
+máquina. Un `ar` que no entienda ese bitcode no puede indexar el archivo y el link muere con
+símbolos no resueltos. Hay que pasar el `ar`/`ranlib` que corresponda al compilador:
+
+| Configuración | Qué pasar |
+|---|---|
+| Linux + SDK buildroot (GCC) — **actual** | `AR=<arch>-godot-linux-gnu-gcc-ar RANLIB=<arch>-godot-linux-gnu-gcc-ranlib` |
+| Linux + clang (histórico) | `AR=llvm-ar RANLIB=llvm-ranlib linker=lld` |
+
+`detect.py` de linuxbsd solo cambia `AR`/`RANLIB` a `gcc-ar`/`gcc-ranlib` **sin prefijo**, es
+decir a los del host. En cross-compile eso es siempre incorrecto, de ahí que se pasen
+explícitamente. (Antes se resolvía con symlinks en `/usr/local/bin`; con el SDK buildroot basta
+con nombrarlos.)
 
 ---
 
@@ -249,7 +277,31 @@ Desactiva el backend de renderizado Direct3D 12. Necesario porque:
 - Compilación ~20-30% más rápida
 - Menos memoria en tiempo de ejecución
 
-**Riesgo:** Si alguna dependencia o plugin necesita 3D (aunque sea mínimo), fallará en link-time. Si en el futuro el proyecto migra a 3D, cambia a `disable_3d=no`.
+**⚠ El riesgo real no es el link-time — es un fallo SILENCIOSO en runtime.**
+
+`build_engine.yml` **no usa `custom.py`**, así que **el editor siempre tiene 3D y los templates
+no**. Esa asimetría es la trampa: el proyecto funciona perfectamente en el editor, el export no
+da ningún error, y el juego se rompe en la máquina del jugador.
+
+Y no afecta solo a proyectos 3D. En `scene/register_scene_types.cpp` de 4.7, el bloque
+`#ifndef _3D_DISABLED` abre en la línea 624 y contiene:
+
+```cpp
+750:  GDREGISTER_CLASS(VisibleOnScreenEnabler3D);
+752:  GDREGISTER_CLASS(WorldEnvironment);        // ← aquí dentro
+753:  GDREGISTER_CLASS(FogVolume);
+```
+
+**`WorldEnvironment` es exactamente lo que usa un juego 2D para glow y post-procesado.** Con
+`disable_3d=yes` la clase no existe en el template y la escena que la contenga no carga.
+
+Comprobación obligatoria antes de exportar con esta opción activa:
+
+```bash
+grep -rn "WorldEnvironment\|Camera3D\|Node3D\|MeshInstance" --include=*.tscn --include=*.gd .
+```
+
+Si sale algo, `disable_3d = "no"`. Son ~10-15 MB de binario contra una pantalla negra.
 
 ---
 
@@ -365,15 +417,19 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 
 | Plataforma | Nombre canónico | Notas |
 |---|---|---|
-| Linux x86_64 | `linux_release.x86_64` | Con `use_llvm` el binario sale como `godot.linuxbsd.template_release.x86_64.llvm` — hay que renombrar con glob, no con nombre exacto |
+| Linux x86_64 | `linux_release.x86_64` | Fórmula: `"linux_" + target + "." + arch`. Se renombra con **glob**, no con nombre exacto: según el compilador el binario puede llevar sufijos (`.llvm` con clang) |
 | Linux ARM64 | `linux_release.arm64` | |
-| Windows x86_64 | `windows_release_x86_64.exe` (+ `_console.exe` opcional) | |
-| Windows ARM64 | `windows_release_arm64.exe` (+ `_console.exe` opcional) | |
-| Web threads | `web_release.zip` | |
-| Web sin threads | `web_nothreads_release.zip` | El preset con `variant/thread_support=false` la exige |
+| Windows x86_64 | `windows_release_x86_64.exe` (+ `_console.exe` opcional) | Fórmula: `"windows_" + target + "_" + arch + ".exe"` |
+| Windows ARM64 | `windows_release_arm64.exe` (+ `_console.exe` opcional) | El wrapper de consola solo se necesita si `debug/export_console_wrapper` ≥ 2; el preset usa `1` (solo debug) |
+| Web sin threads | `web_nothreads_release.zip` | **La única que se compila.** El preset usa `variant/thread_support=false` → el editor nunca pide `web_release.zip` (ver sección 14) |
 | macOS | `macos.zip` | Dentro: `macos_template.app/Contents/MacOS/godot_macos_release.universal` (se usa `misc/dist/macos_template.app` del source) |
 | iOS | `ios.zip` | Dentro: `libgodot.ios.release.xcframework/...` (se genera con `generate_bundle=yes` → `bin/godot_ios.zip`) |
 | Android | `android_release.apk` | |
+| **FreeBSD** | `freebsd_release.x86_64` | ⚠️ **NO canónico** — Godot no tiene hueco de template para BSD. Se enchufa vía `custom_template/release` (sección 15) |
+| **OpenBSD** | `openbsd_release.x86_64` | ⚠️ Ídem |
+
+> El job `preflight` verifica estas fórmulas contra el source en cada run: si Godot cambia
+> alguna, el workflow falla en segundos en vez de publicar un `.tpz` que el editor rechaza.
 
 El `.tpz` usa el **layout oficial** (todo bajo una carpeta `templates/` en la raíz
 del zip, como los tpz de godotengine.org, así también se puede instalar a mano desde
@@ -384,10 +440,15 @@ el editor) e incluye además `templates/version.txt` y
 
 ### 13. Android: NDK exacto + Swappy
 
-- **NDK:** `platform/android/detect.py` fija la versión exacta en `get_ndk_version()`: `29.0.14206865` en Godot 4.7 (`28.1.13356709` en 4.6).
-  Cualquier otra versión instalada no sirve; el workflow usa el SDK preinstalado del
-  runner (`$ANDROID_HOME`, evita descargas frágiles) e instala ese NDK exacto vía
-  `sdkmanager` con reintentos si falta.
+- **NDK:** `platform/android/detect.py` fija la versión exacta en `get_ndk_version()`, y
+  cualquier otra no sirve. **El workflow ya no la hardcodea**: el job `preflight` la deriva del
+  propio source y la pasa como output, así que una subida de Godot que cambie de NDK no rompe
+  nada. El workflow usa el SDK preinstalado del runner (`$ANDROID_HOME`, evita descargas
+  frágiles) e instala ese NDK exacto vía `sdkmanager` con reintentos si falta.
+- **Arquitecturas:** se compilan las **4** que soporta Godot (`supported_arches` en
+  `detect.py`): `arm64`, `arm32`, `x86_64`, `x86_32` → ABIs `arm64-v8a`, `armeabi-v7a`,
+  `x86_64`, `x86`. `generate_android_binaries=yes` va en la **última** del bucle, que es la que
+  dispara gradle y empaqueta el APK con los `.so` de todas.
 - **Swappy:** con `production=yes`, SConstruct activa `swappy=yes` por defecto, y
   `detect.py` **aborta el build** si faltan `thirdparty/swappy-frame-pacing/*/libswappy_static.a`.
   Tras intentar `install_swappy_android.py`, el workflow comprueba las libs: si no están,
@@ -399,10 +460,105 @@ el editor) e incluye además `templates/version.txt` y
 
 - Godot 4.6/4.7 exige **Emscripten ≥ 4.0.0** (`platform/web/detect.py` hace `sys.exit` si es menor). Se usa **4.0.11** (la versión de la CI oficial de Godot 4.6 y 4.7) en lugar de
   `latest`, que es una lotería.
-- Se compilan **dos** templates: `threads=yes` → `web_release.zip` y
-  `threads=no` → `web_nothreads_release.zip`. La variante nothreads es la única que
-  funciona en **GitHub Pages** (SharedArrayBuffer exige headers COOP/COEP que Pages no
-  permite), y es la que usa el preset incluido (`variant/thread_support=false`).
+- Se compila **solo la variante nothreads** (`threads=no` → `web_nothreads_release.zip`).
+
+  El nombre del template lo construye `_get_template_name()` en
+  `platform/web/export/export_plugin.h` como `web` + `[_dlink]` + `[_nothreads]` + `_release.zip`.
+  Con `variant/extensions_support=false` y `variant/thread_support=false` en el preset, el editor
+  pide **exactamente** `web_nothreads_release.zip` y **nunca** `web_release.zip`. Compilar la
+  variante con hilos era un build WASM completo desperdiciado en cada run.
+
+  Además es la única que funciona en **GitHub Pages**: SharedArrayBuffer exige headers COOP/COEP
+  que Pages no deja configurar. Si algún día se hospeda en un servidor propio con esos headers,
+  hay que reañadir el build sin `threads=no` y volver a meter `web_release.zip` en la lista
+  `required` de `create-release`.
+
+---
+
+### 15. FreeBSD / OpenBSD — compilar en VM y exportar por `custom_template`
+
+**El problema no es compilar, es exportar.** Godot cubre BSD con la misma `platform=linuxbsd`
+(hay ramas explícitas para `platform.system() == "FreeBSD"` en su `detect.py`), pero
+**no existe un hueco de export template para BSD**:
+
+```cpp
+// platform/linuxbsd/export/export_plugin.cpp
+String EditorExportPlatformLinuxBSD::get_template_file_name(const String &p_target, const String &p_arch) const {
+    return "linux_" + p_target + "." + p_arch;   // siempre "linux_*", no hay "freebsd_*"
+}
+```
+
+No se puede meter el binario de FreeBSD como `linux_release.x86_64` porque colisionaría con el
+de Linux. La salida es **`custom_template/release`**:
+
+1. `build_templates.yml` compila dentro de una VM (`vmactions/freebsd-vm`, `vmactions/openbsd-vm`)
+   y publica los binarios en el `.tpz` con nombres **no canónicos**:
+   `freebsd_release.x86_64`, `openbsd_release.x86_64`
+2. `export.yml` los instala en el directorio de templates y, justo antes de exportar, **inyecta
+   la ruta en el preset** con `awk` (paso *Inject BSD custom template*)
+3. Los presets `FreeBSD`/`OpenBSD` son `platform="Linux"` con `custom_template/release` vacío en
+   el repositorio — se rellena en runtime para no commitear una ruta del runner que rompería el
+   proyecto al abrirlo en local
+
+**Decisiones y límites asumidos:**
+
+- **`lto=none`** a propósito: el build dentro de la VM es lento y con `lto=full` el riesgo de
+  chocar con el **límite de 6 h por job** es alto. Los jobs llevan `timeout-minutes: 350`.
+- **Ambos jobs son `continue-on-error: true`** y NO están en la lista `required` del `.tpz`.
+  Un fallo de BSD **no impide** publicar el release con las 8 plataformas principales. Es la
+  decisión de diseño más importante de esta sección: BSD es un extra, no un requisito.
+- **Solo x86_64** por ahora (ver el apartado ARM más abajo).
+- **OpenBSD es el más frágil.** Sin rama propia en `detect.py`, y con tres linuxismos que hay
+  que desactivar a mano (ver los comentarios del job).
+
+### Los flags de BSD, y por qué cada uno
+
+| Flag | Motivo verificado en el source |
+|---|---|
+| `sdl=no` | Godot 4.5+ vendoriza SDL3 y su código usa `<linux/input.h>` y el syscall `SYS_gettid`, que no existen en BSD. Es el issue **abierto** [godotengine/godot#110606](https://github.com/godotengine/godot/issues/110606) (PR #114233 sin mergear). `opts.Add(BoolVariable("sdl", ..., True))` en `SConstruct:204` permite apagarlo. Coste: sin input de mando por SDL |
+| `use_static_cpp=no` | `-static-libgcc`/`-static-libstdc++` son de GCC/glibc; BSD usa libc++ del sistema base |
+| `wayland=no` (OpenBSD) | Con `wayland=yes`, `detect.py:512` añade `LIBS=["rt"]` — comentado literalmente como *"Needed by glibc"*. OpenBSD no tiene librt |
+| `use_llvm=no` + `CC=cc CXX=c++` (OpenBSD) | Contraintuitivo pero necesario: con `use_llvm` activo y sistema ≠ FreeBSD, `detect.py` exige **libatomic** por las dos ramas (`-l:libatomic.a` si `use_static_cpp`, `LIBS=["atomic"]` si no). OpenBSD no la trae. Con `use_llvm=no` se salta ese bloque, y el compilador sigue siendo clang porque lo forzamos por `CC`/`CXX` (`detect.py:121` solo activa `use_llvm` solo si el basename de `CXX` contiene `clang++`) |
+| `ulimit -d` (OpenBSD) | OpenBSD limita `datasize` por clase de login (~1 GB). Compilar C++ grande lo revienta con un "out of memory" **que no es falta de RAM**. Hay que subirlo antes de invocar scons |
+| `mem: 13000`, `cpu: 4` | El default de la acción son 6144 MB; 4 compiladores de C++ en paralelo sobre Godot no caben. El runner tiene 16 GB |
+| `lto=none` | Dentro de la VM el build es lento; con `lto=full` el riesgo de agotar las 6 h por job es alto |
+
+Tras el build, cada job **verifica con `file` que el binario es realmente de FreeBSD/OpenBSD**.
+Sin eso, un fallo del copyback podría colar un ELF de Linux en el `.tpz` sin que nadie se entere
+hasta que un jugador lo ejecutara.
+
+### Cómo añadir las variantes ARM de BSD (cuando toque)
+
+Hoy no están porque las dos vías disponibles son malas. Estas son, por orden de viabilidad:
+
+**Opción A — Runner ARM64 nativo + VM ARM (la que esperar).**
+Desde 2026-01-29 hay runners `ubuntu-24.04-arm` en repos privados. Una VM de FreeBSD/arm64
+sobre un host ARM correría **nativa** (KVM), no emulada. `vmactions/freebsd-vm` ya expone un
+input `arch`. Bloqueantes actuales: confirmar que la acción soporta host ARM, y que el runner
+ARM en privado (2 vCPU) compile Godot dentro del límite de 6 h — con `lto=none` es plausible.
+**Es la vía a revisar dentro de unos meses.**
+
+**Opción B — Cross-compilar a FreeBSD/arm64 desde Linux.**
+Clang es cross-compilador por diseño y FreeBSD publica su sistema base como tarball:
+
+```bash
+curl -LO https://download.freebsd.org/releases/arm64/aarch64/15.0-RELEASE/base.txz
+mkdir -p /opt/fbsd-arm64 && tar xf base.txz -C /opt/fbsd-arm64 ./usr/include ./usr/lib ./lib
+scons platform=linuxbsd arch=arm64 sdl=no use_static_cpp=no lto=none \
+  CC="clang --target=aarch64-unknown-freebsd15 --sysroot=/opt/fbsd-arm64" \
+  CXX="clang++ --target=aarch64-unknown-freebsd15 --sysroot=/opt/fbsd-arm64"
+```
+
+Rápido (corre en un runner x86 normal) pero frágil: `detect.py` de linuxbsd **no contempla
+cross-compile**, así que habría que forzar todo a mano y nadie prueba esa combinación upstream.
+**No verificado — es una vía de investigación, no una receta.**
+
+**Opción C — Emulación completa (QEMU) en un runner x86.** `vmactions` con `arch: aarch64`
+sobre host x86 implica emulación de sistema completo: 10-50× más lento. Un build de Godot que
+tarda 2-4 h pasaría a decenas de horas. **Choca de lleno con el límite de 6 h. Descartada.**
+
+**OpenBSD/arm64 no tiene ninguna vía razonable:** OpenBSD no soporta bien el cross-build y no
+hay imágenes de CI mantenidas. Realista solo con hardware propio (self-hosted runner).
 
 ---
 
@@ -465,7 +621,7 @@ Sin los secrets `ANDROID_KEYSTORE_*`, el APK se firma con un keystore efímero d
 
 ### Export presets
 
-El repo incluye un `export_presets.cfg` con 8 presets (ver README). Los **nombres** deben
+El repo incluye un `export_presets.cfg` con 10 presets (ver README). Los **nombres** deben
 coincidir con la matriz de `export.yml`: `Android`, `Windows`, `Web`, `Linux`, `macOS`,
 `iOS`, `Linux ARM64`, `Windows ARM64` (iOS no está en la matriz: requiere firma manual).
 
@@ -557,7 +713,7 @@ Por eso la arquitectura es:
 - **Fingerprint anti-desajuste:** `prepare-source` calcula un hash de los archivos
   parcheados y lo publica como `SECURE_FINGERPRINT.txt` (dentro del tarball) y
   `godot-secure-fingerprint.txt` (asset del release `engine-*`).
-  `build_templates.yml` lo exige, comprueba que las 6 plataformas usaron el MISMO
+  `build_templates.yml` lo exige, comprueba que las 8 plataformas usaron el MISMO
   árbol y lo incluye en el `.tpz`; `export.yml` compara editor vs templates y falla
   **antes de exportar** si difieren (p. ej. tras re-ejecutar `build_engine.yml` sin
   re-ejecutar `build_templates.yml`, que invalida los templates publicados).

@@ -66,14 +66,26 @@ jobs:
           # Matriz completa. `preset` debe coincidir EXACTAMENTE con los nombres
           # de export_presets.cfg. `output` es el nombre del fichero exportado
           # (Web debe ser index.html para GitHub Pages).
+          #
+          # `custom_template`: solo para BSD. Godot no tiene plataforma de export propia
+          # para FreeBSD/OpenBSD (get_template_file_name() siempre devuelve "linux_*"),
+          # así que esos presets usan platform="Linux" + custom_template/release apuntando
+          # al binario BSD. El paso "Inject BSD custom template" lo inyecta en el preset.
           $all = @(
-            @{ name='Windows';       preset='Windows';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe' }
-            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe' }
-            @{ name='Linux';         preset='Linux';         os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64' }
-            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64' }
-            @{ name='macOS';         preset='macOS';         os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip' }
-            @{ name='Android';       preset='Android';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk' }
-            @{ name='Web';           preset='Web';           os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html' }
+            @{ name='Windows';       preset='Windows';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template='' }
+            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template='' }
+            @{ name='Linux';         preset='Linux';         os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template='' }
+            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template='' }
+            @{ name='macOS';         preset='macOS';         os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template='' }
+            @{ name='Android';       preset='Android';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template='' }
+            @{ name='Web';           preset='Web';           os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template='' }
+            # iOS: el preset lleva application/export_project_only=true, así que esto NO
+            # produce un .ipa sino la carpeta del proyecto Xcode SIN firmar. Se abre en un
+            # Mac, se pone el team ID y se compila allí. No hace falta cuenta de Apple para
+            # generarlo; sí para instalarlo en un dispositivo.
+            @{ name='iOS';           preset='iOS';           os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template='' }
+            @{ name='FreeBSD';       preset='FreeBSD';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-freebsd';      output='game-freebsd.x86_64';     custom_template='freebsd_release.x86_64' }
+            @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64' }
           )
 
           $sel = "${{ inputs.export_presets || 'all' }}"
@@ -200,6 +212,10 @@ jobs:
               macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
               ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
               android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
+              # BSD: nombres NO canónicos. Godot no los busca solo; se enchufan al preset
+              # vía custom_template/release en el paso "Inject BSD custom template".
+              freebsd_release.x86_64)              cp "$f" "$tpl_dir/freebsd_release.x86_64"; chmod +x "$tpl_dir/freebsd_release.x86_64" ;;
+              openbsd_release.x86_64)              cp "$f" "$tpl_dir/openbsd_release.x86_64"; chmod +x "$tpl_dir/openbsd_release.x86_64" ;;
               secure_fingerprint.txt)              cp "$f" tpz_secure_fingerprint.txt ;;
               version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
               *)                                   echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
@@ -216,6 +232,9 @@ jobs:
 
           # Godot identifica los templates instalados por esta cadena de version.
           echo "$ver_dir" > "$tpl_dir/version.txt"
+
+          # Lo necesita el paso "Inject BSD custom template".
+          echo "GODOT_TPL_DIR=$tpl_dir" >> "$GITHUB_ENV"
 
           echo "status=ok" >> "$GITHUB_OUTPUT"
           echo "Templates instalados en $tpl_dir:"
@@ -320,6 +339,36 @@ jobs:
             echo "::warning::Sin secrets ANDROID_KEYSTORE_*: el APK se firma con un keystore efímero de CI (instalable para pruebas; NO sirve para actualizar una app ya publicada). Configura los secrets para firmar con tu clave (ver README §3)."
           fi
 
+      # Godot no tiene plataforma de export para BSD: EditorExportPlatformLinuxBSD
+      # ::get_template_file_name() siempre devuelve "linux_<target>.<arch>". Por eso los
+      # presets FreeBSD/OpenBSD son platform="Linux" y toman el binario BSD por
+      # custom_template/release. La ruta se inyecta AQUÍ, en tiempo de ejecución, y NO se
+      # commitea: así export_presets.cfg sigue siendo válido al abrirlo en local, donde
+      # esa ruta del runner no existe.
+      - name: Inject BSD custom template
+        if: matrix.custom_template != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          TPL="$GODOT_TPL_DIR/${{ matrix.custom_template }}"
+          if [ ! -f "$TPL" ]; then
+            echo "::error::No se instaló el template BSD '$TPL'."
+            echo "::error::¿Compiló el job correspondiente en build_templates.yml?"
+            exit 1
+          fi
+          awk -v name='${{ matrix.preset }}' -v tpl="$TPL" '
+            /^\[preset\.[0-9]+\]$/            { idx=$0; sub(/^\[preset\./,"",idx); sub(/\]$/,"",idx) }
+            /^name="/                         { if ($0 == "name=\"" name "\"") target=idx }
+            /^\[preset\.[0-9]+\.options\]$/   { s=$0; sub(/^\[preset\./,"",s); sub(/\.options\]$/,"",s);
+                                                inopt = (target != "" && s == target) }
+            inopt && /^custom_template\/release=/ { print "custom_template/release=\"" tpl "\""; found=1; next }
+            { print }
+            END { if (!found) { print "AWK_NO_MATCH" > "/dev/stderr"; exit 1 } }
+          ' export_presets.cfg > export_presets.cfg.new
+          mv export_presets.cfg.new export_presets.cfg
+          echo "Inyectado en el preset '${{ matrix.preset }}':"
+          grep -n "custom_template/release=\"$TPL\"" export_presets.cfg
+
       - name: Export ${{ matrix.name }}
         run: |
           $godotBin = Get-ChildItem -Recurse "godot-bin" -File |
@@ -392,3 +441,15 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # Verifica que los binarios exportados ARRANCAN de verdad, no solo que se generaron.
+  # `always()`: con fail-fast:false una plataforma puede fallar y el resto ser válido;
+  # interesa probar lo que sí salió. tests.yml aborta si no hay ningún artifact.
+  test-exports:
+    name: Tests
+    needs: [resolve-config, export-game]
+    if: always() && needs.resolve-config.result == 'success'
+    uses: ./.github/workflows/tests.yml
+    with:
+      version: ${{ needs.resolve-config.outputs.version }}
+      frames: 300
