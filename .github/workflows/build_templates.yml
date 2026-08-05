@@ -28,9 +28,11 @@ env:
   # Emscripten sí se fija (el source solo declara el MÍNIMO, no la versión recomendada).
   # El job `preflight` verifica que este pin sigue siendo >= el mínimo que exige Godot.
   EMSDK_VERSION: '4.0.11'
-  # Toolchain oficial de la CI de Godot: GCC 13.2 contra glibc 2.28 (Debian 10 / CentOS 8).
-  # Compilar con el gcc del runner (glibc 2.39) produce binarios que NO arrancan en
-  # distros anteriores a Ubuntu 24.04. Además aporta el cross-toolchain aarch64.
+  # Toolchain oficial de la CI de Godot. VERIFICADO ejecutándolo en local, no leído de
+  # la documentación (que menciona valores de SDKs anteriores): esta release trae
+  # GCC 15.2.0 contra glibc 2.34 → cubre Ubuntu 22.04+, Debian 12+, RHEL 9+, Fedora 35+.
+  # Compilar con el gcc del runner daría glibc 2.39 y dejaría fuera precisamente a
+  # Ubuntu 22.04 y Debian 12. Aporta además el cross-toolchain aarch64.
   BUILDROOT_SDK: 'godot-2026.05.x-1'
 
 # Un solo run por versión: dos runs simultáneos podrían publicar en el release
@@ -266,12 +268,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qqq scons pkg-config yasm libwayland-bin
 
-      # Toolchain oficial de la CI de Godot: GCC 13.2 contra glibc 2.28 (Debian 10).
+      # Toolchain oficial de la CI de Godot: GCC 15.2.0 contra glibc 2.34.
       # Compilar con el gcc del runner (glibc 2.39) da binarios que NO arrancan en
       # Debian 12, Ubuntu 22.04, Mint... Trae además el cross-toolchain aarch64, lo
       # que elimina el apaño anterior (g++-aarch64-linux-gnu + symlinks de gcc-ar en
       # /usr/local/bin + ZSTD_DISABLE_ASM como red de seguridad).
-      - name: Download Godot buildroot SDKs (glibc 2.28)
+      - name: Download Godot buildroot SDKs (glibc 2.34)
         run: |
           set -euo pipefail
           BR="${{ env.BUILDROOT_SDK }}"
@@ -330,20 +332,31 @@ jobs:
             $BP \
             jobs=$(nproc) 2>&1
 
-      # La razón de ser del toolchain buildroot: si esto reporta más de 2.28, el
-      # binario no arrancará en distros antiguas y el SDK no se aplicó bien.
+      # La razón de ser del toolchain buildroot. El techo NO se hardcodea: se lee de la
+      # propia libc del SDK, así que si un día el SDK cambia de glibc esto sigue siendo
+      # correcto sin tocar nada. (Verificado en local: godot-2026.05.x-1 trae glibc 2.34
+      # y GCC 15.2.0 — la documentación de build-containers menciona valores más antiguos.)
       - name: Verify glibc compatibility
         run: |
           set -uo pipefail
+          SDKLIBC=$(find x86_64-godot-linux-gnu_sdk-buildroot -name 'libc.so.6' -print -quit)
+          CEIL=$(readelf -W --dyn-syms "$SDKLIBC" 2>/dev/null \
+                 | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          CEIL="${CEIL:-2.34}"
+          echo "Techo de glibc del SDK: $CEIL"
           for f in godot/bin/godot.linuxbsd.template_release.*; do
+            [ -f "$f" ] || continue
             case "$f" in *.debugsymbols) continue ;; esac
             MAX=$(readelf -W --dyn-syms "$f" 2>/dev/null \
                   | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
-            echo "$f -> glibc máximo requerido: ${MAX:-ninguno}"
-            if [ -n "$MAX" ] && [ "$(printf '%s\n2.28\n' "$MAX" | sort -V | tail -1)" != "2.28" ]; then
-              echo "::warning::$f requiere glibc $MAX (> 2.28): no arrancará en distros antiguas."
+            echo "  $f -> glibc máx: ${MAX:-ninguna}"
+            if [ -n "$MAX" ] && [ "$(printf '%s\n%s\n' "$MAX" "$CEIL" | sort -V | tail -1)" != "$CEIL" ]; then
+              echo "::error::$f exige glibc $MAX, por encima del techo del SDK ($CEIL)."
+              echo "::error::Eso significa que NO se compiló con el toolchain buildroot."
+              exit 1
             fi
           done
+          echo "OK: ningún binario supera glibc $CEIL"
 
       - name: Upload Linux Templates
         uses: actions/upload-artifact@v4
@@ -1190,9 +1203,9 @@ jobs:
 
             **Perfil custom.py:** `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
 
-            **Linux:** compilado con el toolchain buildroot oficial de Godot (GCC 13.2 / **glibc 2.28**),
-            así que los binarios arrancan en distros desde ~2019. Un único binario sirve para X11 y
-            Wayland nativo (`use_sowrap=yes`), sin XWayland.
+            **Linux:** compilado con el toolchain buildroot oficial de Godot (GCC 15.2 / **glibc 2.34**),
+            así que los binarios arrancan en Ubuntu 22.04+, Debian 12+, RHEL 9+ y derivadas. Un único
+            binario sirve para X11 y Wayland nativo (`use_sowrap=yes`), sin XWayland.
 
             **BSD:** nombres no canónicos (`freebsd_release.x86_64`, `openbsd_release.x86_64`);
             `export.yml` los enchufa vía `custom_template/release`. Compilados con `lto=none` para

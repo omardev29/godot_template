@@ -136,6 +136,11 @@ jobs:
 
           echo
           echo "══════ Linux: compatibilidad glibc (la razón del toolchain buildroot) ══════"
+          # El SDK buildroot godot-2026.05.x-1 trae glibc 2.34 (verificado ejecutándolo,
+          # no leído de la documentación). 2.34 cubre Ubuntu 22.04+, Debian 12+, RHEL 9+,
+          # Fedora 35+, SteamOS/Arch. Compilar con el gcc del runner daría 2.39 y dejaría
+          # fuera precisamente a Ubuntu 22.04 y Debian 12, que es donde está la gente.
+          GLIBC_CEIL='2.34'
           for a in "game-linux-$V:game-linux.x86_64" "game-linux-arm64-$V:game-linux-arm64.arm64"; do
             art="${a%%:*}"; pat="${a##*:}"
             if f=$(find_in "$art" "$pat") && [ -n "$f" ]; then
@@ -143,10 +148,10 @@ jobs:
                     | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
               if [ -z "$MAX" ]; then
                 ok "$art: sin símbolos versionados de glibc"
-              elif [ "$(printf '%s\n2.28\n' "$MAX" | sort -V | tail -1)" = "2.28" ]; then
-                ok "$art: glibc máx $MAX (≤ 2.28 → corre en distros desde ~2019)"
+              elif [ "$(printf '%s\n%s\n' "$MAX" "$GLIBC_CEIL" | sort -V | tail -1)" = "$GLIBC_CEIL" ]; then
+                ok "$art: glibc máx $MAX (≤ $GLIBC_CEIL → Ubuntu 22.04+, Debian 12+, RHEL 9+)"
               else
-                bad "$art: exige glibc $MAX (> 2.28). No arrancará en Debian 12 / Ubuntu 22.04."
+                bad "$art: exige glibc $MAX (> $GLIBC_CEIL) → NO se compiló con el toolchain buildroot."
               fi
             fi
           done

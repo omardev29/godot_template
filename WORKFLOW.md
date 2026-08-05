@@ -96,8 +96,8 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 3. **Inyecta `custom.py`** — perfil de optimización 2D
 4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
-   - **Linux x86_64 y ARM64** — con el **toolchain buildroot oficial de Godot** (GCC 13.2 /
-     glibc 2.28), no con el compilador del runner:
+   - **Linux x86_64 y ARM64** — con el **toolchain buildroot oficial de Godot** (GCC 15.2 /
+     glibc 2.34), no con el compilador del runner:
      `platform=linuxbsd target=template_release production=yes arch=<x86_64|arm64> use_llvm=no lto=full CC/CXX/AR/RANLIB=<sdk>-godot-linux-gnu-*`
    - `platform=windows target=template_release production=yes use_llvm=yes lto=full d3d12=no` (x86_64)
    - `platform=windows target=template_release production=yes arch=arm64 use_llvm=no lto=full d3d12=no`
@@ -158,7 +158,7 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 
 ---
 
-### 2. Toolchain buildroot en Linux — glibc 2.28 y adiós al cross-compile artesanal
+### 2. Toolchain buildroot en Linux — glibc 2.34 y adiós al cross-compile artesanal
 
 **El problema que resuelve (y que antes pasaba desapercibido):** compilar en `ubuntu-latest`
 enlaza contra la **glibc del runner (2.39)**. Un binario así **no arranca** en Debian 12
@@ -166,8 +166,9 @@ enlaza contra la **glibc del runner (2.39)**. Un binario así **no arranca** en 
 `version 'GLIBC_2.39' not found`. Para un juego que se distribuye, es descalificatorio.
 
 **La solución:** el mismo toolchain que usa la CI oficial de Godot —
-[`godotengine/buildroot`](https://github.com/godotengine/buildroot), **GCC 13.2 contra
-glibc 2.28** (Debian 10 / CentOS 8, ~2019). Se descarga como tarball público, sin Docker:
+[`godotengine/buildroot`](https://github.com/godotengine/buildroot), **GCC 15.2.0 contra
+glibc 2.34** — verificado ejecutando el SDK, no leído de su documentación, que menciona
+valores de releases anteriores. Cubre Ubuntu 22.04+, Debian 12+, RHEL 9+, Fedora 35+. Se descarga como tarball público, sin Docker:
 
 ```bash
 BR=godot-2026.05.x-1
@@ -186,7 +187,7 @@ pipeline:
 | `apt install g++-aarch64-linux-gnu` | SDK `aarch64-godot-linux-gnu` |
 | `sudo ln -sf ... /usr/local/bin/gcc-ar` (para saltarse los `gcc-ar` hardcodeados de `detect.py` con LTO) | `AR=aarch64-...-gcc-ar` explícito |
 | `cppdefines=ZSTD_DISABLE_ASM` como red de seguridad | Innecesario: el toolchain nunca define `__x86_64__` |
-| glibc 2.39 | glibc 2.28 |
+| glibc 2.39 | glibc 2.34 |
 
 **Por qué desaparece `ZSTD_DISABLE_ASM`:** zstd trae assembly x86_64 en
 `thirdparty/zstd/decompress/huf_decompress_amd64.S`, y su código C solo lo referencia si el
@@ -195,11 +196,13 @@ seguridad contra el fallo silencioso de compilar con el compilador del host crey
 cross-compilabas. Con un toolchain aarch64 de verdad, el fallo que prevenía ya no puede ocurrir.
 
 **Coste:** se pierde clang en Linux, y con él un ~5-10% de tamaño de binario. A cambio, el juego
-arranca en cualquier Linux desde ~2019. Para distribuir, no hay color.
+arranca en Ubuntu 22.04+, Debian 12+, RHEL 9+ y derivadas — que es donde está la gente.
+Para distribuir, no hay color.
 
 **Verificación:** el workflow comprueba el resultado con
-`readelf -W --dyn-syms | grep GLIBC_` y avisa si algún binario pide más de 2.28 — señal de que
-el SDK no se aplicó.
+`readelf`, comparando contra el techo que declara la **propia libc del SDK** (no un número
+fijo, así el chequeo sigue siendo correcto si el SDK cambia de glibc). Si algún binario lo
+supera, es que NO se compiló con el toolchain buildroot y el job falla.
 
 ---
 
@@ -207,7 +210,7 @@ el SDK no se aplicó.
 
 | Plataforma | Compilador | Por qué |
 |---|---|---|
-| **Linux x86_64 / ARM64** | **GCC 13.2 del SDK buildroot** | La compatibilidad con glibc antigua pesa más que el ~5-10% de tamaño que daría clang (ver sección 2) |
+| **Linux x86_64 / ARM64** | **GCC 15.2 del SDK buildroot** | La compatibilidad con glibc antigua pesa más que el ~5-10% de tamaño que daría clang (ver sección 2) |
 | **Windows x86_64** | Clang/LLVM (`use_llvm=yes`) | MSVC produce binarios ~15% más grandes |
 | **Windows ARM64** | MSVC cross (`amd64_arm64`) | `clang-cl` no encuentra `clang_rt.builtins-arm64` en el runner |
 | **macOS / iOS** | Apple Clang | Es el compilador nativo; `use_llvm` ni siquiera existe como opción en su `detect.py` |
@@ -559,6 +562,106 @@ tarda 2-4 h pasaría a decenas de horas. **Choca de lleno con el límite de 6 h.
 
 **OpenBSD/arm64 no tiene ninguna vía razonable:** OpenBSD no soporta bien el cross-build y no
 hay imágenes de CI mantenidas. Realista solo con hardware propio (self-hosted runner).
+
+---
+
+### 16. El resto del panorama: qué más se puede añadir y si merece la pena
+
+Godot 4.7 declara estas arquitecturas (`platform_methods.py:20`):
+
+```python
+architectures = ["x86_32", "x86_64", "arm32", "arm64", "rv64", "ppc64", "wasm32", "wasm64", "loongarch64"]
+```
+
+El pipeline cubre hoy `x86_64`, `arm64`, `arm32`+`x86_32` (Android) y `wasm32`. Lo demás,
+ordenado por retorno real:
+
+#### 🟢 Casi gratis — el SDK buildroot ya los trae
+
+El release de `godotengine/buildroot` que ya se descarga incluye **cuatro** toolchains, y solo
+se usan dos:
+
+| SDK | Arquitectura Godot | Aporta |
+|---|---|---|
+| `x86_64-godot-linux-gnu` | `x86_64` | ✅ en uso |
+| `aarch64-godot-linux-gnu` | `arm64` | ✅ en uso |
+| `i686-godot-linux-gnu` | **`x86_32`** | ⬜ Linux de 32 bits, PCs muy antiguos |
+| `arm-godot-linux-gnueabihf` | **`arm32`** | ⬜ **Raspberry Pi de 32 bits** y SBCs |
+
+Añadirlos es repetir el bloque de build cambiando el prefijo, y el nombre de template
+(`linux_release.x86_32`, `linux_release.arm32`) ya es canónico → entra en el `.tpz` sin
+inventar nada. **De todo lo que queda, `arm32` es lo único con usuarios reales medibles**
+(Raspberry Pi OS de 32 bits sigue siendo el default en modelos antiguos).
+
+**Dificultad: baja.** Coste: 2 builds más por run.
+
+#### 🟡 RISC-V (`rv64`) — factible, y más limpio que BSD
+
+Verificado que existe todo lo necesario:
+
+- `arch=rv64` es de primera clase en Godot (`architectures` lo incluye; alias `riscv`, `riscv64`)
+- El nombre de template sale **canónico**: `linux_release.rv64` → entra en el `.tpz` sin
+  el apaño de `custom_template` que necesitan los BSD
+- `gcc-riscv64-linux-gnu` y `g++-riscv64-linux-gnu` están en los repos de Ubuntu (verificado)
+- **Se puede TESTEAR**: `qemu-user-static` ejecuta binarios rv64 sobre x86 en modo usuario
+  (no emulación de sistema completo, así que es rápido)
+
+Receta:
+
+```yaml
+- run: sudo apt-get install -qqq gcc-riscv64-linux-gnu g++-riscv64-linux-gnu
+- run: |
+    cd godot
+    scons platform=linuxbsd target=template_release production=yes \
+      arch=rv64 use_llvm=no lto=full \
+      CC=riscv64-linux-gnu-gcc CXX=riscv64-linux-gnu-g++ \
+      AR=riscv64-linux-gnu-gcc-ar RANLIB=riscv64-linux-gnu-gcc-ranlib \
+      jobs=$(nproc)
+# y para el test de arranque:
+- run: sudo apt-get install -qqq qemu-user-static
+- run: qemu-riscv64-static -L /usr/riscv64-linux-gnu ./game-riscv.rv64 --headless --quit-after 300
+```
+
+**Dificultad: media-baja.** Bastante más fácil que BSD porque no hay linuxismos que
+desactivar, ni VM, ni nombre de template inventado.
+
+**La pega:** **no hay SDK buildroot de riscv64** (el release solo publica x86_64, i686,
+aarch64 y arm — verificado). El toolchain de Ubuntu enlaza contra la glibc de su época, así
+que los binarios rv64 tendrían el mismo problema de portabilidad que acabamos de resolver para
+x86/ARM. Mitigación: compilar ese job dentro de un contenedor con glibc antigua, o asumirlo
+(el hardware RISC-V de escritorio es todo reciente, así que en la práctica no duele).
+
+#### 🔴 Sin retorno práctico
+
+| Objetivo | Estado | Por qué no |
+|---|---|---|
+| `ppc64` (POWER LE) | Godot lo soporta | Servidores IBM POWER. Cero jugadores |
+| `loongarch64` | Godot lo soporta | CPUs domésticas chinas. Solo si te diriges a ese mercado |
+| `wasm64` | Godot lo declara | memory64 apenas existe en navegadores. Hoy no aporta nada sobre wasm32 |
+| NetBSD, DragonFlyBSD | `vmactions` tiene VMs | Base de usuarios de juegos ≈ 0. Mismos linuxismos que OpenBSD |
+| Solaris / illumos | `vmactions` tiene VMs | Cero |
+| Haiku | Godot 4 **no tiene** plataforma Haiku | Habría que portar el motor |
+| **Consolas** (Switch, PS5, Xbox) | **Imposible en CI público** | Exigen NDA y devkits licenciados. La vía real son ports comerciales de terceros (W4 Games). Ninguna cantidad de YAML lo resuelve |
+| Steam Deck | ✅ **ya cubierto** | Es Linux x86_64. No necesita nada aparte |
+
+#### El cálculo de ROI, sin adornos
+
+La distribución real de jugadores en PC es aproximadamente **Windows x86_64 ~85-90%,
+macOS ~4%, Linux x86_64 ~3%** (subiendo con Steam Deck). Android y Web son mercados aparte,
+ya cubiertos.
+
+**Todo lo que queda fuera de lo ya soportado suma menos del 0,5% de alcance.** Añadir rv64,
+ppc64 o NetBSD no te trae jugadores: te trae minutos de CI, superficie de fallo y trabajo de
+mantenimiento cada vez que Godot cambia algo. La investigación de BSD de este mismo pipeline
+es la demostración: tres linuxismos, un issue abierto upstream y dos jobs que pueden fallar.
+
+Eso **no** significa que no debas hacerlo. Significa que la razón para hacerlo es
+*completitud técnica, aprendizaje o diferenciación* — no alcance de mercado. Es una razón
+legítima, pero conviene tenerla clara para no confundirla con la otra.
+
+**Y por eso el mayor retorno pendiente NO es añadir plataformas: es que las 8 actuales sean
+fiables.** Ejecutar el pipeline entero, arreglar lo que rompa, y escribir la escena de humo
+de `tests.yml` valen más que cualquier arquitectura nueva.
 
 ---
 

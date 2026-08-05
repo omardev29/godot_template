@@ -133,7 +133,7 @@ El repositorio ya incluye un `export_presets.cfg` con los 10 presets preconfigur
 | 0 | Android | Android | arm64-v8a + armeabi-v7a + x86 + x86_64 | APK gordo con las 4 ABIs |
 | 1 | Windows | Windows Desktop | x86_64 | |
 | 2 | Web | Web | WASM32 | `thread_support=false` (obligatorio en Pages) |
-| 3 | Linux | Linux | x86_64 | glibc 2.28 → corre en distros desde ~2019 |
+| 3 | Linux | Linux | x86_64 | glibc 2.34 → Ubuntu 22.04+, Debian 12+ |
 | 4 | macOS | macOS | universal | firma ad-hoc |
 | 5 | iOS | iOS | arm64 | `export_project_only=true` → proyecto Xcode sin firmar |
 | 6 | Linux ARM64 | Linux | arm64 | |
@@ -265,9 +265,9 @@ variantes distintas, ni que el usuario tenga instaladas ambas pilas.
 ### ✅ Los binarios de Linux corren en distros antiguas
 
 Los templates de Linux se compilan con el **toolchain buildroot oficial de Godot**
-(GCC 13.2 contra **glibc 2.28**), no con el compilador del runner. Compilar en `ubuntu-latest`
+(GCC 15.2 contra **glibc 2.34**), no con el compilador del runner. Compilar en `ubuntu-latest`
 a secas produce binarios contra glibc 2.39 que **no arrancan** en Debian 12, Ubuntu 22.04 ni
-Linux Mint. El job verifica el resultado con `readelf` y avisa si algo pide más de 2.28.
+Linux Mint. El job verifica el resultado con `readelf` contra el techo real del SDK y falla si algo lo supera.
 
 ### ⚠️ `disable_3d` — el editor tiene 3D, los templates no
 
