@@ -54,17 +54,27 @@ done
 # ── 3. ERROR: genérico, excluyendo el ruido conocido de headless ─────────────
 # En --headless no hay display ni audio reales; Godot se queja de cosas inofensivas.
 BENIGN='audio driver|AudioDriver|Dummy|dummy|No display driver|headless|Vulkan|vulkan|GLES|OpenGL|DisplayServer|xdg|Wayland|X11|ALSA|PulseAudio|joypad|Joypad|udev|GPU|Adapter|drivers/'
-if grep -E '^\s*ERROR:' "$LOG" | grep -vE "$BENIGN" | grep -q .; then
+# OJO: NO usar `... | grep -q .` aqui. `grep -q` sale al primer match, el grep de la
+# izquierda recibe SIGPIPE (141) y con `pipefail` el pipeline entero se considera
+# fallido -> la condicion da falso y los errores NO se reportan.
+# Y el fallo escala al reves de lo que interesa: con pocas lineas cabe todo en el
+# buffer y detecta; con muchas (juego MUY roto) no detecta nada. Medido:
+#    50 lineas de ERROR -> detecta | 1000 y 5000 -> NO detecta (rc=141)
+# Capturar en variable elimina el consumidor que cierra la tuberia.
+ERRS=$(grep -nE '^[[:space:]]*ERROR:' "$LOG" | grep -vE "$BENIGN")
+if [ -n "$ERRS" ]; then
   echo "::error::Errores del motor no atribuibles al modo headless:"
-  grep -nE '^\s*ERROR:' "$LOG" | grep -vE "$BENIGN" | head -10 | sed 's/^/    /'
+  printf '%s\n' "$ERRS" | head -10 | sed 's/^/    /'
   fail=1
 fi
 
 # ── 4. Avisos: se informan, no rompen el build ───────────────────────────────
-NWARN=$(grep -cE '^\s*WARNING:' "$LOG" 2>/dev/null || echo 0)
+# OJO: `grep -c` imprime 0 Y devuelve 1 cuando no hay coincidencias, asi que un
+# `|| echo 0` anade un SEGUNDO cero y NWARN acaba siendo "0\n0", que rompe el [ -gt ].
+NWARN=$(grep -cE '^[[:space:]]*WARNING:' "$LOG" 2>/dev/null) || NWARN=0
 if [ "$NWARN" -gt 0 ]; then
   echo "::warning::$NWARN WARNING en el arranque (no bloquean, pero conviene mirarlos)"
-  grep -E '^\s*WARNING:' "$LOG" | sort -u | head -10 | sed 's/^/    /'
+  grep -E '^[[:space:]]*WARNING:' "$LOG" | sort -u | head -10 | sed 's/^/    /'
 fi
 
 # ── 5. Señal positiva: confirmar que el motor se identificó ──────────────────

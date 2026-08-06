@@ -54,6 +54,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       matrix: ${{ steps.resolve.outputs.matrix }}
       web_included: ${{ steps.resolve.outputs.web_included }}
+      ci_image: ${{ steps.resolve.outputs.ci_image }}
     steps:
       - name: Resolve variables
         id: resolve
@@ -88,7 +89,10 @@ jobs:
           # Imagen del contenedor para los jobs de Linux. macOS no soporta
           # contenedores en Actions, asi que esas entradas van con cadena vacia:
           # GitHub interpreta container vacio como "ejecutar directo en el runner".
-          $img = "${{ env.CI_IMAGE }}"
+          # Docker exige el nombre del repositorio en MINUSCULAS. Como esto es un
+          # template, un owner con mayusculas (ej. "OmarCH") romperia todos los
+          # jobs con container. ToLower() lo normaliza.
+          $img = "${{ env.CI_IMAGE }}".ToLower()
 
           $all = @(
             @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
@@ -127,6 +131,7 @@ jobs:
           "version=$gameVer"          | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "matrix=$matrixJson"        | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "web_included=$webIncluded" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "ci_image=$img"             | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Using custom repo: $repo"
           Write-Host "Using Godot version: $ver"
           Write-Host "Game version: $gameVer"
@@ -182,13 +187,15 @@ jobs:
           if [ -d godot-bin ] && [ -n "$(ls -A godot-bin 2>/dev/null)" ]; then
             echo "status=ok" >> "$GITHUB_OUTPUT"
             echo "Editor descargado:"
-            find godot-bin -type f -printf '  %f  (%s bytes)\n'
+            # Sin -printf: es exclusivo de GNU findutils y las entradas de macOS/iOS
+            # de la matriz corren en runner BSD, donde find NO lo soporta.
+            find godot-bin -type f -exec ls -lh {} \; | awk '{print "  "$NF"  ("$5")"}'
           else
             echo "status=missing" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Fail if editor not found
-        if: steps.download_engine.outputs.status == 'missing'
+        if: steps.download_engine.outputs.status != 'ok'
         shell: bash
         run: |
           echo "::error::No se encontro el editor custom en ${{ needs.resolve-config.outputs.custom_repo }}, tag engine-${{ needs.resolve-config.outputs.godot_version }}"
@@ -281,7 +288,7 @@ jobs:
           ls -la "$tpl_dir"
 
       - name: Fail if templates not found
-        if: steps.download_templates.outputs.status == 'missing'
+        if: steps.download_templates.outputs.status != 'ok'
         shell: bash
         run: |
           echo "::error::No se encontraron los export templates con Godot Secure."
@@ -433,7 +440,10 @@ jobs:
           "$BIN" --headless --export-release "${{ matrix.preset }}" "$OUT_DIR/${{ matrix.output }}"
 
           echo "--- generado ---"
-          find "$OUT_DIR" -type f -printf '  %P  (%s bytes)\n' | sort
+          # -printf NO existe en el find de BSD (macOS). Y con `set -e` + pipefail
+          # activos, usarlo mataba el paso DESPUES de un export ya correcto, dejando
+          # a macOS e iOS sin subir nunca su artifact.
+          find "$OUT_DIR" -type f -exec ls -lh {} \; | awk '{print "  "$NF"  ("$5")"}' | sort
           # Un export puede salir con 0 y no escribir nada: hay que comprobarlo.
           test -n "$(ls -A "$OUT_DIR" 2>/dev/null)" \
             || { echo "::error::El export termino sin error pero no genero ningun archivo."; exit 1; }
@@ -501,3 +511,7 @@ jobs:
     with:
       version: ${{ needs.resolve-config.outputs.version }}
       frames: 300
+      # Misma imagen que uso el export, ya normalizada a minusculas. Al pasarla como
+      # input hay UNA sola fuente: fijarla por digest en el env de arriba basta para
+      # que export y tests usen exactamente los mismos bytes.
+      ci_image: ${{ needs.resolve-config.outputs.ci_image }}

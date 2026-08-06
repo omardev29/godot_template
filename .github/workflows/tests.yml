@@ -31,6 +31,15 @@ on:
         required: false
         type: number
         default: 300
+      ci_image:
+        description: 'Imagen de CI (en minusculas, idealmente fijada por digest)'
+        required: true
+        type: string
+      run_id:
+        description: 'Vacio = artifacts de ESTE run. Solo lo usa el modo manual.'
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       run_id:
@@ -45,18 +54,27 @@ on:
         required: false
         type: string
         default: '300'
+      ci_image:
+        description: 'Imagen de CI, ej: ghcr.io/tu-usuario/godot-ci-export:4.7 (OBLIGATORIA en modo manual)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
   packages: read
+  # gh run download consulta /actions/runs/<id>/artifacts. Al declarar `permissions`
+  # de forma explicita, todo lo no listado queda en 'none' -> 403 sin esto.
+  actions: read
 
 env:
   FRAMES: ${{ inputs.frames || 300 }}
-  # OJO: la imagen NO se puede poner aqui y referenciarla desde `container:`.
-  # jobs.<id>.container solo admite los contextos github, needs, strategy, matrix,
-  # vars e inputs -- `env` NO esta en la lista. Si se usa, la expresion evalua a
-  # cadena vacia y el job corre SIN contenedor sin avisar de nada.
-  # Por eso cada `container:` lleva la imagen escrita con github.repository_owner.
+  # La imagen llega por `inputs.ci_image`, NO por env.
+  # Motivo: jobs.<id>.container solo admite los contextos github, needs, strategy,
+  # matrix, vars e inputs -- `env` NO esta en la lista, y si se usa la expresion
+  # evalua a cadena vacia y el job corre SIN contenedor sin avisar de nada.
+  # Ademas asi hay UNA sola fuente (export.yml la pasa ya en minusculas), y fijarla
+  # por digest en un unico sitio basta para que export y tests usen los mismos bytes.
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
@@ -66,7 +84,7 @@ jobs:
   static-checks:
     name: Nivel 1 — Verificación estática
     runs-on: ubuntu-24.04
-    container: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
+    container: ${{ inputs.ci_image }}
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`
       # evaluase a vacio, GitHub ejecutaria esto en el runner pelado sin decir nada
@@ -84,13 +102,13 @@ jobs:
           echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
 
       - name: Download all game artifacts (same run)
-        if: github.event_name != 'workflow_dispatch'
+        if: inputs.run_id == ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           path: artifacts
 
       - name: Download artifacts from a previous run
-        if: github.event_name == 'workflow_dispatch'
+        if: inputs.run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -102,6 +120,11 @@ jobs:
       - name: Static verification
         shell: bash
         run: |
+          # GitHub ejecuta los pasos `shell: bash` como `bash --noprofile --norc -eo
+          # pipefail {0}`: -e YA viene activo y `set -uo pipefail` NO lo apaga.
+          # Este bloque acumula fail=1 y sale al final, asi que necesita -e APAGADO;
+          # con -e moria en el primer grep sin coincidencias, sin imprimir el motivo.
+          set +e
           set -uo pipefail
           V="${{ inputs.version }}"
           fail=0
@@ -232,10 +255,13 @@ jobs:
           echo
           echo "══════ iOS: proyecto Xcode ══════"
           if [ -d "artifacts/game-ios-xcode-$V" ]; then
-            find "artifacts/game-ios-xcode-$V" -name '*.xcodeproj' -o -name 'project.pbxproj' \
-              | head -1 | grep -q . \
-              && ok "iOS: proyecto Xcode presente" \
-              || bad "iOS: no se encuentra el .xcodeproj (¿export_project_only=true?)"
+            # Sin tuberia a head: cerraba el pipe y find recibia SIGPIPE (141), que
+            # con pipefail hacia fallar el pipeline aunque grep SI hubiera encontrado
+            # el proyecto. Era un falso negativo intermitente. -print -quit para find solo.
+            XP=$(find "artifacts/game-ios-xcode-$V" \
+                   \( -name '*.xcodeproj' -o -name 'project.pbxproj' \) -print -quit 2>/dev/null)
+            if [ -n "$XP" ]; then ok "iOS: proyecto Xcode presente ($XP)"
+            else bad "iOS: no se encuentra el .xcodeproj (¿export_project_only=true?)"; fi
           else
             skip "game-ios-xcode — no exportado en este run"
           fi
@@ -251,13 +277,16 @@ jobs:
     needs: static-checks
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    # Red de seguridad por si no hubiera `timeout` disponible en el runner: sin este
+    # limite, un juego colgado se comeria las 6 h por defecto del job.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Linux x86_64
             os: ubuntu-24.04
-            container: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
+            container: ${{ inputs.ci_image }}
             artifact: game-linux
             bin: game-linux.x86_64
           # Runners ARM64 nativos: disponibles en repos privados desde 2026-01-29.
@@ -281,21 +310,40 @@ jobs:
       # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
+      # continue-on-error + skip: la matriz tiene 4 legs cableados, pero export.yml
+      # permite exportar un subconjunto (export_presets: 'Web'). Sin esto, pedir solo
+      # Web hacia fallar los 4 legs con "Artifact not found" — un falso fallo.
+      # Es como ya lo tratan boot-test-bsd, boot-test-web y static-checks.
       - name: Download artifact (same run)
-        if: github.event_name != 'workflow_dispatch'
+        id: dl
+        continue-on-error: true
+        if: inputs.run_id == ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
 
       - name: Download artifact from a previous run
-        if: github.event_name == 'workflow_dispatch'
+        id: dl_prev
+        continue-on-error: true
+        if: inputs.run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
             --name "${{ matrix.artifact }}-${{ inputs.version }}" --dir game
         shell: bash
+
+      - name: Skip if this platform was not exported
+        id: gate
+        shell: bash
+        run: |
+          if [ -d game ] && [ -n "$(ls -A game 2>/dev/null)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::${{ matrix.name }} no se exporto en este run; nada que arrancar."
+          fi
 
       # Un servidor sin GPU necesita al menos las libs de X11 presentes para que el
       # driver headless de Godot cargue sin sorpresas.
@@ -306,7 +354,7 @@ jobs:
       # traerlas, y en ese caso el camino normal no toca la red en absoluto. apt
       # solo entra en juego si de verdad falta algo.
       - name: Prepare Linux runtime
-        if: runner.os == 'Linux' && matrix.container == ''
+        if: steps.gate.outputs.run == 'true' && runner.os == 'Linux' && matrix.container == ''
         shell: bash
         run: |
           set -uo pipefail
@@ -332,7 +380,7 @@ jobs:
             || echo "::warning::No se pudo instalar ALSA; en headless no deberia importar."
 
       - name: Unpack macOS app
-        if: runner.os == 'macOS'
+        if: steps.gate.outputs.run == 'true' && runner.os == 'macOS'
         run: |
           set -euo pipefail
           cd game
@@ -348,7 +396,7 @@ jobs:
           echo "GAME_BIN=$PWD/$BIN" >> "$GITHUB_ENV"
 
       - name: Boot test (Unix)
-        if: runner.os != 'Windows'
+        if: steps.gate.outputs.run == 'true' && runner.os != 'Windows'
         shell: bash
         run: |
           set -uo pipefail
@@ -362,8 +410,17 @@ jobs:
 
           # `timeout` es imprescindible: un juego que se cuelga se comería el job entero.
           # --headless fuerza display/audio nulos; --quit-after N sale tras N frames.
+          # `timeout` es de GNU coreutils: NO viene en los runners de macOS (alli
+          # seria `gtimeout`, y solo si se instala coreutils por brew). Sin esto, el
+          # leg de macOS daba rc=127 y se reportaba como "el juego salio con 127",
+          # que es un diagnostico FALSO: el juego ni se ejecutaba.
+          if command -v timeout >/dev/null 2>&1;  then TIMEOUT_CMD="timeout 180"
+          elif command -v gtimeout >/dev/null 2>&1; then TIMEOUT_CMD="gtimeout 180"
+          else TIMEOUT_CMD=""; echo "::warning::Sin timeout disponible; el corte lo hace timeout-minutes del job."
+          fi
+
           set +e
-          timeout 180 "$BIN" --headless --quit-after "${FRAMES}" --verbose > boot.log 2>&1
+          $TIMEOUT_CMD "$BIN" --headless --quit-after "${FRAMES}" --verbose > boot.log 2>&1
           rc=$?
           set -e
           echo "───── salida (últimas 60 líneas) ─────"
@@ -380,7 +437,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
 
       - name: Boot test (Windows)
-        if: runner.os == 'Windows'
+        if: steps.gate.outputs.run == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $bin = Get-ChildItem -Recurse game -Filter '${{ matrix.bin }}' | Select-Object -First 1
@@ -484,7 +541,7 @@ jobs:
     name: Nivel 2 — Arranque (Web)
     needs: static-checks
     runs-on: ubuntu-24.04
-    container: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
+    container: ${{ inputs.ci_image }}
     timeout-minutes: 20
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`

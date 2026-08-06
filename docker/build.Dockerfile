@@ -15,6 +15,12 @@
 
 FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
 
+# RUN usa /bin/sh (dash) por defecto y `set -eux` NO incluye pipefail: el estado de
+# `cmd | head -1` es el de head, o sea 0 aunque cmd no exista. Eso convertia media
+# autocomprobacion en un no-op. Con bash + pipefail, un fallo tras una tuberia SI
+# rompe el build, que es justo lo que se pretendia.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 LABEL org.opencontainers.image.title="godot-ci-build"
 LABEL org.opencontainers.image.description="Entorno fijado para compilar export templates de Godot 4.7"
 
@@ -106,7 +112,27 @@ RUN set -eux; \
     ./emsdk install "${EMSDK_VERSION}"; \
     ./emsdk activate "${EMSDK_VERSION}"; \
     rm -rf "${EMSDK}/.git"
-ENV PATH="${EMSDK}:${EMSDK}/upstream/emscripten:${EMSDK}/node/*/bin:${JAVA_HOME}/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${PATH}"
+# OJO: NO poner globs en ENV PATH. `ENV` solo sustituye variables, no expande globs,
+# y execvp tampoco: una entrada "${EMSDK}/node/*/bin" queda literal y no existe.
+# El node de emsdk se resuelve mas abajo a su ruta real.
+ENV PATH="${EMSDK}:${EMSDK}/upstream/emscripten:${JAVA_HOME}/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${PATH}"
+
+# emsdk instala su propio node en una ruta con la version dentro, que no se puede
+# poner en ENV. Se crea un symlink de ruta FIJA para poder referenciarlo desde ENV.
+#
+# NO vale /etc/profile.d/: eso solo se lee en shells de LOGIN, y GitHub ejecuta los
+# pasos con `bash -e {0}`, que no lo es. Tiene que estar en ENV o no llega al job.
+RUN set -euxo pipefail; \
+    NODE_BIN="$(find "${EMSDK}/node" -maxdepth 2 -type d -name bin | head -1)"; \
+    test -n "$NODE_BIN"; \
+    ln -sfn "$(dirname "$NODE_BIN")" "${EMSDK}/node/current"; \
+    test -x "${EMSDK}/node/current/bin/node"
+# EM_CONFIG y EMSDK_NODE en ENV: sin ellos emcc solo funciona tras `source
+# emsdk_env.sh`, y los jobs no lo hacen. La autocomprobacion de abajo valida
+# EXACTAMENTE el entorno que hereda el job, no uno distinto.
+ENV EM_CONFIG="${EMSDK}/.emscripten" \
+    EMSDK_NODE="${EMSDK}/node/current/bin/node"
+ENV PATH="${EMSDK}/node/current/bin:${PATH}"
 
 # ─── Autocomprobacion ────────────────────────────────────────────────────────
 # Si algo no quedo utilizable, la imagen NO se publica.
@@ -116,6 +142,12 @@ RUN set -eux; \
     wayland-scanner --version; yasm --version | head -1; \
     test -d "${ANDROID_NDK_ROOT}"; \
     ls "${BUILDROOT_ROOT}"; \
-    bash -lc 'source ${EMSDK}/emsdk_env.sh >/dev/null 2>&1 && emcc -v 2>&1 | head -1'
+    node --version; \
+    test -x "${EMSDK_NODE}"; \
+    # SIN `source emsdk_env.sh`: se valida el entorno tal cual lo hereda el job.
+    # Con el source se estaria comprobando un entorno distinto del real.
+    emcc -v 2>&1 | head -1; \
+    for t in scons python3 java wayland-scanner yasm node emcc; do \
+      command -v "$t" >/dev/null || { echo "FALTA: $t"; exit 1; }; done
 
 WORKDIR /workspace

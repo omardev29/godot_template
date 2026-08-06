@@ -17,6 +17,12 @@
 
 FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
 
+# RUN usa /bin/sh (dash) por defecto y `set -eux` NO incluye pipefail: el estado de
+# `cmd | head -1` es el de head, o sea 0 aunque cmd no exista. Eso convertia media
+# autocomprobacion en un no-op. Con bash + pipefail, un fallo tras una tuberia SI
+# rompe el build, que es justo lo que se pretendia.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 LABEL org.opencontainers.image.title="godot-ci-export"
 LABEL org.opencontainers.image.description="Entorno fijado para exportar y testear juegos Godot 4.7 en CI"
 LABEL org.opencontainers.image.licenses="MIT"
@@ -139,7 +145,9 @@ RUN set -eux; \
     keytool -help >/dev/null 2>&1; \
     jq --version; zip -v >/dev/null; unzip -v >/dev/null; \
     readelf --version | head -1; file --version | head -1; \
-    command -v xxd rsync curl git; \
+    # `command -v a b c` devuelve 0 aunque falten b o c: hay que iterar.
+    for t in xxd rsync curl git basename tr timeout; do command -v "$t" >/dev/null \
+      || { echo "FALTA: $t"; exit 1; }; done; \
     test -x "${ANDROID_HOME}/platform-tools/adb"; \
     ls "${ANDROID_HOME}/build-tools/"; \
     node -e "require('playwright'); console.log('playwright OK')"

@@ -21,7 +21,18 @@ retry() {
   local rc=0
 
   while true; do
+    # OJO con como se captura el codigo de salida.
+    # `if cmd; then ...; fi` con cmd fallando y SIN else devuelve 0, asi que un
+    # `rc=$?` DESPUES del `fi` captura 0 y no el fallo real. Eso hacia que retry()
+    # devolviera 0 tras agotar los intentos: el paso quedaba en verde habiendo
+    # fallado. Hay que capturarlo dentro del else.
     if "$@"; then
+      rc=0
+    else
+      rc=$?
+    fi
+
+    if [ "$rc" -eq 0 ]; then
       # Si hubo reintentos, dejarlo dicho: un paso que necesita reintentos de
       # forma sistematica es una senal de que esa dependencia hay que eliminarla.
       if [ "$n" -gt 1 ]; then
@@ -29,7 +40,6 @@ retry() {
       fi
       return 0
     fi
-    rc=$?
 
     if [ "$n" -ge "$max" ]; then
       echo "::error::'$*' fallo $max veces (ultimo codigo: $rc). No es un fallo transitorio."

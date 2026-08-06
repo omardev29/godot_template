@@ -352,8 +352,14 @@ jobs:
                  | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
           CEIL="${CEIL:-2.34}"
           echo "Techo de glibc del SDK: $CEIL"
+          # nullglob: sin el, si no hay binarios el glob queda literal, el [ -f ]
+          # falla, se hace continue y se imprime "OK" habiendo inspeccionado CERO
+          # ficheros. Una comprobacion que pasa sin evidencia no sirve de nada.
+          shopt -s nullglob
+          NCHECKED=0
           for f in godot/bin/godot.linuxbsd.template_release.*; do
             [ -f "$f" ] || continue
+            NCHECKED=$((NCHECKED + 1))
             case "$f" in *.debugsymbols) continue ;; esac
             MAX=$(readelf -W --dyn-syms "$f" 2>/dev/null \
                   | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
@@ -364,7 +370,11 @@ jobs:
               exit 1
             fi
           done
-          echo "OK: ningún binario supera glibc $CEIL"
+          if [ "$NCHECKED" -eq 0 ]; then
+            echo "::error::No se inspecciono ningun binario: el build no produjo templates de Linux."
+            exit 1
+          fi
+          echo "OK: los $NCHECKED binarios inspeccionados estan dentro de glibc $CEIL"
 
       - name: Upload Linux Templates
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -737,7 +747,11 @@ jobs:
       - name: Install Swappy Frame Pacing (optional)
         run: |
           cd godot
-          python misc/scripts/install_swappy_android.py || echo "WARNING: Swappy download falló, se usará swappy=no"
+          # ::warning:: y no un echo normal: con echo el aviso se pierde entre miles
+          # de lineas y el release sale con templates de Android sin frame pacing sin
+          # que nadie se entere.
+          python misc/scripts/install_swappy_android.py \
+            || echo "::warning::Swappy no se pudo descargar: los templates de Android saldran con swappy=no (sin frame pacing)." 
           if [ -f thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a ]; then
             echo "SWAPPY_FLAG=" >> "$GITHUB_ENV"
           else
@@ -1210,7 +1224,15 @@ jobs:
             exit 1
           fi
           echo "Fingerprints encontrados: $nfp (6 obligatorios + $((nfp - 6)) BSD)"
-          uniq_fp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" -exec cat {} + | sort -u)
+          # OJO: NO usar `-exec cat {} +`. cat concatena sin separador, asi que si
+          # SECURE_FINGERPRINT.txt no termina en salto de linea los N ficheros se
+          # pegan en UNA linea, sort -u devuelve 1 y la comprobacion pasa aunque los
+          # fingerprints sean DISTINTOS. Es un fallo en abierto en el chequeo que
+          # existe para impedir publicar templates incompatibles con el editor.
+          # Leyendo fichero a fichero y normalizando espacios, eso no puede pasar.
+          uniq_fp=$(while IFS= read -r fp; do
+                      tr -d '[:space:]' < "$fp"; echo
+                    done < <(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*") | sort -u)
           if [ -z "$uniq_fp" ] || [ "$(echo "$uniq_fp" | wc -l)" -ne 1 ]; then
             echo "::error::Fingerprints de Godot Secure inconsistentes entre plataformas:"
             echo "$uniq_fp"
@@ -1241,7 +1263,10 @@ jobs:
           cp_first tpz/templates/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
           cp_first tpz/templates/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
           cp_first tpz/templates/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
-          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32.nothreads.zip"
+          # Con glob, igual que el resto: el upload usa wasm32*.zip, asi que si Godot
+          # anadiera cualquier sufijo este copy fallaria en silencio y el run entero
+          # (~8 h de compilacion) moriria en la comprobacion `required` del final.
+          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32*.nothreads.zip" ! -name "*.debugsymbols"
           cp_first tpz/templates/macos.zip                           -name "macos.zip"
           cp_first tpz/templates/ios.zip                             -name "ios.zip"
           cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
