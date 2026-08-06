@@ -17,6 +17,17 @@ on:
         required: true
         type: string
         default: 'all'
+      upx:
+        description: >
+          Politica de compresion UPX. El default excluye Windows a proposito:
+          ver la nota sobre antivirus en .github/scripts/upx-pack.sh.
+        required: false
+        type: choice
+        options:
+          - linux-bsd            # recomendado: Linux/BSD si, Windows no
+          - all                  # incluye Windows (lee el aviso de antivirus)
+          - none                 # sin UPX en ninguna plataforma
+        default: linux-bsd
   push:
     tags:
       - 'v*'
@@ -453,6 +464,61 @@ jobs:
           # Un export puede salir con 0 y no escribir nada: hay que comprobarlo.
           test -n "$(ls -A "$OUT_DIR" 2>/dev/null)" \
             || { echo "::error::El export termino sin error pero no genero ningun archivo."; exit 1; }
+
+      # La plataforma para UPX se deriva AQUI y no se anade a la matriz: la matriz
+      # se construye con hashtables de PowerShell y tocarla es mas fragil que un
+      # `case` de cuatro lineas. El script decide solo si aplica o no.
+      #
+      # `|| true` al final: que UPX no pueda con un binario NO debe tumbar un export
+      # que ya salio bien. El script restaura el original si algo falla.
+      - name: Compress with UPX
+        if: inputs.upx != 'none'
+        shell: bash
+        env:
+          PRESET: ${{ matrix.preset }}
+          POLICY: ${{ inputs.upx || 'linux-bsd' }}
+          OUT_DIR: build/${{ matrix.artifact_name }}
+        run: |
+          set -uo pipefail
+          case "$PRESET" in
+            Linux|"Linux ARM64")       P=linux ;;
+            Windows|"Windows ARM64")   P=windows ;;
+            FreeBSD)                   P=freebsd ;;
+            OpenBSD)                   P=openbsd ;;
+            # Android, macOS, iOS y Web: el script los rechaza igualmente, pero se
+            # nombran aqui para que quede explicito que NO es un olvido.
+            Android)                   P=android ;;
+            macOS)                     P=macos ;;
+            iOS)                       P=ios ;;
+            Web)                       P=web ;;
+            *)                         P=desconocida ;;
+          esac
+
+          # Windows queda fuera con la politica por defecto, y la asimetria tiene
+          # motivo. Sin firmar, un .exe normal produce el aviso de SmartScreen que
+          # cualquiera con un juego indie conoce: molesto pero se ignora con dos
+          # clics. Un .exe EMPAQUETADO CON UPX salta como deteccion heuristica de
+          # troyano y Defender lo BORRA. Es pasar de una friccion tolerable a una
+          # que bloquea. Y en Windows la ganancia de UPX es ademas casi nula porque
+          # se distribuye en .zip, que ya comprime. Todo coste, ningun beneficio.
+          if [ "$P" = "windows" ] && [ "$POLICY" != "all" ]; then
+            echo "⏭️  UPX omitido en Windows (politica '$POLICY')."
+            echo "    Motivo: un .exe empaquetado dispara deteccion de malware en"
+            echo "    Defender (no solo el aviso de SmartScreen), y con distribucion"
+            echo "    en .zip el ahorro real es ~0. Usa upx=all si lo quieres igualmente."
+            exit 0
+          fi
+
+          bash "$GITHUB_WORKSPACE/.github/scripts/upx-pack.sh" "$OUT_DIR" "$P" || true
+
+      - name: Report artifact size
+        shell: bash
+        run: |
+          set -uo pipefail
+          D="build/${{ matrix.artifact_name }}"
+          echo "=== ${{ matrix.name }} — $(du -sh "$D" 2>/dev/null | cut -f1) ==="
+          find "$D" -type f -exec ls -l {} + 2>/dev/null \
+            | awk '{printf "  %8.1f MB  %s\n", $5/1048576, $NF}' | sort -rn | head -10
 
       - name: Upload ${{ matrix.name }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4

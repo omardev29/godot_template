@@ -53,6 +53,10 @@ RUN set -eux; \
       # cabecera del .wasm.
       ca-certificates curl wget git jq unzip zip xz-utils file binutils xxd \
       rsync python3 python3-minimal openssl \
+      # upx: compresion opcional de los ejecutables exportados. Se usa SOLO en
+      # linux/windows/bsd -- en android, macos, ios y web rompe el binario (ver
+      # la cabecera de .github/scripts/upx-pack.sh, con los issues concretos).
+      upx-ucl \
       # JDK: keytool para el keystore y apksigner para firmar el APK
       openjdk-17-jdk-headless \
       # librerias de runtime del test de arranque headless.

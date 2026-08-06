@@ -1,0 +1,103 @@
+name: Fetch patched Godot source
+description: >
+  Descarga y verifica el árbol de Godot ya parcheado con Godot Secure desde el
+  release engine-* del repo del engine custom.
+
+# POR QUE EXISTE ESTA ACTION
+#
+# Este bloque estaba DUPLICADO 8 VECES en build_templates.yml (uno por job de
+# plataforma). No es un problema estético: cuando se encontró un bug en la ruta de
+# retry.sh hubo que arreglarlo en 3 sitios, y es exactamente el tipo de error que
+# se cuela cuando hay que acordarse de tocar N copias.
+#
+# NO se convirtió build_templates.yml en una matriz porque los 9 jobs son
+# genuinamente heterogéneos (runners distintos, contenedor sí/no, flags y
+# empaquetado propios de cada plataforma). Una matriz obligaría a poner
+# `if: matrix.platform == '...'` en casi cada paso, que se lee peor y rompe más
+# fácil. Extraer SOLO la parte idéntica da la ventaja sin ese coste.
+
+inputs:
+  godot_version:
+    description: 'Versión de Godot, ej. 4.7-stable (se usa para el tag engine-<version>)'
+    required: true
+  custom_repo:
+    description: 'Repo con el engine custom, ej. user/godot_custom'
+    required: true
+  token:
+    description: 'Token con permiso de lectura sobre custom_repo'
+    required: true
+  workspace_path:
+    description: >
+      Ruta del checkout del repo del proyecto, relativa al workspace. Vacío = raíz.
+      Los jobs de build_templates.yml usan "project"; export.yml usa la raíz.
+      Hace falta para localizar .github/scripts/retry.sh, que NO está en el mismo
+      sitio según cómo haya hecho checkout cada job.
+    required: false
+    default: ''
+
+outputs:
+  fingerprint:
+    description: 'Fingerprint del árbol parcheado (contenido de SECURE_FINGERPRINT.txt)'
+    value: ${{ steps.fetch.outputs.fingerprint }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify patched source
+      id: fetch
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        # Los valores que vienen de fuera se pasan por env y NO se interpolan en el
+        # cuerpo del script: interpolados, un valor con comillas o `;` inyectaría
+        # comandos, porque la sustitución ocurre ANTES de que corra el shell.
+        IN_VERSION: ${{ inputs.godot_version }}
+        IN_REPO: ${{ inputs.custom_repo }}
+        IN_WSPATH: ${{ inputs.workspace_path }}
+      run: |
+        set -uo pipefail
+
+        # retry.sh vive dentro del checkout del proyecto, que según el job está en
+        # la raíz del workspace o en un subdirectorio.
+        SCRIPTS="$GITHUB_WORKSPACE${IN_WSPATH:+/$IN_WSPATH}/.github/scripts"
+        if [ -f "$SCRIPTS/retry.sh" ]; then
+          source "$SCRIPTS/retry.sh"
+        else
+          echo "::warning::No se encontró $SCRIPTS/retry.sh; se continúa sin reintentos."
+          retry() { "$@"; }
+        fi
+
+        set -e
+        retry gh release download "engine-${IN_VERSION}" \
+          --repo "$IN_REPO" \
+          --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
+
+        tar xzf godot-src.tar.gz
+        rm -f godot-src.tar.gz
+
+        # Verificación de que el árbol trae Godot Secure aplicado. Se comprueban los
+        # marcadores reales y no el código de salida del script: el script de Godot
+        # Secure termina con sys.exit(1) por diseño.
+        fail=0
+        [ -f godot/core/crypto/security_token.h ] \
+          || { echo "::error::Falta core/crypto/security_token.h: el source no está parcheado."; fail=1; }
+        grep -q "Generated Tag" godot/core/io/file_access_pack.h \
+          || { echo "::error::PACK_HEADER_MAGIC sin parchear en file_access_pack.h."; fail=1; }
+        grep -q "Generated Tag" godot/core/io/file_access_encrypted.h \
+          || { echo "::error::ENCRYPTED_HEADER_MAGIC sin parchear en file_access_encrypted.h."; fail=1; }
+        [ -f godot/SECURE_FINGERPRINT.txt ] || {
+          echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es"
+          echo "::error::anterior al mecanismo de verificación. Re-ejecuta build_engine.yml"
+          echo "::error::y después este workflow."
+          fail=1
+        }
+        [ "$fail" -eq 0 ] || exit 1
+
+        mkdir -p godot/bin
+        cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
+
+        # tr -d elimina el salto final: sin eso el output de la action llevaría un
+        # \n y cualquier comparación posterior fallaría por un carácter invisible.
+        FP="$(tr -d '[:space:]' < godot/SECURE_FINGERPRINT.txt)"
+        echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
+        echo "Source parcheado OK (fingerprint $FP, idéntico al del editor)"

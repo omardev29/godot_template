@@ -231,23 +231,16 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
       # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
       # que el DTD de la distro no declara → miles de "validity error" y el build falla.
@@ -398,22 +391,16 @@ jobs:
       # El source YA viene parcheado con Godot Secure desde el release del engine
       # (los magic headers/token son aleatorios por ejecución del script — no
       # re-aplicar aquí o no coincidirán con los del editor).
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" --repo "${{ needs.resolve-config.outputs.custom_repo }}" --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          Remove-Item godot-src.tar.gz
-          if (-not (Test-Path "godot/core/crypto/security_token.h" -PathType Leaf)) { Write-Host "::error::Source sin Godot Secure (falta security_token.h)"; exit 1 }
-          if (-not (Select-String -Path "godot/core/io/file_access_pack.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (PACK_HEADER_MAGIC)"; exit 1 }
-          if (-not (Select-String -Path "godot/core/io/file_access_encrypted.h" -Pattern "Generated Tag" -Quiet)) { Write-Host "::error::Source sin Godot Secure (ENCRYPTED_HEADER_MAGIC)"; exit 1 }
-          if (-not (Test-Path "godot/SECURE_FINGERPRINT.txt" -PathType Leaf)) { Write-Host "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1 }
-          New-Item -ItemType Directory -Force -Path "godot/bin" | Out-Null
-          Copy-Item "godot/SECURE_FINGERPRINT.txt" "godot/bin/secure_fingerprint.txt"
-          Write-Host "Source parcheado OK (fingerprint $(Get-Content godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-        shell: pwsh
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       # IMPORTANTE: Test-Path "project/$bp" con $bp vacío devuelve $true (es un
       # directorio) y Copy-Item crearía godot/profile.gdbuild COMO CARPETA,
       # rompiendo SConstruct con PermissionError. Exigir archivo (-PathType Leaf).
@@ -550,23 +537,16 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
@@ -690,23 +670,16 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
@@ -799,23 +772,16 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
@@ -880,23 +846,16 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: el release engine-* es anterior al mecanismo de verificación. Re-ejecuta build_engine.yml y luego este workflow."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt), idéntico al del editor)"
-
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
@@ -929,13 +888,66 @@ jobs:
       # COOP/COEP que Pages no deja configurar. Si algún día se hospeda en un servidor
       # propio con esos headers, hay que reañadir aquí el build sin `threads=no` y volver
       # a incluir web_release.zip en la lista `required` de create-release.
+      # ─── Optimizacion de tamano, SOLO en web ─────────────────────────────────
+      # En web el peso es tiempo de descarga, asi que aqui se prioriza tamano
+      # aunque en el resto de plataformas custom.py pida optimize=speed.
+      #
+      # optimize=size_extra
+      #   OJO, no es lo que parece: NO es un -O mas agresivo. En SConstruct:
+      #       elif env["optimize"].startswith("size"):
+      #           env["OPTIMIZELEVEL"] = "-Os"          <- size y size_extra IGUAL
+      #           if env["optimize"] == "size_extra":
+      #               env.AppendUnique(CPPDEFINES=["SIZE_EXTRA"])
+      #   Lo unico que anade size_extra es el define SIZE_EXTRA, que hace 3 cosas
+      #   (core/typedefs.h:106, core/string/ustring.h:663, string_name.h:175):
+      #   convierte _FORCE_INLINE_ en `inline` normal en TODO el motor, y fuerza
+      #   _NO_INLINE_ en los destructores de String y StringName. Es decir: deja
+      #   de forzar inlining. Gana tamano, cuesta rendimiento en runtime.
+      #
+      #   Hay que pasarlo por CLI SI O SI. platform/web/detect.py ya devuelve
+      #   {"optimize": "size"} en get_flags(), y SConstruct:434-437 aplica esos
+      #   flags salvo que la clave este en ARGUMENTS -- y ARGUMENTS es SOLO la
+      #   linea de comandos. custom.py NO cuenta, asi que su optimize="speed"
+      #   nunca llego a aplicarse aqui: web ya venia compilando con -Os.
+      #
+      # use_closure_compiler=yes
+      #   Minifica el JS de pegamento de Emscripten. Viene a False por defecto
+      #   (detect.py:58) y exige Emscripten >= 4.0.11 (detect.py:206-211); si no
+      #   se cumple, se desactiva SOLA con un warning. EMSDK_VERSION esta fijado
+      #   justo en 4.0.11, o sea el minimo exacto: si algun dia se baja ese pin,
+      #   esta opcion dejara de aplicarse EN SILENCIO.
+      #
+      # wasm-opt: NO hay que hacer nada. Emscripten lo ejecuta solo en el link
+      # cuando OPT_LEVEL >= 2, y -Os lo cumple. Godot ademas anade $OPTIMIZELEVEL
+      # a LINKFLAGS a proposito ("Linker needs optimization flags too, at least
+      # for Emscripten"), asi que wasm-opt corre con -Os.
+      #
+      # lto=full en vez de thin: para tamano, full elimina mas codigo muerto.
+      # detect.py convertiria lto=auto en thin, por eso se pasa explicito.
       - name: Build Web Release Template (nothreads)
         run: |
+          set -euo pipefail
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=web target=template_release production=yes \
-            threads=no lto=full $BP jobs=$(nproc) 2>&1
+            threads=no lto=full \
+            optimize=size_extra use_closure_compiler=yes \
+            $BP jobs=$(nproc) 2>&1
+
+      # Comprobacion de que las optimizaciones se aplicaron de verdad. Sin esto,
+      # si Emscripten rechaza el closure compiler (o si un dia size_extra deja de
+      # existir) el build seguiria en verde y el .zip saldria mas gordo sin que
+      # nadie se enterase.
+      - name: Report web bundle size
+        run: |
+          set -uo pipefail
+          cd godot
+          for z in bin/godot.web.template_release.wasm32*.zip; do
+            [ -f "$z" ] || continue
+            echo "=== $(basename "$z") — $(du -h "$z" | cut -f1) ==="
+            unzip -l "$z" | awk 'NR>3 && $4 != "" {printf "  %10.1f KB  %s\n", $1/1024, $4}' | sort -rn | head -8
+          done
 
       - name: Upload Web Templates
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
@@ -973,28 +985,27 @@ jobs:
         with:
           path: project
 
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
+
+      - name: Inject custom.py and .gdbuild
         run: |
           set -euo pipefail
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: re-ejecuta build_engine.yml."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
           cp project/custom.py godot/custom.py
           if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile inyectado: ${{ env.BUILD_PROFILE }}"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt))"
-
       # ── Por qué cada flag ────────────────────────────────────────────────────
       # sdl=no          Godot 4.5+ vendoriza SDL3 para joypads y su código usa
       #                 <linux/input.h> y el syscall SYS_gettid, que NO existen en BSD.
@@ -1085,28 +1096,27 @@ jobs:
         with:
           path: project
 
+      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
+      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
+      # porque este job hace checkout ahi, no en la raiz del workspace.
       - name: Download patched Godot source (engine release)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+        uses: ./project/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ env.GODOT_VERSION }}
+          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
+          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          workspace_path: project
+
+      - name: Inject custom.py and .gdbuild
         run: |
           set -euo pipefail
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz
-          rm godot-src.tar.gz
-          test -f godot/core/crypto/security_token.h
-          grep -q "Generated Tag" godot/core/io/file_access_pack.h
-          grep -q "Generated Tag" godot/core/io/file_access_encrypted.h
-          test -f godot/SECURE_FINGERPRINT.txt || { echo "::error::El source no trae SECURE_FINGERPRINT.txt: re-ejecuta build_engine.yml."; exit 1; }
-          mkdir -p godot/bin
-          cp godot/SECURE_FINGERPRINT.txt godot/bin/secure_fingerprint.txt
           cp project/custom.py godot/custom.py
           if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
             cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+            echo "Build profile inyectado: ${{ env.BUILD_PROFILE }}"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
-          echo "Source parcheado OK (fingerprint $(cat godot/SECURE_FINGERPRINT.txt))"
-
       # ── Por qué cada flag (OpenBSD es el caso más delicado) ──────────────────
       # ulimit -d       OpenBSD limita `datasize` por clase de login (~1 GB por defecto).
       #                 Compilar C++ grande lo revienta con "out of memory" que NO es

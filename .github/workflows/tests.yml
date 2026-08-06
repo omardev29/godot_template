@@ -444,6 +444,7 @@ jobs:
           fi
           bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
 
+
       - name: Boot test (Windows)
         if: steps.gate.outputs.run == 'true' && runner.os == 'Windows'
         shell: pwsh
@@ -468,6 +469,80 @@ jobs:
             exit 1
           }
           bash "$env:GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
+
+      # ─── Diagnóstico: ¿fue culpa de UPX? ─────────────────────────────────────
+      # Solo corre si el test de arranque FALLÓ. No arregla nada ni cambia el
+      # veredicto (el artifact sigue estando roto y el job sigue en rojo): lo que
+      # hace es responder la pregunta que uno se hace al ver el fallo en el log
+      # tres horas después, sin poder reproducirlo en local.
+      #
+      # Es un caso de baja probabilidad — UPX se aplica solo donde está verificado
+      # que funciona — pero cuando pasa, sin esto se pierde media tarde buscando en
+      # el sitio equivocado.
+      - name: Diagnose UPX as failure cause
+        if: failure() && steps.gate.outputs.run == 'true' && runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -uo pipefail
+          BIN="${GAME_BIN:-}"
+          [ -n "$BIN" ] || BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
+          if [ -z "$BIN" ] || [ ! -f "$BIN" ]; then
+            echo "No hay binario que analizar; el fallo es anterior a la ejecución."
+            exit 0
+          fi
+
+          if ! command -v upx >/dev/null 2>&1; then
+            echo "upx no disponible en este runner: no se puede descartar como causa."
+            echo "Si el binario venía comprimido, relanza el export con upx=none para compararlo."
+            exit 0
+          fi
+
+          # `upx -l` solo tiene éxito sobre ficheros realmente empaquetados.
+          if ! upx -l "$BIN" >/dev/null 2>&1; then
+            echo "✅ El binario NO está empaquetado con UPX: el fallo es de otra cosa."
+            echo "   Descarta UPX y mira el artifact 'bootlog-*' de este run."
+            exit 0
+          fi
+
+          echo "El binario SÍ está empaquetado con UPX. Probando la versión descomprimida..."
+          cp "$BIN" /tmp/unpacked.bin
+          if ! upx -d /tmp/unpacked.bin >/dev/null 2>&1; then
+            echo "::warning::No se pudo descomprimir con 'upx -d'; el empaquetado podría estar corrupto."
+            exit 0
+          fi
+          chmod +x /tmp/unpacked.bin
+
+          if command -v timeout >/dev/null 2>&1;   then TC="timeout 180"
+          elif command -v gtimeout >/dev/null 2>&1; then TC="gtimeout 180"
+          else TC=""; fi
+
+          set +e
+          $TC /tmp/unpacked.bin --headless --quit-after "${FRAMES}" --verbose > boot-unpacked.log 2>&1
+          rc2=$?
+          set -e
+
+          echo "───── salida SIN upx (últimas 40 líneas) ─────"
+          tail -40 boot-unpacked.log
+
+          if [ "$rc2" -eq 0 ] \
+             && bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot-unpacked.log >/dev/null 2>&1; then
+            echo "::error::CAUSA IDENTIFICADA — UPX rompe este binario."
+            echo "::error::El mismo ejecutable arranca correctamente al descomprimirlo (upx -d)."
+            echo "::error::SOLUCIÓN: relanza Export Game con el input upx=none, o quita esta"
+            echo "::error::plataforma de la lista permitida en .github/scripts/upx-pack.sh."
+            echo "::error::Plataforma afectada: ${{ matrix.name }}"
+          else
+            echo "::warning::UPX NO es la causa: descomprimido también falla (código $rc2)."
+            echo "::warning::El problema está en el juego o en el template, no en la compresión."
+          fi
+
+      - name: Upload UPX diagnosis log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: bootlog-unpacked-${{ matrix.artifact }}-${{ inputs.version }}
+          path: boot-unpacked.log
+          if-no-files-found: ignore
 
       - name: Upload boot log
         if: always()
