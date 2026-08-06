@@ -408,6 +408,203 @@ Actions → Test Exported Games → Run workflow
 
 ---
 
+## 🚀 Puesta en marcha paso a paso (léelo si es tu primera vez)
+
+Hay **un paso nuevo** respecto a antes: construir la imagen de Docker. Solo se hace una
+vez. Este es el orden completo, sin saltarse nada.
+
+### Paso 0 — Prerrequisitos (una sola vez por repositorio)
+
+Los de siempre, en el repo donde vivan los workflows:
+
+- Variable `GODOT_CUSTOM_REPO` = `tu-user/godot_custom`  *(§1 más arriba)*
+- Secret `GODOT_CUSTOM_TOKEN` = tu PAT fine-grained  *(§2 más arriba)*
+- `Settings > Pages > Source: GitHub Actions`  *(solo si exportas a Web)*
+
+### Paso 1 — Construir la imagen de CI
+
+Esto es lo nuevo. La imagen lleva horneadas las herramientas que antes se instalaban en
+cada ejecución.
+
+```
+Actions → "Build CI Docker Images" → Run workflow
+    image: export          ← empieza solo por esta
+    push:  ✅ (marcado)
+```
+
+Tarda ~10-15 minutos. **No hay que instalar Docker en tu máquina**: se construye en el
+runner de GitHub.
+
+> ¿Por qué `export` y no `both`? `godot-ci-export` (~2 GB) la usan `export.yml` y
+> `tests.yml`, que corren en cada tag. `godot-ci-build` (~7 GB) solo la usa
+> `build_templates.yml`, que con Godot 4.7 congelado casi no se ejecuta. Constrúyela más
+> adelante si te hace falta.
+
+### Paso 2 — Copiar el digest y pegarlo
+
+Al terminar, el workflow imprime un **resumen** (pestaña *Summary* del run) con algo así:
+
+```yaml
+container:
+  image: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4e5f6...
+```
+
+Coge esa línea `ghcr.io/...@sha256:...` completa y **sustituye el valor de `CI_IMAGE`** en
+tres sitios:
+
+| Archivo | Línea a cambiar |
+|---|---|
+| `.github/workflows/export.yml` | `CI_IMAGE:` (bloque `env:`, arriba del todo) |
+| `.github/workflows/tests.yml` | `CI_IMAGE:` (bloque `env:`) |
+| `.github/workflows/tests.yml` | el `container:` de la entrada *Linux x86_64* en `boot-test` |
+
+De:
+```yaml
+CI_IMAGE: ghcr.io/tu-user/godot-ci-export:4.7
+```
+A:
+```yaml
+CI_IMAGE: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4...
+```
+
+> **Por qué molestarse:** un tag como `:4.7` se puede mover a otra imagen; un digest no.
+> Es la diferencia entre "probablemente los mismos bytes" y "exactamente los mismos bytes".
+> Funciona con el tag, pero el digest es lo que te da la garantía que buscas.
+
+### Paso 3 — Hacer accesible el paquete
+
+GHCR crea el paquete como **privado** por defecto, y hereda visibilidad del repo. Si el
+repo es público y el paquete privado, los jobs no podrán descargarlo.
+
+```
+github.com/users/TU-USER/packages/container/godot-ci-export/settings
+   → Change visibility → Public
+```
+
+> **¿Es seguro hacerlo público?** Sí: la imagen **no contiene el editor de Godot** ni
+> ningún artefacto tuyo. Solo herramientas públicas (gh, JDK, SDK de Android, Node). El
+> editor se descarga en cada run desde tu repo privado.
+>
+> Si prefieres dejarla privada, funciona igual pero hay que añadir `credentials:` con
+> `github.actor` + `GITHUB_TOKEN` en cada `container:`.
+
+### Paso 4 — Compilar los export templates
+
+```
+Actions → "Build Export Templates" → Run workflow
+    godot_version: 4.7-stable
+```
+
+Esto tarda **horas** (compila el motor para 8 plataformas). Se hace una vez por versión de
+Godot. Publica el release `templates-4.7-stable` con el `.tpz`.
+
+### Paso 5 — Exportar
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+O a mano: `Actions → Export Game → Run workflow → export_presets: all`.
+
+Los tests (`tests.yml`) se ejecutan solos al terminar el export.
+
+### Resumen de cuándo se ejecuta cada cosa
+
+| Workflow | Cada cuánto | Dónde vive |
+|---|---|---|
+| `build_engine.yml` | 1 vez por versión de Godot | `godot_custom` |
+| `docker-images.yml` | 1 vez (o al cambiar herramientas) | este repo |
+| `build_templates.yml` | 1 vez por versión de Godot | este repo |
+| **`export.yml` + `tests.yml`** | **en cada tag** | este repo |
+
+Solo los dos últimos corren a diario. Por eso el trabajo de fiabilidad se concentró ahí.
+
+---
+
+## Godot 4.7 está congelado: cuánto aguanta
+
+Decisión deliberada: no se actualiza el motor hasta que haya ROI real (mejoras de
+rendimiento, o que deje de poderse exportar a alguna plataforma). Esto es lo que marca
+el reloj, investigado contra las políticas reales de las tiendas:
+
+| Plataforma | Fecha límite | Motivo |
+|---|---|---|
+| **Escritorio** (Win/Linux/macOS directo) | **Indefinido** | Nada obliga a actualizar |
+| **Web** | **Indefinido** | Los navegadores mantienen compatibilidad con WASM |
+| **Android sideload / itch.io** | **Indefinido** | El APK se sigue instalando |
+| **Android en Google Play** | **~agosto 2027** | Ver abajo |
+| **iOS App Store** | **No lo marca Godot** | Ver abajo |
+
+**Android es la única restricción real.** Google Play exige API 36 desde el 31-08-2026, y
+Godot 4.7 ya trae `targetSdk: 36` (`platform/android/java/app/config.gradle:9` y la
+constante `DEFAULT_TARGET_SDK_VERSION = 36`). Cumple. La siguiente subida (API 37,
+previsible en agosto de 2027) es la que muerde.
+
+Y con `use_gradle_build=false` **el targetSdk no se puede cambiar**: está horneado en el
+`android_release.apk` precompilado. `_fix_manifest()` solo reescribe `version_name`,
+`version_code` y permisos; todos los usos de `gradle_build/target_sdk` están dentro de la
+rama de gradle.
+
+**Salida sin actualizar Godot** (para ~2027): pasar a `use_gradle_build=true`, lo que exige
+generar `android_source.zip` en `build_templates.yml` y parchear `compileSdk`/`targetSdk`
+en `config.gradle`. Es trabajo, pero mucho menos que subir de versión de motor.
+
+**iOS**: Apple exige desde el 28-04-2026 compilar con Xcode 26 / SDK iOS 26. Como este
+pipeline exporta un **proyecto Xcode sin firmar**, el SDK lo pone tu Xcode, no Godot:
+quedas aislado de esa fecha. El riesgo real es que con los años Xcode deje de aceptar el
+proyecto que genera 4.7 — fricción progresiva, no un muro.
+
+---
+
+## Fiabilidad: por qué el pipeline no debería fallarte de madrugada
+
+Cada dependencia externa es un punto de fallo independiente. El pipeline tenía ~20 pasos
+que dependían de la red en el camino que corre en **cada tag**. Con 15 dependencias al
+98-99% de fiabilidad cada una, la probabilidad conjunta cae sola — y ahí nacen los fallos
+"sin motivo" a las tres de la mañana.
+
+### Las cuatro medidas
+
+**1. Imagen Docker para el camino caliente.** `export.yml` y `tests.yml` corren dentro de
+`godot-ci-export`, que ya trae `gh`, JDK, SDK de Android, Node + Playwright y las
+librerías de runtime. Resultado: **`export.yml` no ejecuta ni un `apt-get`, ni un
+`npm install`, ni un `sdkmanager`.** Solo le quedan 4 `gh release download`, que es de lo
+más fiable que existe.
+
+La construye `docker-images.yml` (manual). Docker **solo sirve en runners Linux**. No es que sea impractico en Windows: es que
+GitHub Actions no lo soporta. Su documentacion es tajante — *"If you are using
+GitHub-hosted runners, you must use an Ubuntu runner to use Docker container actions,
+job containers, or service containers"*. Docker en Windows existe (Docker Desktop,
+contenedores Windows); lo que no existe es la funcion `container:` de Actions ahi. Por suerte 8 de los 10 jobs de
+export corren en Linux, así que cubre justo donde más duele.
+
+**2. Todo fijado.** Las 40 referencias a actions van por **SHA de commit**, no por tag (un
+tag se puede mover). Las imágenes de runner son `ubuntu-24.04` / `windows-2022` /
+`macos-14`, nunca `-latest`. Y las versiones de herramientas viven en el bloque `env:`:
+Emscripten, SDK buildroot, **SDK de Vulkan**, SCons y LLVM.
+
+> El SDK de Vulkan merece mención aparte: el script de Godot
+> (`install_vulkan_sdk_macos.sh`) pide **siempre `latest`** a LunarG. Era el único paso del
+> pipeline que podía romperse de un día para otro sin haber tocado nada. Ahora se descarga
+> una versión concreta y se cachea.
+
+**3. Reintentos con backoff** (`.github/scripts/retry.sh`) en toda operación de red. Si algo
+necesita reintentos de forma sistemática, avisa: es señal de que esa dependencia hay que
+eliminarla, no reintentarla.
+
+**4. VMs de BSD cacheadas.** `cache-after-prepare` guarda la VM **después** de instalar los
+paquetes, así que cada run se ahorra tanto la descarga de la imagen como los `pkg install`.
+
+### Lo que Docker no arregla
+
+Windows y macOS no pueden usar contenedores. Ahí la estrategia es fijar y cachear: se quitó
+`choco install llvm` (Chocolatey es de lo más frágil del ecosistema Windows, y además
+instalaba *siempre* la última versión) por una descarga directa de una release fijada de
+LLVM con caché, y `pip install scons` pasa a llevar versión exacta.
+
+---
+
 ## Resiliencia frente a nuevas versiones de Godot
 
 El job **`preflight`** corre antes que todos los builds (~30 s) y valida contra el source real

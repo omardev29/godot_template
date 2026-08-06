@@ -34,6 +34,14 @@ env:
   # Compilar con el gcc del runner daría glibc 2.39 y dejaría fuera precisamente a
   # Ubuntu 22.04 y Debian 12. Aporta además el cross-toolchain aarch64.
   BUILDROOT_SDK: 'godot-2026.05.x-1'
+  # SDK de Vulkan para macOS, FIJADO. El script de Godot pide "latest" a LunarG:
+  # eso hacia que el job pudiera romperse sin motivo aparente y que dos builds
+  # separados en el tiempo no fuesen equivalentes.
+  VULKAN_SDK_VERSION: '1.4.357.0'
+  # SCons y LLVM fijados en Windows: sin fijar, el mismo commit podia compilarse
+  # con herramientas distintas segun el dia.
+  SCONS_VERSION: '4.10.1'
+  LLVM_VERSION: '22.1.8'
 
 # Un solo run por versión: dos runs simultáneos podrían publicar en el release
 # templates compilados desde tarballs de engine distintos.
@@ -44,7 +52,7 @@ concurrency:
 jobs:
   resolve-config:
     name: Resolve config
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       custom_repo: ${{ steps.resolve.outputs.custom_repo }}
     steps:
@@ -66,10 +74,10 @@ jobs:
   # en segundos que dejar que 6 jobs de ~1h compilen el engine completo en silencio.
   resolve-gdbuild:
     name: Resolve build profile
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Check for .gdbuild file
         run: |
@@ -95,7 +103,7 @@ jobs:
   preflight:
     name: Preflight (validar contrato con el source)
     needs: resolve-config
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       ndk_version: ${{ steps.checks.outputs.ndk_version }}
     steps:
@@ -212,10 +220,10 @@ jobs:
   build-templates-linux:
     name: Linux Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -359,7 +367,7 @@ jobs:
           echo "OK: ningún binario supera glibc $CEIL"
 
       - name: Upload Linux Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-linux
           path: |
@@ -370,10 +378,10 @@ jobs:
   build-templates-windows:
     name: Windows Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -411,20 +419,76 @@ jobs:
           }
         shell: pwsh
 
+      # Version fijada: `pip install scons` a secas instalaria la ultima, y una
+      # release nueva de SCons podria cambiar comportamiento entre dos ejecuciones
+      # del mismo commit.
       - name: Install scons
-        run: pip install scons
+        run: pip install --disable-pip-version-check "scons==${{ env.SCONS_VERSION }}"
         shell: pwsh
 
-      # custom.py trae use_llvm=yes → clang-cl + lld-link + llvm-lib (los instala choco)
-      - name: Install LLVM/Clang
-        run: |
-          choco install llvm --no-progress 2>&1
-          $llvmBin = "$env:ProgramFiles\LLVM\bin"
-          echo "PATH=$llvmBin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      # custom.py trae use_llvm=yes → clang-cl + lld-link + llvm-lib, del LLVM fijado abajo
+      # Sin Chocolatey: es de las dependencias mas flaky del ecosistema Windows
+      # (rate limits, mirrors caidos) y ademas `choco install llvm` instala SIEMPRE
+      # la ultima version, asi que el mismo commit podia compilar con compiladores
+      # distintos segun el dia. Se descarga una version fijada de las releases
+      # oficiales de LLVM y se cachea el resultado.
+      #
+      # Si el build de Windows empieza a fallar tras subir LLVM_VERSION, bajarla es
+      # lo primero que hay que probar: Godot 4.7 no se prueba contra LLVM futuros.
+      - name: Restore LLVM cache
+        id: llvm-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: C:\LLVM
+          key: llvm-${{ env.LLVM_VERSION }}-windows-2022
+
+      - name: Install LLVM/Clang (version fijada)
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = "${{ env.LLVM_VERSION }}"
+          $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-win64.exe"
+          Write-Host "Descargando LLVM $v ..."
+          for ($i = 1; $i -le 3; $i++) {
+            try { Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\llvm.exe" -UseBasicParsing; break }
+            catch { if ($i -eq 3) { throw }; Write-Host "Intento $i fallo, reintentando..."; Start-Sleep (5 * $i) }
+          }
+          # El instalador de LLVM es NSIS: /S = silencioso, /D = destino.
+          Start-Process -FilePath "$env:RUNNER_TEMP\llvm.exe" -ArgumentList '/S','/D=C:\LLVM' -Wait -NoNewWindow
+          if (-not (Test-Path 'C:\LLVM\bin\clang.exe')) { throw "LLVM no quedo instalado en C:\LLVM" }
+          Remove-Item "$env:RUNNER_TEMP\llvm.exe" -Force
+
+      - name: Put LLVM on PATH
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\LLVM\bin\clang.exe')) { throw "Falta C:\LLVM\bin\clang.exe" }
+          echo "PATH=C:\LLVM\bin;$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & 'C:\LLVM\bin\clang.exe' --version
+
+      # ANGLE = OpenGL ES sobre Direct3D 11. Es LA pieza de compatibilidad en Windows.
+      #
+      # Godot pone rendering/gl_compatibility/fallback_to_angle a TRUE por defecto
+      # (main.cpp:2407): intenta OpenGL nativo y, si falla, cae a ANGLE. Pero sin las
+      # librerias de ANGLE compiladas dentro, no hay a donde caer.
+      #
+      # Y el fallo es silencioso: detect.py:552-560 imprime un warning y hace
+      # env["angle"] = False. El build "funciona", y luego el juego no arranca en
+      # maquinas con drivers OpenGL rotos (Intel integradas antiguas, OEM sin
+      # actualizar) que son justo las que ANGLE rescataria.
+      - name: Install ANGLE dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cd godot
+          python misc/scripts/install_angle.py
+          # Comprobar que de verdad quedaron: si no, scons las ignoraria en silencio.
+          $found = Get-ChildItem -Recurse -Filter 'libANGLE.windows.*' -ErrorAction SilentlyContinue
+          if (-not $found) { throw "install_angle.py no dejo las librerias de ANGLE donde detect.py las busca" }
+          Write-Host "ANGLE disponible: $($found.Count) librerias"
 
       - name: Setup Visual Studio Dev Shell
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1
 
       - name: Build Windows Release Template (x86_64)
         run: |
@@ -438,7 +502,7 @@ jobs:
         shell: pwsh
 
       - name: Setup VS Dev Shell (ARM64 cross)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1
         with:
           arch: amd64_arm64
 
@@ -455,7 +519,7 @@ jobs:
         shell: pwsh
 
       - name: Upload Windows Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-windows
           path: |
@@ -465,10 +529,10 @@ jobs:
   build-templates-macos:
     name: macOS Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -501,16 +565,48 @@ jobs:
             echo "Build profile injected"
           fi
 
-      - name: Install Vulkan SDK (MoltenVK)
-        run: |
-          cd godot
-          # Sin || true: si el SDK de Vulkan (MoltenVK) no se instala, el build
-          # fallaría después con un error mucho más confuso.
-          bash misc/scripts/install_vulkan_sdk_macos.sh
+      # NO se usa misc/scripts/install_vulkan_sdk_macos.sh de Godot: ese script pide
+      # SIEMPRE "latest" a LunarG. Era el UNICO paso del pipeline que podia romperse
+      # de un dia para otro sin haber tocado nada, y ademas hacia que dos ejecuciones
+      # separadas en el tiempo no fuesen reproducibles.
+      # LunarG sirve versiones concretas por URL, asi que se fija y se cachea.
+      - name: Restore Vulkan SDK cache
+        id: vulkan-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+        with:
+          path: ~/VulkanSDK
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}-macos
 
+      - name: Install Vulkan SDK (MoltenVK, version fijada)
+        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          V="${{ env.VULKAN_SDK_VERSION }}"
+          retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
+            "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
+          unzip -q /tmp/vulkan-sdk.zip -d /tmp
+          APP="/tmp/vulkansdk-macOS-${V}.app"
+          test -d "$APP" || { echo "::error::El zip de LunarG no contiene $APP. ¿Cambio el formato del paquete?"; ls /tmp | head; exit 1; }
+          "$APP/Contents/MacOS/vulkansdk-macOS-${V}" \
+            --accept-licenses --default-answer --confirm-command install
+          rm -rf "$APP" /tmp/vulkan-sdk.zip
+          test -d "$HOME/VulkanSDK/${V}" || { echo "::error::El SDK no quedo instalado en ~/VulkanSDK/${V}"; exit 1; }
+          echo "Vulkan SDK ${V} instalado."
+
+      # Homebrew es lento y a veces devuelve errores transitorios. Se fija la version
+      # de scons (igual que en Windows) y se reintenta. yasm no la fija: no tiene
+      # impacto en el binario resultante, solo ensambla.
       - name: Install Dependencies
         run: |
-          brew install scons yasm
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          retry brew install yasm
+          # scons desde pip con version exacta, no desde brew (brew da la ultima).
+          retry python3 -m pip install --break-system-packages --disable-pip-version-check \
+            "scons==${{ env.SCONS_VERSION }}"
+          scons --version | head -2
 
       - name: Build macOS Release Template (x86_64)
         run: |
@@ -563,7 +659,7 @@ jobs:
         shell: bash
 
       - name: Upload macOS Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-macos
           path: |
@@ -573,10 +669,10 @@ jobs:
   build-templates-android:
     name: Android Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -614,7 +710,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qqq build-essential scons pkg-config yasm
 
-      # Los runners ubuntu-latest ya traen Android SDK + cmdline-tools preinstalados
+      # Los runners ubuntu-24.04 ya traen Android SDK + cmdline-tools preinstalados
       # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot.
       # La versión NO está hardcodeada: viene de get_ndk_version() del propio source,
       # derivada por el job `preflight`. Así una subida de Godot no rompe este job.
@@ -668,7 +764,7 @@ jobs:
           ls -la bin/android_*.apk
 
       - name: Upload Android Templates (APK)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-android
           path: |
@@ -678,10 +774,10 @@ jobs:
   build-templates-ios:
     name: iOS Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -714,9 +810,19 @@ jobs:
             echo "Build profile injected"
           fi
 
+      # Homebrew es lento y a veces devuelve errores transitorios. Se fija la version
+      # de scons (igual que en Windows) y se reintenta. yasm no la fija: no tiene
+      # impacto en el binario resultante, solo ensambla.
       - name: Install Dependencies
         run: |
-          brew install scons yasm
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          retry brew install yasm
+          # scons desde pip con version exacta, no desde brew (brew da la ultima).
+          retry python3 -m pip install --break-system-packages --disable-pip-version-check \
+            "scons==${{ env.SCONS_VERSION }}"
+          scons --version | head -2
 
       # generate_bundle=yes ensambla el proyecto Xcode y empaqueta bin/godot_ios.zip
       # con libgodot.ios.release.xcframework dentro (lo que espera el export plugin)
@@ -739,7 +845,7 @@ jobs:
         shell: bash
 
       - name: Upload iOS Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-ios
           path: |
@@ -749,10 +855,10 @@ jobs:
   build-templates-web:
     name: Web Templates (WASM)
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -786,7 +892,7 @@ jobs:
           fi
 
       - name: Setup Emscripten ${{ env.EMSDK_VERSION }}
-        uses: mymindstorm/setup-emsdk@v14
+        uses: mymindstorm/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021  # v14
         with:
           version: ${{ env.EMSDK_VERSION }}
           no-cache: true
@@ -818,7 +924,7 @@ jobs:
             threads=no lto=full $BP jobs=$(nproc) 2>&1
 
       - name: Upload Web Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-web
           path: |
@@ -841,7 +947,7 @@ jobs:
   build-templates-freebsd:
     name: FreeBSD Templates (x86_64)
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 350
     # BSD es soporte de mejor esfuerzo: si falla, el release se publica igual con las 6
     # plataformas principales. Godot tiene un issue ABIERTO (#110606) que rompe el build
@@ -849,7 +955,7 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -894,11 +1000,15 @@ jobs:
       # evdev-proto     Instalado por si algún día se reactiva sdl=yes (aporta
       #                 <linux/input.h> en /usr/local/include).
       - name: Build inside FreeBSD VM
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d  # v1
         with:
           release: '15.0'
           usesh: true
           copyback: true
+          # Cachea la VM DESPUES de ejecutar prepare: los pkg install quedan
+          # horneados en el cache. Elimina de cada run la descarga de la imagen
+          # Y la instalacion de paquetes, que son los dos pasos mas fragiles.
+          cache-after-prepare: 'true'
           mem: '13000'
           cpu: '4'
           prepare: |
@@ -940,7 +1050,7 @@ jobs:
           chmod +x godot/bin/freebsd_release.x86_64
 
       - name: Upload FreeBSD Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-freebsd
           path: |
@@ -950,14 +1060,14 @@ jobs:
   build-templates-openbsd:
     name: OpenBSD Templates (x86_64)
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 350
     # La plataforma MÁS frágil del pipeline: platform/linuxbsd/detect.py tiene ramas
     # explícitas para FreeBSD pero NINGUNA para OpenBSD. No bloquea el release.
     continue-on-error: true
     steps:
       - name: Checkout project repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           path: project
 
@@ -1004,11 +1114,12 @@ jobs:
       #                 funciones están en libc. El escritorio BSD es X11 de todos modos.
       # sdl=no          Mismo motivo que en FreeBSD: SDL3 usa <linux/input.h> y SYS_gettid.
       - name: Build inside OpenBSD VM
-        uses: vmactions/openbsd-vm@v1
+        uses: vmactions/openbsd-vm@c941015845c0f0c429676840963dc63b226d4f69  # v1
         with:
           release: '7.9'
           usesh: true
           copyback: true
+          cache-after-prepare: 'true'
           mem: '13000'
           cpu: '4'
           prepare: |
@@ -1044,7 +1155,7 @@ jobs:
           chmod +x godot/bin/openbsd_release.x86_64
 
       - name: Upload OpenBSD Templates
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: templates-openbsd
           path: |
@@ -1067,12 +1178,12 @@ jobs:
       - build-templates-web
       - build-templates-freebsd
       - build-templates-openbsd
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - name: Download all template artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
 
       - name: Package templates into .tpz format
         id: tpz
@@ -1191,7 +1302,7 @@ jobs:
           ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
 
       - name: Create Templates Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           tag_name: templates-${{ env.GODOT_VERSION }}
           name: "Export Templates ${{ env.GODOT_VERSION }} (Godot Secure + Custom.py)"

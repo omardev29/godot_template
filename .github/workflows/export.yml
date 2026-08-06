@@ -23,9 +23,23 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
-# Sin bloque env: la única fuente de verdad de versión/presets es el job
-# resolve-config (sus outputs), para que no haya dos sitios que puedan divergir.
+# La version y los presets siguen viniendo SOLO de resolve-config (sus outputs),
+# para que no haya dos sitios que puedan divergir. Lo unico que vive aqui es la
+# referencia a la imagen de CI, que necesita estar en un unico sitio editable.
+env:
+  # Imagen con todo horneado (gh, JDK, SDK de Android, Node+Playwright, libs de
+  # runtime). La construye .github/workflows/docker-images.yml. Gracias a ella los
+  # jobs de Linux NO ejecutan apt-get, npm install ni sdkmanager: esos pasos eran
+  # la causa principal de fallos transitorios.
+  #
+  # RECOMENDADO tras el primer build: sustituir el tag por el digest que imprime
+  # docker-images.yml en su resumen. Un tag se puede mover; un digest no, y es lo
+  # que garantiza que dos ejecuciones separadas en el tiempo usen los mismos bytes.
+  #   CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:<digest>
+  CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
+
 concurrency:
   group: export-${{ github.ref }}
   cancel-in-progress: true
@@ -33,7 +47,7 @@ concurrency:
 jobs:
   resolve-config:
     name: Resolve config
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       custom_repo: ${{ steps.resolve.outputs.custom_repo }}
       godot_version: ${{ steps.resolve.outputs.godot_version }}
@@ -71,21 +85,26 @@ jobs:
           # para FreeBSD/OpenBSD (get_template_file_name() siempre devuelve "linux_*"),
           # así que esos presets usan platform="Linux" + custom_template/release apuntando
           # al binario BSD. El paso "Inject BSD custom template" lo inyecta en el preset.
+          # Imagen del contenedor para los jobs de Linux. macOS no soporta
+          # contenedores en Actions, asi que esas entradas van con cadena vacia:
+          # GitHub interpreta container vacio como "ejecutar directo en el runner".
+          $img = "${{ env.CI_IMAGE }}"
+
           $all = @(
-            @{ name='Windows';       preset='Windows';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template='' }
-            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template='' }
-            @{ name='Linux';         preset='Linux';         os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template='' }
-            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template='' }
-            @{ name='macOS';         preset='macOS';         os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template='' }
-            @{ name='Android';       preset='Android';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template='' }
-            @{ name='Web';           preset='Web';           os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template='' }
+            @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
+            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template=''; container=$img }
+            @{ name='Linux';         preset='Linux';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template=''; container=$img }
+            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
+            @{ name='macOS';         preset='macOS';         os='macos-14';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
+            @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
+            @{ name='Web';           preset='Web';           os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template=''; container=$img }
             # iOS: el preset lleva application/export_project_only=true, así que esto NO
             # produce un .ipa sino la carpeta del proyecto Xcode SIN firmar. Se abre en un
             # Mac, se pone el team ID y se compila allí. No hace falta cuenta de Apple para
             # generarlo; sí para instalarlo en un dispositivo.
-            @{ name='iOS';           preset='iOS';           os='macos-latest';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template='' }
-            @{ name='FreeBSD';       preset='FreeBSD';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-freebsd';      output='game-freebsd.x86_64';     custom_template='freebsd_release.x86_64' }
-            @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64' }
+            @{ name='iOS';           preset='iOS';           os='macos-14';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template=''; container='' }
+            @{ name='FreeBSD';       preset='FreeBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-freebsd';      output='game-freebsd.x86_64';     custom_template='freebsd_release.x86_64'; container=$img }
+            @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64'; container=$img }
           )
 
           $sel = "${{ inputs.export_presets || 'all' }}"
@@ -117,44 +136,55 @@ jobs:
     name: Export ${{ matrix.name }}
     needs: resolve-config
     runs-on: ${{ matrix.os }}
+    # Vacio en las entradas de macOS -> el job corre directo en el runner.
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
 
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           lfs: true
 
+      # Este paso y los siguientes estan en bash, no en pwsh, a proposito: los jobs
+      # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB
+      # por una dependencia que no aporta nada aqui). bash existe en el contenedor y
+      # en los runners de macOS, asi que un solo shell sirve para toda la matriz.
       - name: Download custom editor with Godot Secure
         id: download_engine
         continue-on-error: true
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          $repo = "${{ needs.resolve-config.outputs.custom_repo }}"
-          $tag = "engine-${{ needs.resolve-config.outputs.godot_version }}"
-          $binName = "${{ matrix.godot_bin }}"
-          Write-Host "Downloading editor from $repo release $tag (pattern: $binName)"
-          gh release download "$tag" --repo "$repo" --pattern "*$binName*" --dir "godot-bin" 2>&1
-          if ((Test-Path "godot-bin") -and ((Get-ChildItem "godot-bin").Count -gt 0)) {
-            echo "status=ok" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-            Write-Host "Editor downloaded successfully"
-            Get-ChildItem -Recurse "godot-bin" -Name
-          } else {
-            echo "status=missing" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          }
-        shell: pwsh
+          set -uo pipefail
+          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          repo="${{ needs.resolve-config.outputs.custom_repo }}"
+          tag="engine-${{ needs.resolve-config.outputs.godot_version }}"
+          bin_name="${{ matrix.godot_bin }}"
+          echo "Descargando editor de $repo release $tag (patron: *$bin_name*)"
+
+          retry gh release download "$tag" --repo "$repo" \
+            --pattern "*${bin_name}*" --dir godot-bin || true
+
+          if [ -d godot-bin ] && [ -n "$(ls -A godot-bin 2>/dev/null)" ]; then
+            echo "status=ok" >> "$GITHUB_OUTPUT"
+            echo "Editor descargado:"
+            find godot-bin -type f -printf '  %f  (%s bytes)\n'
+          else
+            echo "status=missing" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Fail if editor not found
         if: steps.download_engine.outputs.status == 'missing'
+        shell: bash
         run: |
-          Write-Host "::error::Custom editor not found in ${{ needs.resolve-config.outputs.custom_repo }} tag engine-${{ needs.resolve-config.outputs.godot_version }}"
-          Write-Host "::error::Run build_engine workflow in godot_custom first."
-          Write-Host "::error::If using a PAT, ensure repo scope is granted."
+          echo "::error::No se encontro el editor custom en ${{ needs.resolve-config.outputs.custom_repo }}, tag engine-${{ needs.resolve-config.outputs.godot_version }}"
+          echo "::error::Ejecuta antes build_engine.yml en godot_custom."
+          echo "::error::Si usas un PAT, comprueba que tiene permiso de lectura sobre ese repo."
           exit 1
-        shell: pwsh
 
       - name: Download export templates with Godot Secure
         id: download_templates
@@ -242,11 +272,11 @@ jobs:
 
       - name: Fail if templates not found
         if: steps.download_templates.outputs.status == 'missing'
+        shell: bash
         run: |
-          Write-Host "::error::Export templates with Godot Secure not found."
-          Write-Host "::error::Run build_templates workflow first to compile them."
+          echo "::error::No se encontraron los export templates con Godot Secure."
+          echo "::error::Ejecuta antes build_templates.yml para compilarlos."
           exit 1
-        shell: pwsh
 
       # INVARIANTE CRÍTICA: los magic headers de Godot Secure son aleatorios por
       # ejecución de build_engine.yml. Si se re-ejecutó build_engine sin re-ejecutar
@@ -285,7 +315,7 @@ jobs:
           fi
           echo "Fingerprint OK: editor y templates provienen del mismo árbol parcheado ($efp)"
 
-      # Los runners ubuntu-latest traen Android SDK + Java preinstalados.
+      # Los runners ubuntu-24.04 traen Android SDK + Java preinstalados.
       # El editor lee ANDROID_HOME/JAVA_HOME como defaults de
       # export/android/android_sdk_path y export/android/java_sdk_path.
       - name: Verify Android SDK (Android only)
@@ -370,28 +400,36 @@ jobs:
           grep -n "custom_template/release=\"$TPL\"" export_presets.cfg
 
       - name: Export ${{ matrix.name }}
+        shell: bash
         run: |
-          $godotBin = Get-ChildItem -Recurse "godot-bin" -File |
-            Where-Object { $_.Extension -notin '.pdb', '.debugsymbols', '.exp', '.lib' } |
-            Select-Object -First 1
-          if (-not $godotBin) { throw "No Godot binary found" }
-          # El binario descargado de un release pierde el bit de ejecucion en Linux/macOS.
-          chmod +x "$($godotBin.FullName)"
-          Write-Host "Using: $($godotBin.FullName)"
+          set -euo pipefail
+          # Se descartan los ficheros que acompanan al binario en el release
+          # (.pdb, .debugsymbols, .exp, .lib) y se coge el ejecutable.
+          BIN=$(find godot-bin -type f \
+                  ! -name '*.pdb' ! -name '*.debugsymbols' \
+                  ! -name '*.exp' ! -name '*.lib' -print -quit)
+          test -n "$BIN" || { echo "::error::No se encontro el binario de Godot en godot-bin/"; exit 1; }
+          # Un binario descargado de un release pierde el bit de ejecucion.
+          chmod +x "$BIN"
+          echo "Usando: $BIN  ($("$BIN" --headless --version 2>/dev/null || echo '?'))"
 
-          # Importa assets primero (proyecto fresco, sin .godot/) para que el
-          # export no arranque con la caché de importación vacía.
-          & $godotBin.FullName --headless --import
-          if ($LASTEXITCODE -ne 0) { throw "godot --import failed (exit $LASTEXITCODE)" }
+          # Importar primero: el checkout es un proyecto fresco sin .godot/, y
+          # exportar sin cache de importacion produce un juego sin assets.
+          "$BIN" --headless --import
+          echo "Importacion completada."
 
-          New-Item -ItemType Directory -Path "build/${{ matrix.artifact_name }}" -Force | Out-Null
-          & $godotBin.FullName --headless --export-release "${{ matrix.preset }}" "build/${{ matrix.artifact_name }}/${{ matrix.output }}"
-          if ($LASTEXITCODE -ne 0) { throw "godot --export-release failed (exit $LASTEXITCODE)" }
-          Get-ChildItem -Recurse "build/${{ matrix.artifact_name }}" -Name
-        shell: pwsh
+          OUT_DIR="build/${{ matrix.artifact_name }}"
+          mkdir -p "$OUT_DIR"
+          "$BIN" --headless --export-release "${{ matrix.preset }}" "$OUT_DIR/${{ matrix.output }}"
+
+          echo "--- generado ---"
+          find "$OUT_DIR" -type f -printf '  %P  (%s bytes)\n' | sort
+          # Un export puede salir con 0 y no escribir nada: hay que comprobarlo.
+          test -n "$(ls -A "$OUT_DIR" 2>/dev/null)" \
+            || { echo "::error::El export termino sin error pero no genero ningun archivo."; exit 1; }
 
       - name: Upload ${{ matrix.name }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: ${{ matrix.artifact_name }}-${{ needs.resolve-config.outputs.version }}
           path: build/${{ matrix.artifact_name }}/
@@ -403,7 +441,7 @@ jobs:
     # always(): despliega aunque otra plataforma de la matriz haya fallado,
     # siempre que Web estuviera seleccionada (el artifact debe existir).
     if: always() && needs.resolve-config.outputs.web_included == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -415,7 +453,7 @@ jobs:
       - name: Download Web artifact
         id: dl_web
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: game-web-${{ needs.resolve-config.outputs.version }}
           path: game-web
@@ -431,16 +469,16 @@ jobs:
           exit 1
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: game-web
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4
 
   # Verifica que los binarios exportados ARRANCAN de verdad, no solo que se generaron.
   # `always()`: con fail-fast:false una plataforma puede fallar y el resto ser válido;

@@ -48,9 +48,14 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 env:
   FRAMES: ${{ inputs.frames || 300 }}
+  # Misma imagen que export.yml. Al usarla, estos jobs dejan de ejecutar
+  # apt-get, npm install y `playwright install`, que eran tres dependencias de
+  # red en el camino caliente.
+  CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
@@ -59,11 +64,12 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   static-checks:
     name: Nivel 1 — Verificación estática
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: ${{ env.CI_IMAGE }}
     steps:
       - name: Download all game artifacts (same run)
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           path: artifacts
 
@@ -76,9 +82,6 @@ jobs:
           mkdir -p artifacts
           gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" --dir artifacts
           ls -la artifacts
-
-      - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -qqq file binutils unzip
 
       - name: Static verification
         shell: bash
@@ -231,35 +234,40 @@ jobs:
     name: Nivel 2 — Arranque (${{ matrix.name }})
     needs: static-checks
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Linux x86_64
-            os: ubuntu-latest
+            os: ubuntu-24.04
+            container: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
             artifact: game-linux
             bin: game-linux.x86_64
           # Runners ARM64 nativos: disponibles en repos privados desde 2026-01-29.
           # Es la única forma de ejecutar de verdad el binario ARM sin emulación.
           - name: Linux ARM64
             os: ubuntu-24.04-arm
+            container: ''          # la imagen de CI es amd64: en ARM se usa el runner directo
             artifact: game-linux-arm64
             bin: game-linux-arm64.arm64
           - name: Windows x86_64
-            os: windows-latest
+            os: windows-2022
+            container: ''          # Windows no soporta contenedores Linux
             artifact: game-windows
             bin: game-windows.exe
           - name: macOS
-            os: macos-latest
+            os: macos-14
+            container: ''          # macOS no soporta contenedores en Actions
             artifact: game-macos
             bin: ''          # viene en .zip, se resuelve en el paso
     steps:
       # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Download artifact (same run)
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
@@ -275,14 +283,37 @@ jobs:
 
       # Un servidor sin GPU necesita al menos las libs de X11 presentes para que el
       # driver headless de Godot cargue sin sorpresas.
+      # Solo en las entradas SIN contenedor (ARM64): la imagen de CI es amd64 y no
+      # sirve en ubuntu-24.04-arm, asi que ahi hay que aportar las libs a mano.
+      #
+      # Se comprueba ANTES si ya estan: las imagenes de runner de GitHub suelen
+      # traerlas, y en ese caso el camino normal no toca la red en absoluto. apt
+      # solo entra en juego si de verdad falta algo.
       - name: Prepare Linux runtime
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.container == ''
+        shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qqq libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 \
-            libgl1 libasound2t64 libpulse0 libudev1 || \
-          sudo apt-get install -qqq libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 \
-            libgl1 libasound2 libpulse0 libudev1
+          set -uo pipefail
+          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          NEEDED="libX11.so.6 libXcursor.so.1 libXinerama.so.1 libXrandr.so.2 libXi.so.6 libGL.so.1"
+          MISSING=""
+          for lib in $NEEDED; do
+            ldconfig -p 2>/dev/null | grep -q "$lib" || MISSING="$MISSING $lib"
+          done
+
+          if [ -z "$MISSING" ]; then
+            echo "✅ Todas las librerias necesarias ya estan en el runner. No se toca apt."
+            exit 0
+          fi
+
+          echo "Faltan:$MISSING — instalando."
+          retry_apt sudo apt-get update -qq
+          retry_apt sudo apt-get install -qqq \
+            libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libgl1 libpulse0 libudev1
+          # El nombre del paquete de ALSA cambio en Ubuntu 24.04 (libasound2 -> libasound2t64).
+          sudo apt-get install -qqq libasound2t64 2>/dev/null \
+            || sudo apt-get install -qqq libasound2 2>/dev/null \
+            || echo "::warning::No se pudo instalar ALSA; en headless no deberia importar."
 
       - name: Unpack macOS app
         if: runner.os == 'macOS'
@@ -359,7 +390,7 @@ jobs:
 
       - name: Upload boot log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: bootlog-${{ matrix.artifact }}-${{ inputs.version }}
           path: |
@@ -373,7 +404,7 @@ jobs:
   boot-test-bsd:
     name: Nivel 2 — Arranque (${{ matrix.name }})
     needs: static-checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     continue-on-error: true      # BSD es de mejor esfuerzo, igual que al compilar
     timeout-minutes: 40
     strategy:
@@ -392,7 +423,7 @@ jobs:
       - name: Download artifact
         id: dl
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
@@ -405,7 +436,7 @@ jobs:
 
       - name: Boot test inside FreeBSD VM
         if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success'
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d  # v1
         with:
           release: '15.0'
           usesh: true
@@ -418,7 +449,7 @@ jobs:
 
       - name: Boot test inside OpenBSD VM
         if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success'
-        uses: vmactions/openbsd-vm@v1
+        uses: vmactions/openbsd-vm@c941015845c0f0c429676840963dc63b226d4f69  # v1
         with:
           release: '7.9'
           usesh: true
@@ -436,15 +467,16 @@ jobs:
   boot-test-web:
     name: Nivel 2 — Arranque (Web)
     needs: static-checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: ${{ env.CI_IMAGE }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Download web artifact
         id: dl
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: game-web-${{ inputs.version }}
           path: web
@@ -452,13 +484,6 @@ jobs:
       - name: Skip if not exported
         if: steps.dl.outcome == 'failure'
         run: echo "::warning::Web no se exportó en este run." && exit 0
-
-      - name: Setup Node + Playwright
-        if: steps.dl.outcome == 'success'
-        run: |
-          npm init -y >/dev/null 2>&1
-          npm i -D playwright >/dev/null 2>&1
-          npx playwright install --with-deps chromium
 
       - name: Run game in headless Chromium
         if: steps.dl.outcome == 'success'
