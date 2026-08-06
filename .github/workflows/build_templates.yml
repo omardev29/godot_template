@@ -49,7 +49,7 @@ env:
   # VACIA y GitHub ejecuta el job en el runner pelado sin avisar de nada. Por eso
   # la lee `resolve-config`, la normaliza a minusculas (GHCR las exige) y la publica
   # como output, que SI es un contexto valido ahi.
-  CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build:4.7
+  CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build@sha256:e92bc8bd8e5f31be641a0f7678e13068e5f72bebe703e8cfc402d6bee78b479a
   EMSDK_VERSION: '4.0.11'
   # Toolchain oficial de la CI de Godot. VERIFICADO ejecutándolo en local, no leído de
   # la documentación (que menciona valores de SDKs anteriores): esta release trae
@@ -1184,12 +1184,21 @@ jobs:
           # de que head cierre-- que es lo peor que puede pasarle a un CI. Se captura
           # la salida entera en una variable y se corta con expansion de bash.
           RAW=$(emcc --version 2>&1) || { echo "::error::emcc no se pudo ejecutar"; exit 1; }
-          FIRST=${RAW%%$'\n'*}
-          echo "$FIRST"
-          REAL=$(printf '%s\n' "$FIRST" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
+          printf '%s\n' "$RAW"
+          # NO se coge la primera linea. Con la cache de Emscripten fria, emcc imprime
+          # antes "shared:INFO: (Emscripten: Running sanity checks)" y la version queda
+          # en la SEGUNDA. Verificado en el log real de construccion de la imagen: coger
+          # la primera daba cadena sin version y este paso fallaba en falso. Y es peor
+          # que un fallo fijo, porque ese INFO solo sale cuando la cache esta fria: el
+          # paso pasaria unas veces si y otras no.
+          # La linea buena es la unica que empieza por "emcc ":
+          #   emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 4.0.11 (<sha>)
+          # y el unico x.y.z de esa linea es la version (el sha es hex sin puntos).
+          VLINE=$(printf '%s\n' "$RAW" | grep -m1 '^emcc ') || true
+          REAL=$(printf '%s\n' "$VLINE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
           REAL=${REAL%%$'\n'*}
           if [ -z "$REAL" ]; then
-            echo "::error::No se pudo leer la version de emcc de: $FIRST"; exit 1
+            echo "::error::No se pudo leer la version de emcc. Salida completa arriba."; exit 1
           fi
           if [ "$REAL" != "${EMSDK_VERSION}" ]; then
             echo "::error::La imagen trae Emscripten $REAL pero el workflow fija ${EMSDK_VERSION}."
