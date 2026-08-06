@@ -13,7 +13,7 @@ LOG="${1:?uso: scan_boot_log.sh <log>}"
 [ -f "$LOG" ] || { echo "::error::No existe el log '$LOG'"; exit 1; }
 
 fail=0
-LINES=$(wc -l < "$LOG")
+NLINES=$(wc -l < "$LOG")
 
 # ── 1. Patrones que SIEMPRE son un fallo ─────────────────────────────────────
 # Se analizan ANTES que la longitud del log: si hay una causa concreta (un
@@ -24,7 +24,7 @@ LINES=$(wc -l < "$LOG")
 FATAL_PATTERNS=(
   'SCRIPT ERROR:'                      # error de GDScript en runtime
   'USER ERROR:'                        # push_error() del propio juego
-  'Failed to load resource'
+  'Failed loading resource'
   'No loader found for resource'
   "Can't open file"
   'Cannot open file'
@@ -42,7 +42,7 @@ FATAL_PATTERNS=(
   'Abort trap'
 )
 
-echo "══════ Análisis del log de arranque ($LINES líneas) ══════"
+echo "══════ Análisis del log de arranque ($NLINES líneas) ══════"
 for p in "${FATAL_PATTERNS[@]}"; do
   if grep -qF "$p" "$LOG"; then
     echo "::error::Patrón fatal encontrado: '$p'"
@@ -50,6 +50,27 @@ for p in "${FATAL_PATTERNS[@]}"; do
     fail=1
   fi
 done
+
+# ── 2. Nodos degradados a placeholder ────────────────────────────────────────
+# El fallo MAS caro del proyecto y el que menos se nota. Cuando una escena instancia
+# una clase que no existe en ESTE binario --porque custom.py la quito (disable_3d,
+# disable_advanced_gui) o porque un build profile la deshabilito-- Godot NO aborta:
+# scene/resources/packed_scene.cpp:335 hace
+#     WARN_PRINT("Node %s of type %s cannot be created. A placeholder will be created instead.")
+# y sustituye el nodo por un Control/Node2D/Node3D/Node vacio segun el padre
+# (packed_scene.cpp:336-350). El juego arranca, corre los N frames y sale con 0.
+# Exit code limpio, escena rota, CI en verde.
+# Es WARNING, no ERROR, asi que no lo cazaba ningun FATAL_PATTERN ni el bloque
+# generico de abajo. Va aparte y es fatal: un nodo que no existe no es "ruido de
+# headless", es el juego compilado sin una pieza que la escena necesita.
+NPLACE=$(grep -cF 'A placeholder will be created instead' "$LOG" 2>/dev/null) || NPLACE=0
+if [ "${NPLACE:-0}" -gt 0 ]; then
+  echo "::error::$NPLACE nodo(s) de la escena NO existen en este binario y se sustituyeron por un placeholder vacío."
+  echo "::error::Causa: la clase fue eliminada por custom.py (disable_3d / disable_advanced_gui)"
+  echo "::error::o por el build profile. El juego arranca pero la escena está ROTA."
+  grep -nF 'A placeholder will be created instead' "$LOG" | head -5 | sed 's/^/    /'
+  fail=1
+fi
 
 # ── 3. ERROR: genérico, excluyendo el ruido conocido de headless ─────────────
 # En --headless no hay display ni audio reales; Godot se queja de cosas inofensivas.
@@ -90,8 +111,8 @@ fi
 # ── 6. Diagnóstico de respaldo: log anormalmente corto ───────────────────────
 # Con --verbose un arranque sano produce decenas de líneas. Si llegamos aquí sin
 # ningún patrón fatal pero el log es minúsculo, algo se cortó antes de tiempo.
-if [ "$fail" -eq 0 ] && [ "$LINES" -lt 5 ]; then
-  echo "::error::El log tiene solo $LINES línea(s) y no se detectó ningún patrón conocido."
+if [ "$fail" -eq 0 ] && [ "$NLINES" -lt 5 ]; then
+  echo "::error::El log tiene solo $NLINES línea(s) y no se detectó ningún patrón conocido."
   echo "::error::El proceso murió muy pronto. Salida completa:"
   sed -n '1,20p' "$LOG" | sed 's/^/    /'
   fail=1

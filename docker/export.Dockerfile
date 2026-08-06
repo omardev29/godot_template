@@ -51,7 +51,11 @@ RUN set -eux; \
       # xxd va explicito: en Ubuntu 24.04 dejo de venir en vim-common y es un
       # paquete propio. Lo usan los tests para comprobar el magic del .pck y la
       # cabecera del .wasm.
-      ca-certificates curl wget git jq unzip zip xz-utils file binutils xxd \
+      # git-lfs va explicito: export.yml hace checkout con `lfs: true` y el paso
+      # corre DENTRO de este contenedor, asi que actions/checkout usa el git-lfs de
+      # la IMAGEN, no el del runner. ubuntu:24.04 no lo trae -> checkout@v4 lanza
+      # excepcion y fallaban las 8 legs con contenedor en cada tag.
+      ca-certificates curl wget git git-lfs jq unzip zip xz-utils file binutils xxd \
       rsync python3 python3-minimal openssl \
       # upx: compresion opcional de los ejecutables exportados. Se usa SOLO en
       # linux/windows/bsd -- en android, macos, ios y web rompe el binario (ver

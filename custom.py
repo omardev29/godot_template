@@ -51,12 +51,26 @@
 #
 # ─── OPCIONES POR PLATAFORMA ──────────────────────────────────────────────
 #
-# platform=linuxbsd:  d3d12=no (opcional, no aplica)
-# platform=windows:   d3d12=yes|no (D3D12 solo si lo necesitas)
-# platform=android:   android_arch=arm64|arm32|x86_64|x86_32
-# platform=web:       d3d12=no (obligatorio, web no soporta D3D12)
-# platform=ios:       (opciones estándar)
-# platform=macos:     arch=universal (recomendado)
+# platform=windows:   d3d12=yes|no  -- ES LA UNICA PLATAFORMA QUE LEE d3d12.
+#                     La opcion la declara platform/windows/detect.py; en linuxbsd,
+#                     web, macos, ios y android no existe y SCons la descarta en
+#                     silencio (el SConstruct de Godot no valida variables
+#                     desconocidas), asi que pasarla ahi no hace nada ni avisa.
+# platform=android:   arch=arm64|arm32|x86_64|x86_32
+#                     NO existe "android_arch": la opcion se llama `arch` en todas
+#                     las plataformas (SConstruct:167).
+# platform=macos:     arch=x86_64  o  arch=arm64  -- NUNCA arch=universal.
+#                     "universal" NO es un valor valido: no esta en
+#                     platform_methods.py:20 (`architectures`), y `arch` es un
+#                     EnumVariable (SConstruct:167) que rechaza lo que no este en la
+#                     lista. Ademas macos/detect.py:97-98 declara
+#                     supported_arches = ["x86_64","arm64"] y validate_arch hace
+#                     sys.exit(255). El binario universal se consigue compilando las
+#                     DOS arquitecturas por separado y uniendolas con `lipo`, que es
+#                     justo lo que hace el job build-templates-macos.
+#                     (macos/detect.py:218,220 menciona "universal": es codigo muerto,
+#                     inalcanzable porque validate_arch ya aborto antes.)
+# platform=ios:       arch=arm64 (+ vulkan_sdk_path para que MoltenVK entre en el bundle)
 
 
 # ─── PERFIL 2D — optimizado para juegos 2D ────────────────────────────────
@@ -65,12 +79,26 @@
 disable_3d = "yes"               # Desactiva 3D (ahorro ~10-15 MB)
 disable_advanced_gui = "no"      # Mantén "no" a menos que no uses GUI avanzada
 use_llvm = "yes"                 # LLVM/clang mejora tiempos de compilación en Godot
-lto = "full"                     # LTO completo (solo aplica a templates; engine usa lto=none vía CLI)
 optimize = "speed"               # Prioriza velocidad de ejecución
-debug_symbols = "no"             # Sin símbolos de debug en release
+
+# ─── CUIDADO: con production=yes, estas tres NO gobiernan desde aquí ───────
+# SConstruct:674-680 hace, dentro de `if env["production"]:`
+#     env["use_static_cpp"] = methods.get_cmdline_bool("use_static_cpp", True)
+#     env["debug_symbols"]  = methods.get_cmdline_bool("debug_symbols", False)
+#     env["lto"]            = ARGUMENTS.get("lto", "auto")
+# y tanto ARGUMENTS como get_cmdline_bool leen SOLO la linea de comandos. O sea que
+# el valor de custom.py se pisa DESPUES de cargarse. Los dos primeros coinciden con
+# el default y no cambian nada; `lto` si: "full" se convierte en "auto", y "auto"
+# significa lo que decida cada detect.py (linuxbsd->full, web->thin, y none en MSVC,
+# macOS, iOS y Android). Por eso los 8 jobs del workflow pasan `lto=` EXPLICITO por
+# CLI: es el unico sitio desde el que se puede fijar de verdad con production=yes.
+# Si algun dia se quita ese `lto=` de la CLI, el LTO pasa a depender de la plataforma
+# sin ningun aviso.
+lto = "full"                     # DECORATIVO con production=yes -> lo fija la CLI del job
+debug_symbols = "no"             # coincide con el default de production; sin efecto propio
 # separate_debug_symbols = "yes" # Actívalo SOLO junto con debug_symbols=yes
                                  # (con debug_symbols=no es un no-op)
-use_static_cpp = "yes"           # Enlazado estático de runtime C++
+use_static_cpp = "yes"           # coincide con el default de production; sin efecto propio
 production = "yes"               # Perfil de producción
 
 
@@ -79,7 +107,7 @@ production = "yes"               # Perfil de producción
 # Uso desde consola:
 #   scons platform=linuxbsd target=template_release
 #   scons platform=windows target=template_release
-#   scons platform=macos target=template_release arch=universal
+#   scons platform=macos target=template_release arch=arm64   # y otra pasada con x86_64 + lipo
 #   scons platform=android target=template_release arch=arm64
 #   scons platform=web target=template_release
 #

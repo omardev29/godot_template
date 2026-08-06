@@ -18,6 +18,14 @@ on:
         type: string
         default: ''
 
+# Allowlist explicita a nivel de workflow: lo que no se declara queda en 'none'.
+# Sin esto, los 12 jobs heredan el default del REPO, que en repos creados hace tiempo
+# suele ser "read and write" -> doce jobs de compilacion con permiso de escritura sobre
+# el contenido sin necesitarlo. Solo create-release necesita mas, y lo declara a nivel
+# de job (contents: write), que PISA a este de forma aditiva-por-job, no acumulativa.
+permissions:
+  contents: read
+
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
   BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
@@ -58,8 +66,12 @@ jobs:
     steps:
       - name: Resolve custom engine repo
         id: resolve
+        env:
+          # Por env y no interpolado: en pwsh un valor con $( ) dentro de comillas
+          # dobles tambien se evalua, asi que la interpolacion era ejecutable.
+          REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
         run: |
-          $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
+          $repo = $env:REPO_IN
           if ([string]::IsNullOrEmpty($repo)) {
             Write-Host "::error::GODOT_CUSTOM_REPO not set."
             Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"
@@ -80,17 +92,58 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Check for .gdbuild file
+        shell: bash
+        env:
+          BP: ${{ env.BUILD_PROFILE }}
         run: |
-          if [ -z "${{ env.BUILD_PROFILE }}" ]; then
+          set -euo pipefail
+          if [ -z "$BP" ]; then
             echo "No build profile specified — building full engine"
-          elif [ -f "${{ env.BUILD_PROFILE }}" ]; then
-            echo "Build profile found at ${{ env.BUILD_PROFILE }}"
-          else
-            echo "::error::build_profile_path='${{ env.BUILD_PROFILE }}' no existe en el repo."
+            exit 0
+          fi
+          if [ ! -f "$BP" ]; then
+            echo "::error::build_profile_path='$BP' no existe en el repo."
             echo "::error::Corrige la ruta o deja el input vacío para compilar el engine completo."
             exit 1
           fi
-        shell: bash
+          echo "Build profile encontrado en $BP"
+
+          # ── Guarda contra perfiles que desactivan clases base ──────────────────
+          # Un .gdbuild generado con "Detectar" sobre un proyecto casi vacio marca
+          # como no usadas clases BASE de las que cuelga medio motor. Y la exclusion
+          # PROPAGA POR HERENCIA (core/object/class_db.h:49-52:
+          #   is_class_enabled<T>::value = is_class_enabled<T::super_type>::value),
+          # asi que deshabilitar `Script` se lleva GDScript por delante
+          # (modules/gdscript/gdscript.h:59 -> GDCLASS(GDScript, Script)), y todos
+          # los GDREGISTER_* quedan como no-op (class_db.h:568-587).
+          #
+          # El resultado es un binario "quimerico": el lenguaje GDScript se registra
+          # igual (register_types.cpp:142, sin guarda) asi que un proyecto minimo
+          # hasta arranca, pero GDScript.new(), las anotaciones de tipo y cualquier
+          # instanciacion por nombre de clase fallan de formas no obvias.
+          # El editor de perfiles de Godot NO impide marcarlas
+          # (editor/settings/editor_build_profile.cpp:1214-1235), asi que la red va aqui.
+          # OJO al escribir aqui: esto vive dentro de un bloque escalar YAML (`run: |`),
+          # asi que TODA linea debe ir indentada. Un `python3 -c "` multilinea con el
+          # cuerpo pegado al margen izquierdo rompe el YAML entero del workflow.
+          # Por eso el analisis va en UNA sola linea y los valores entran por entorno.
+          export BP FORBIDDEN="Script GDScript Control Timer Image JSON AudioStream Resource Node Node2D CanvasItem SceneTree Viewport RefCounted Texture2D"
+          BAD=$(python3 -c 'import json,os; d=json.load(open(os.environ["BP"])); dis=set(d.get("disabled_classes") or []); print(" ".join(c for c in os.environ["FORBIDDEN"].split() if c in dis))') \
+            || { echo "::error::'"$BP"' no es un JSON valido (un .gdbuild lo es)."; exit 1; }
+
+          if [ -n "$BAD" ]; then
+            echo "::error::El build profile '$BP' deshabilita clases BASE del motor:$BAD"
+            echo "::error::La exclusion propaga por herencia, asi que esto rompe mucho mas"
+            echo "::error::de lo que parece (deshabilitar 'Script' saca GDScript de ClassDB)."
+            echo "::error::Suele pasar al generar el perfil con 'Detectar' sobre un proyecto"
+            echo "::error::casi vacio: el detector no ve en uso lo que el juego usara despues."
+            echo "::error::SOLUCION: regenera el perfil sobre el proyecto REAL y completo, o"
+            echo "::error::deja build_profile_path vacio para compilar el engine entero."
+            exit 1
+          fi
+
+          N=$(python3 -c "import json;print(len(json.load(open('$BP')).get('disabled_classes') or []))" 2>/dev/null || echo '?')
+          echo "  ✅ ninguna clase base en disabled_classes ($N clases deshabilitadas en total)"
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
@@ -107,13 +160,29 @@ jobs:
     outputs:
       ndk_version: ${{ steps.checks.outputs.ndk_version }}
     steps:
+      # El lint corre ANTES de descargar nada: son 2 s y cubre clases de bug que ya
+      # se colaron una vez por revision humana (interpolacion inyectable en run:,
+      # flags de scons inexistentes, actions por tag mutable, exit codes tragados
+      # por una tuberia). Ver .github/scripts/lint-workflows.py.
+      - name: Checkout project repo (para el lint de workflows)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          path: project
+
+      - name: Lint workflows
+        run: python3 project/.github/scripts/lint-workflows.py project/.github/workflows
+
       - name: Download source (solo los archivos necesarios)
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          # Por env y NO interpolado: la sustitucion ${{ }} ocurre ANTES de que exista
+          # el shell, asi que el valor se pega tal cual en el script. Un repo con
+          # $(...) o backticks se EJECUTARIA, y este paso tiene el PAT en el entorno.
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
         run: |
           set -euo pipefail
-          gh release download "engine-${{ env.GODOT_VERSION }}" \
-            --repo "${{ needs.resolve-config.outputs.custom_repo }}" \
+          gh release download "engine-${GODOT_VERSION}" \
+            --repo "$CUSTOM_REPO" \
             --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
           tar xzf godot-src.tar.gz \
             godot/SConstruct \
@@ -140,9 +209,39 @@ jobs:
           bad()  { echo "::error::$1"; fail=1; }
 
           echo "=== 1. Opciones de SCons globales (SConstruct) ==="
+          # El SConstruct declara unas opciones en una linea y otras en varias:
+          #     opts.Add(BoolVariable("disable_3d", ...))          <- una linea
+          #     opts.Add(                                          <- multilinea
+          #         EnumVariable(
+          #             "optimize", ...
+          # Un grep por linea NO ve las multilinea. Este chequeo daba
+          # "la opcion ya no existe" para optimize y lto en CADA ejecucion, y como
+          # los 8 jobs de build tienen `needs: preflight`, bloqueaba el workflow
+          # entero con un mensaje que ademas apuntaba al sitio equivocado.
+          # Se colapsa el whitespace y se busca sobre el texto plano.
+          SC="$(tr -d '[:space:]' < godot/SConstruct)"
+          has_opt() { printf '%s' "$SC" | grep -qE "opts\.Add\((Bool|Enum)?Variable\(\"$1\"|opts\.Add\(\"$1\""; }
+
+          # AUTO-TEST DEL METODO. Antes de fiarnos del chequeo, se comprueba que el
+          # metodo sabe ver una opcion multilinea conocida (`target`) y que NO da
+          # falsos positivos con una inventada. Si el metodo esta roto, lo dice aqui
+          # en vez de acusar al source de haber cambiado.
+          if ! has_opt "target"; then
+            echo "::error::AUTO-TEST FALLIDO: el metodo de busqueda no ve 'target',"
+            echo "::error::que esta declarada en multilinea en SConstruct. El chequeo"
+            echo "::error::de abajo NO es fiable: arregla has_opt() antes de seguir."
+            exit 1
+          fi
+          if has_opt "opcion_que_no_existe_jamas"; then
+            echo "::error::AUTO-TEST FALLIDO: el metodo da positivo para una opcion"
+            echo "::error::inventada. Estaria aprobando cualquier cosa."
+            exit 1
+          fi
+          echo "  (auto-test del metodo de busqueda: OK)"
+
           for o in build_profile disable_3d disable_advanced_gui threads cppdefines \
-                   production debug_symbols optimize lto arch; do
-            if grep -qE "opts\.Add\((Bool|Enum)?Variable\(\"$o\"|opts\.Add\(\"$o\"" godot/SConstruct; then
+                   production debug_symbols optimize lto arch target; do
+            if has_opt "$o"; then
               ok "$o"
             else
               bad "La opción global de SCons '$o' ya no existe en SConstruct."
@@ -189,13 +288,33 @@ jobs:
           echo "=== 4. Emscripten: el pin debe ser >= el mínimo del source ==="
           MIN=$(grep -oE 'minimum Emscripten version to build Godot is [0-9]+\.[0-9]+\.[0-9]+' \
                   godot/platform/web/detect.py | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          PIN="${{ env.EMSDK_VERSION }}"
+          PIN="${EMSDK_VERSION}"
           if [ -z "$MIN" ]; then
             bad "No se pudo leer la versión mínima de Emscripten de platform/web/detect.py."
           elif [ "$(printf '%s\n%s\n' "$MIN" "$PIN" | sort -V | head -1)" = "$MIN" ]; then
             ok "emsdk $PIN >= mínimo $MIN"
           else
             bad "EMSDK_VERSION=$PIN es ANTERIOR al mínimo que exige Godot ($MIN). Sube el pin en env."
+          fi
+
+          # El minimo GENERAL de Emscripten (4.0.0) no es el unico que importa: closure
+          # tiene el suyo propio, MAS ALTO, y no falla si no se cumple. detect.py:206-211:
+          #     if env["use_closure_compiler"] and cc_semver < (4, 0, 11):
+          #         print_warning('... using "use_closure_compiler=no" instead.')
+          #         env["use_closure_compiler"] = False
+          # o sea que con 4.0.10 el build sale VERDE, sin closure y con el bundle web
+          # bastante mas gordo. Y EMSDK_VERSION esta pinchado justo en 4.0.11: el minimo
+          # EXACTO. Cualquier bajada, aunque sea de un patch, cruza el umbral sin ruido.
+          # El minimo se lee del source, no se escribe a mano, para que suba solo.
+          CLOSURE_MIN=$(grep -oE 'use_closure_compiler=yes" support requires Emscripten [0-9]+\.[0-9]+\.[0-9]+' \
+                          godot/platform/web/detect.py | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          if [ -z "$CLOSURE_MIN" ]; then
+            bad "No se pudo leer el mínimo de use_closure_compiler de platform/web/detect.py."
+          elif [ "$(printf '%s\n%s\n' "$CLOSURE_MIN" "$PIN" | sort -V | head -1)" = "$CLOSURE_MIN" ]; then
+            ok "emsdk $PIN >= mínimo de closure $CLOSURE_MIN"
+          else
+            bad "EMSDK_VERSION=$PIN < $CLOSURE_MIN: use_closure_compiler se desactivaría EN SILENCIO"
+            bad "       (solo un print_warning) y el bundle web saldría sin minificar."
           fi
 
           echo "=== 5. Versión del NDK de Android (derivada del source) ==="
@@ -210,12 +329,12 @@ jobs:
 
           echo
           if [ "$fail" -ne 0 ]; then
-            echo "::error::PREFLIGHT FALLIDO: el source de Godot ${{ env.GODOT_VERSION }} no cumple las"
+            echo "::error::PREFLIGHT FALLIDO: el source de Godot ${GODOT_VERSION} no cumple las"
             echo "::error::suposiciones de este workflow (ver los errores de arriba). No se lanzan los"
             echo "::error::builds. Corrige los flags/nombres afectados antes de reintentar."
             exit 1
           fi
-          echo "Preflight OK — el contrato con el source de Godot ${{ env.GODOT_VERSION }} se mantiene."
+          echo "Preflight OK — el contrato con el source de Godot ${GODOT_VERSION} se mantiene."
 
   build-templates-linux:
     name: Linux Templates
@@ -253,9 +372,9 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
-            echo "Build profile injected: ${{ env.BUILD_PROFILE }}"
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
+            echo "Build profile injected: ${BUILD_PROFILE}"
           else
             echo "No build profile specified — building full engine"
           fi
@@ -277,7 +396,7 @@ jobs:
       - name: Download Godot buildroot SDKs (glibc 2.34)
         run: |
           set -euo pipefail
-          BR="${{ env.BUILDROOT_SDK }}"
+          BR="${BUILDROOT_SDK}"
           for a in x86_64 aarch64; do
             echo "=== SDK $a ==="
             curl -fL --retry 3 -O \
@@ -302,6 +421,28 @@ jobs:
             "$SDK/${a}-godot-linux-gnu-gcc" /tmp/tc_check.c -o "/tmp/tc_$a" \
               || { echo "::error::El toolchain $a no compila un hola-mundo."; exit 1; }
             echo "  $a -> $("$SDK/${a}-godot-linux-gnu-gcc" -dumpversion) | $(file -b "/tmp/tc_$a" | cut -d, -f1-2)"
+
+            # Los ALIAS SIN PREFIJO son la defensa real del LTO, no los AR=/RANLIB= que
+            # este workflow pasa por CLI. Con lto=full y use_llvm=no,
+            # platform/linuxbsd/detect.py:228-230 hace, incondicionalmente y DESPUES de
+            # cualquier override:
+            #     env["RANLIB"] = "gcc-ranlib"
+            #     env["AR"]     = "gcc-ar"
+            # sin prefijo de arquitectura. O sea que los AR=/RANLIB= de la CLI son codigo
+            # muerto y quien acaba resolviendo es el PATH. Hoy funciona porque el SDK de
+            # godotengine/buildroot crea aliases `gcc-ar`/`gcc-ranlib` en su bin/, pero la
+            # comprobacion de arriba solo mira los binarios CON prefijo: si un SDK futuro
+            # dejara de crear los aliases, esta verificacion pasaria y el LTO caeria en
+            # silencio al gcc-ar DEL HOST -- justo el fallo que dice prevenir.
+            for alias in gcc-ar gcc-ranlib; do
+              test -x "$SDK/$alias" || {
+                echo "::error::El SDK de $a no trae el alias sin prefijo '$SDK/$alias'."
+                echo "::error::detect.py:228-230 fuerza AR/RANLIB a '$alias' pelado; sin el"
+                echo "::error::alias en PATH se usaria el del host y el LTO saldria corrupto."
+                ls "$SDK" | grep -E 'ar$|ranlib$' | sed 's/^/    disponibles: /'
+                exit 1
+              }
+            done
           done
           rm -f /tmp/tc_check.c /tmp/tc_x86_64 /tmp/tc_aarch64
 
@@ -317,7 +458,7 @@ jobs:
             CC=x86_64-godot-linux-gnu-gcc CXX=x86_64-godot-linux-gnu-g++ \
             AR=x86_64-godot-linux-gnu-gcc-ar RANLIB=x86_64-godot-linux-gnu-gcc-ranlib \
             $BP \
-            jobs=$(nproc) 2>&1
+            num_jobs=$(nproc) 2>&1
 
       - name: Build Linux Release Template (ARM64)
         run: |
@@ -331,7 +472,7 @@ jobs:
             CC=aarch64-godot-linux-gnu-gcc CXX=aarch64-godot-linux-gnu-g++ \
             AR=aarch64-godot-linux-gnu-gcc-ar RANLIB=aarch64-godot-linux-gnu-gcc-ranlib \
             $BP \
-            jobs=$(nproc) 2>&1
+            num_jobs=$(nproc) 2>&1
 
       # La razón de ser del toolchain buildroot. El techo NO se hardcodea: se lee de la
       # propia libc del SDK, así que si un día el SDK cambia de glibc esto sigue siendo
@@ -407,7 +548,7 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           Copy-Item -Force "project/custom.py" "godot/custom.py"
-          $bp = "${{ env.BUILD_PROFILE }}"
+          $bp = "$env:BUILD_PROFILE"
           if (-not [string]::IsNullOrEmpty($bp) -and (Test-Path "project/$bp" -PathType Leaf)) {
             Copy-Item -Force "project/$bp" "godot/profile.gdbuild"
             Write-Host "Build profile injected: $bp"
@@ -444,7 +585,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $v = "${{ env.LLVM_VERSION }}"
+          $v = "$env:LLVM_VERSION"
           $url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$v/LLVM-$v-win64.exe"
           Write-Host "Descargando LLVM $v ..."
           for ($i = 1; $i -le 3; $i++) {
@@ -479,10 +620,36 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cd godot
           python misc/scripts/install_angle.py
-          # Comprobar que de verdad quedaron: si no, scons las ignoraria en silencio.
-          $found = Get-ChildItem -Recurse -Filter 'libANGLE.windows.*' -ErrorAction SilentlyContinue
-          if (-not $found) { throw "install_angle.py no dejo las librerias de ANGLE donde detect.py las busca" }
-          Write-Host "ANGLE disponible: $($found.Count) librerias"
+
+          # OJO CON DONDE SE BUSCA. install_angle.py NO deja las librerias dentro del
+          # arbol de Godot: usa la misma logica que platform/windows/detect.py:207-213
+          #     deps_folder = os.getenv("LOCALAPPDATA")
+          #     if deps_folder and not os.getenv("MSYSTEM"):
+          #         deps_folder = os.path.join(deps_folder, "Godot", "build_deps")
+          #     else:
+          #         deps_folder = os.path.join("bin", "build_deps")
+          # En un runner de GitHub LOCALAPPDATA existe y MSYSTEM no, asi que acaban en
+          # %LOCALAPPDATA%\Godot\build_deps\angle-<arch>-msvc\ — FUERA de godot/.
+          # Buscar con `Get-ChildItem -Recurse` desde cwd=godot/ no encontraba nada
+          # NUNCA y el throw mataba el job antes de compilar, con un mensaje falso:
+          # las libs si estaban donde detect.py las busca.
+          $search = if ($env:LOCALAPPDATA -and -not $env:MSYSTEM) {
+              Join-Path $env:LOCALAPPDATA 'Godot\build_deps'
+          } else {
+              Join-Path (Get-Location) 'bin\build_deps'
+          }
+          Write-Host "Buscando ANGLE en: $search"
+          $found = Get-ChildItem -Path $search -Recurse -Filter 'libANGLE.windows.*' -ErrorAction SilentlyContinue
+          if (-not $found) { throw "install_angle.py no dejo las librerias de ANGLE en $search" }
+
+          # Se compilan x86_64 y arm64: hacen falta las dos. Con una sola, el build de
+          # la otra arquitectura desactivaria ANGLE en silencio (detect.py:552-560).
+          foreach ($arch in @('x86_64','arm64')) {
+            if (-not ($found | Where-Object { $_.Name -like "*windows.$arch*" })) {
+              throw "Falta libANGLE.windows.$arch.* en $search"
+            }
+          }
+          Write-Host "ANGLE disponible: $($found.Count) librerias (x86_64 y arm64)"
 
       - name: Setup Visual Studio Dev Shell
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1
@@ -495,7 +662,7 @@ jobs:
           if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
             use_llvm=yes lto=full d3d12=no $bp `
-            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
+            num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
       - name: Setup VS Dev Shell (ARM64 cross)
@@ -512,7 +679,7 @@ jobs:
           if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
             arch=arm64 use_llvm=no lto=full d3d12=no $bp `
-            jobs=$env:NUMBER_OF_PROCESSORS 2>&1
+            num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
       - name: Upload Windows Templates
@@ -550,8 +717,8 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
             echo "Build profile injected"
           fi
 
@@ -572,7 +739,7 @@ jobs:
         run: |
           set -euo pipefail
           source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
-          V="${{ env.VULKAN_SDK_VERSION }}"
+          V="${VULKAN_SDK_VERSION}"
           retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
             "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
           unzip -q /tmp/vulkan-sdk.zip -d /tmp
@@ -595,7 +762,7 @@ jobs:
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
           retry python3 -m pip install --break-system-packages --disable-pip-version-check \
-            "scons==${{ env.SCONS_VERSION }}"
+            "scons==${SCONS_VERSION}"
           scons --version | head -2
 
       - name: Build macOS Release Template (x86_64)
@@ -606,7 +773,7 @@ jobs:
           scons platform=macos target=template_release production=yes \
             lto=full \
             arch=x86_64 $BP \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
+            num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
       - name: Build macOS Release Template (arm64)
         run: |
@@ -616,7 +783,7 @@ jobs:
           scons platform=macos target=template_release production=yes \
             lto=full \
             arch=arm64 $BP \
-            jobs=$(sysctl -n hw.ncpu) 2>&1
+            num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
       # El export plugin de macOS (EditorExportPlatformMacOS) busca "macos.zip" con
       # la estructura macos_template.app/Contents/MacOS/godot_macos_release.universal
@@ -683,8 +850,8 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
             echo "Build profile injected"
           fi
 
@@ -698,9 +865,11 @@ jobs:
       # La versión NO está hardcodeada: viene de get_ndk_version() del propio source,
       # derivada por el job `preflight`. Así una subida de Godot no rompe este job.
       - name: Ensure Android NDK ${{ needs.preflight.outputs.ndk_version }}
+        env:
+          NDK_VERSION_IN: ${{ needs.preflight.outputs.ndk_version }}
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          NDK_VER="${{ needs.preflight.outputs.ndk_version }}"
+          NDK_VER="$NDK_VERSION_IN"
           if [ -z "$NDK_VER" ]; then
             echo "::error::preflight no pudo derivar la versión del NDK."; exit 1
           fi
@@ -745,7 +914,7 @@ jobs:
             # con los .so de todas las arquitecturas ya compiladas.
             [ "$arch" = "x86_32" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto=full $BP $SWAPPY_FLAG $extra jobs=$(nproc) 2>&1
+              arch=$arch lto=full $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
           done
           echo "=== APKs generados ==="
           ls -la bin/android_*.apk
@@ -785,8 +954,8 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
             echo "Build profile injected"
           fi
 
@@ -801,18 +970,100 @@ jobs:
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
           retry python3 -m pip install --break-system-packages --disable-pip-version-check \
-            "scons==${{ env.SCONS_VERSION }}"
+            "scons==${SCONS_VERSION}"
           scons --version | head -2
+
+      # ── MoltenVK: obligatorio, y su ausencia es SILENCIOSA ───────────────────
+      # iOS no tiene Vulkan nativo; Godot usa MoltenVK (Vulkan sobre Metal). El
+      # empaquetado del bundle hace (platform_methods.py:292-299):
+      #     if use_mkv:
+      #         mvk_path = detect_mvk(env, "ios-arm64")
+      #         if mvk_path != "":            <-- si esta vacio NO copia y NO avisa
+      #             shutil.copytree(...)
+      # o sea que sin el SDK el build sale VERDE y el ios.zip se sube sin MoltenVK.
+      # Pero el generador del proyecto Xcode escribe las referencias a
+      # MoltenVK.xcframework SIN condicional (ios/export/export_plugin.cpp:411-423),
+      # asi que el .xcodeproj SIEMPRE lo referencia. Resultado: CI verde, export
+      # verde, y el fallo aparece al abrir Xcode en tu Mac, lejos de aqui.
+      # detect_mvk (platform_methods.py:145-154) mira, por orden:
+      #   $vulkan_sdk_path/MoltenVK/MoltenVK.xcframework
+      #   $vulkan_sdk_path/macOS/lib/MoltenVK.xcframework
+      #   $vulkan_sdk_path
+      #   get_mvk_sdk_path("ios-arm64")  y los tres prefijos de Homebrew/MacPorts
+      # y valida con os.path.isfile(<path>/ios-arm64/libMoltenVK.a).
+      - name: Restore Vulkan SDK cache
+        id: vulkan-cache-ios
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57  # v4
+        with:
+          path: ~/VulkanSDK
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}-macos
+
+      - name: Install Vulkan SDK (MoltenVK, version fijada)
+        if: steps.vulkan-cache-ios.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"
+          V="${VULKAN_SDK_VERSION}"
+          retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
+            "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
+          unzip -q /tmp/vulkan-sdk.zip -d /tmp
+          APP="/tmp/vulkansdk-macOS-${V}.app"
+          "$APP/Contents/MacOS/vulkansdk-macOS-${V}" \
+            --root "$HOME/VulkanSDK/${V}" --accept-licenses \
+            --default-answer --confirm-command install
+          rm -rf "$APP" /tmp/vulkan-sdk.zip
+          test -d "$HOME/VulkanSDK/${V}" || { echo "::error::El SDK no quedo instalado en ~/VulkanSDK/${V}"; exit 1; }
+
+      # Se comprueba ANTES de compilar (una hora de build) que existe exactamente el
+      # fichero que detect_mvk exige. Si falta, mejor parar en 2 s que descubrirlo en Xcode.
+      - name: Assert MoltenVK is present for iOS
+        run: |
+          set -euo pipefail
+          V="${VULKAN_SDK_VERSION}"
+          FOUND=""
+          for p in "$HOME/VulkanSDK/${V}/MoltenVK/MoltenVK.xcframework" \
+                   "$HOME/VulkanSDK/${V}/macOS/lib/MoltenVK.xcframework"; do
+            if [ -f "$p/ios-arm64/libMoltenVK.a" ]; then FOUND="$p"; break; fi
+          done
+          if [ -z "$FOUND" ]; then
+            echo "::error::No se encontro ios-arm64/libMoltenVK.a bajo ~/VulkanSDK/${V}."
+            echo "::error::detect_mvk devolveria \"\" y el bundle se empaquetaria SIN MoltenVK,"
+            echo "::error::en silencio y con el build en verde. Arbol encontrado:"
+            find "$HOME/VulkanSDK/${V}" -maxdepth 4 -name 'MoltenVK.xcframework' 2>/dev/null || true
+            exit 1
+          fi
+          echo "MoltenVK OK en $FOUND"
+          echo "MVK_ROOT=$HOME/VulkanSDK/${V}" >> "$GITHUB_ENV"
 
       # generate_bundle=yes ensambla el proyecto Xcode y empaqueta bin/godot_ios.zip
       # con libgodot.ios.release.xcframework dentro (lo que espera el export plugin)
+      # vulkan_sdk_path se pasa EXPLICITO: no se depende de que el instalador de LunarG
+      # haya dejado symlinks en /usr/local, que es lo que miran las rutas por defecto.
       - name: Build iOS Release Template + Bundle
         run: |
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 lto=full generate_bundle=yes $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+            arch=arm64 lto=full generate_bundle=yes \
+            vulkan_sdk_path="$MVK_ROOT" $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
+
+      # Fail-closed: el zip DEBE traer MoltenVK.xcframework. Sin esto, la unica
+      # senal de que algo fue mal llega meses despues al abrir el proyecto en Xcode.
+      - name: Verify MoltenVK ended up inside the bundle
+        run: |
+          set -euo pipefail
+          cd godot
+          Z=$(find bin -maxdepth 1 -name "godot_ios*.zip" -print -quit)
+          test -n "$Z" || { echo "::error::No se genero ningun godot_ios*.zip"; exit 1; }
+          if ! unzip -l "$Z" | grep -q 'MoltenVK\.xcframework/ios-arm64/libMoltenVK\.a'; then
+            echo "::error::El bundle de iOS NO contiene MoltenVK.xcframework/ios-arm64/libMoltenVK.a."
+            echo "::error::detect_mvk no lo encontro y platform_methods.py lo omitio sin avisar."
+            echo "::error::El .xcodeproj generado SI lo referencia -> no compilara en Xcode."
+            unzip -l "$Z" | grep -i moltenvk || echo "  (ninguna entrada MoltenVK en el zip)"
+            exit 1
+          fi
+          echo "  ✅ MoltenVK.xcframework presente en el bundle"
 
       - name: Rename to canonical ios.zip
         run: |
@@ -859,8 +1110,8 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
             echo "Build profile injected"
           fi
 
@@ -933,7 +1184,7 @@ jobs:
           scons platform=web target=template_release production=yes \
             threads=no lto=full \
             optimize=size_extra use_closure_compiler=yes \
-            $BP jobs=$(nproc) 2>&1
+            $BP num_jobs=$(nproc) 2>&1
 
       # Comprobacion de que las optimizaciones se aplicaron de verdad. Sin esto,
       # si Emscripten rechaza el closure compiler (o si un dia size_extra deja de
@@ -1000,9 +1251,9 @@ jobs:
         run: |
           set -euo pipefail
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
-            echo "Build profile inyectado: ${{ env.BUILD_PROFILE }}"
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
+            echo "Build profile inyectado: ${BUILD_PROFILE}"
           else
             echo "Sin build profile — se compila el engine completo"
           fi
@@ -1022,8 +1273,10 @@ jobs:
       #                 chocar con el límite de 6 h por job es alto.
       # mem/cpu         El runner tiene 16 GB y 4 vCPU. 6144 MB (el default de la acción)
       #                 se queda corto para 4 g++ en paralelo sobre Godot.
-      # evdev-proto     Instalado por si algún día se reactiva sdl=yes (aporta
-      #                 <linux/input.h> en /usr/local/include).
+      # evdev-proto     NECESARIO, no opcional. Con wayland=yes,
+      #                 platform/linuxbsd/wayland/wayland_thread.cpp:39-41 hace
+      #                 #include <dev/evdev/input-event-codes.h> bajo __FreeBSD__.
+      #                 Ese header lo aporta este paquete: quitarlo rompe el build.
       - name: Build inside FreeBSD VM
         uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d  # v1
         with:
@@ -1045,7 +1298,7 @@ jobs:
             [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
             scons platform=linuxbsd target=template_release production=yes \
               arch=x86_64 use_llvm=no use_static_cpp=no sdl=no lto=none \
-              $BP jobs=$(sysctl -n hw.ncpu) 2>&1
+              $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
             ls -la bin/
             # El copyback rsyncea TODO el workspace. Sin limpiar los objetos, son varios
             # GB de .o cruzando la red virtual por nada.
@@ -1111,9 +1364,9 @@ jobs:
         run: |
           set -euo pipefail
           cp project/custom.py godot/custom.py
-          if [ -n "${{ env.BUILD_PROFILE }}" ] && [ -f "project/${{ env.BUILD_PROFILE }}" ]; then
-            cp "project/${{ env.BUILD_PROFILE }}" godot/profile.gdbuild
-            echo "Build profile inyectado: ${{ env.BUILD_PROFILE }}"
+          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
+            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
+            echo "Build profile inyectado: ${BUILD_PROFILE}"
           else
             echo "Sin build profile — se compila el engine completo"
           fi
@@ -1158,7 +1411,7 @@ jobs:
             scons platform=linuxbsd target=template_release production=yes \
               arch=x86_64 CC=cc CXX=c++ \
               use_llvm=no use_static_cpp=no wayland=no sdl=no lto=none \
-              $BP jobs=$(sysctl -n hw.ncpuonline) 2>&1
+              $BP num_jobs=$(sysctl -n hw.ncpuonline) 2>&1
             ls -la bin/
             find . -name '*.o' -delete
             find . -name '*.os' -delete

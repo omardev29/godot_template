@@ -67,6 +67,16 @@ jobs:
       web_included: ${{ steps.resolve.outputs.web_included }}
       ci_image: ${{ steps.resolve.outputs.ci_image }}
     steps:
+      # export.yml es el camino CALIENTE: corre en cada tag. El lint son ~2 s y evita
+      # publicar una release construida por un workflow con un fallo de la familia que
+      # ya nos mordio (ver .github/scripts/lint-workflows.py).
+      - name: Checkout (para el lint de workflows)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: Lint workflows
+        shell: bash
+        run: python3 .github/scripts/lint-workflows.py .github/workflows
+
       - name: Resolve variables
         id: resolve
         shell: pwsh
@@ -76,10 +86,15 @@ jobs:
         # cadena e inyectar comandos. Por env es solo un dato.
         env:
           REF_NAME: ${{ github.ref_name }}
+          # Mismo motivo que REF_NAME: en pwsh, "$( )" dentro de comillas dobles se
+          # evalua, asi que interpolar un input aqui era ejecutable.
+          REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
+          VER_IN: ${{ inputs.godot_version || vars.GODOT_VERSION || '4.7-stable' }}
+          PRESETS_IN: ${{ inputs.export_presets || 'all' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
-          $ver = "${{ inputs.godot_version || vars.GODOT_VERSION || '4.7-stable' }}"
+          $repo = $env:REPO_IN
+          $ver = $env:VER_IN
           if ([string]::IsNullOrEmpty($repo)) {
             Write-Host "::error::GODOT_CUSTOM_REPO not set."
             Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"
@@ -109,7 +124,7 @@ jobs:
           # Docker exige el nombre del repositorio en MINUSCULAS. Como esto es un
           # template, un owner con mayusculas (ej. "OmarCH") romperia todos los
           # jobs con container. ToLower() lo normaliza.
-          $img = "${{ env.CI_IMAGE }}".ToLower()
+          $img = "$env:CI_IMAGE".ToLower()
 
           $all = @(
             @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
@@ -128,7 +143,7 @@ jobs:
             @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64'; container=$img }
           )
 
-          $sel = "${{ inputs.export_presets || 'all' }}"
+          $sel = $env:PRESETS_IN
           if ($sel.Trim().ToLower() -eq 'all') {
             $m = $all
           } else {
@@ -190,11 +205,16 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
+          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
+          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
           set -uo pipefail
           source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
-          repo="${{ needs.resolve-config.outputs.custom_repo }}"
-          tag="engine-${{ needs.resolve-config.outputs.godot_version }}"
+          repo="$CUSTOM_REPO"
+          tag="engine-$GODOT_VER"
           bin_name="${{ matrix.godot_bin }}"
           echo "Descargando editor de $repo release $tag (patron: *$bin_name*)"
 
@@ -214,8 +234,11 @@ jobs:
       - name: Fail if editor not found
         if: steps.download_engine.outputs.status != 'ok'
         shell: bash
+        env:
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
-          echo "::error::No se encontro el editor custom en ${{ needs.resolve-config.outputs.custom_repo }}, tag engine-${{ needs.resolve-config.outputs.godot_version }}"
+          echo "::error::No se encontro el editor custom en $CUSTOM_REPO, tag engine-$GODOT_VER"
           echo "::error::Ejecuta antes build_engine.yml en godot_custom."
           echo "::error::Si usas un PAT, comprueba que tiene permiso de lectura sobre ese repo."
           exit 1
@@ -226,10 +249,15 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
+          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
+          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
-          ver="${{ needs.resolve-config.outputs.godot_version }}"   # e.g. 4.7-stable
+          ver="$GODOT_VER"                                          # e.g. 4.7-stable
           ver_dir="${ver//-/.}"                                     # Godot espera 4.7.stable, no 4.7-stable
-          repo="${{ needs.resolve-config.outputs.custom_repo }}"
+          repo="$CUSTOM_REPO"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             tpl_dir="$HOME/Library/Application Support/Godot/export_templates/$ver_dir"
           else
@@ -321,10 +349,15 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
+          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
+          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
           set -euo pipefail
-          ver="${{ needs.resolve-config.outputs.godot_version }}"
-          repo="${{ needs.resolve-config.outputs.custom_repo }}"
+          ver="$GODOT_VER"
+          repo="$CUSTOM_REPO"
 
           if ! gh release download "engine-$ver" --repo "$repo" \
                --pattern "godot-secure-fingerprint.txt" --output engine_secure_fingerprint.txt 2>/dev/null; then
@@ -432,6 +465,32 @@ jobs:
           mv export_presets.cfg.new export_presets.cfg
           echo "Inyectado en el preset '${{ matrix.preset }}':"
           grep -n "custom_template/release=\"$TPL\"" export_presets.cfg
+
+      # iOS aborta el export si application/app_store_team_id esta VACIO, y lo hace
+      # ANTES del early-return de export_project_only:
+      #   editor_export_platform_apple_embedded.cpp:1674-1675
+      #     String team_id = p_preset->get("application/app_store_team_id");
+      #     ERR_FAIL_COND_V_MSG(team_id.length() == 0, ERR_CANT_OPEN, ...);
+      #   ...y el `if (export_project_only) return OK;` esta en la linea 2115.
+      # 1674 < 2115, asi que exportar "solo el proyecto Xcode" NO esquiva la guarda.
+      #
+      # La guarda solo mira la LONGITUD, no que el ID sea valido, y con
+      # export_project_only=true no se firma nada. Un placeholder basta para pasar.
+      # Se inyecta en runtime y no se commitea para que el preset siga limpio: quien
+      # abra el proyecto en local y tenga cuenta de Apple pone el suyo de verdad.
+      - name: Inject iOS placeholder team ID
+        if: matrix.preset == 'iOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -q '^application/app_store_team_id="[^"]\+"' export_presets.cfg; then
+            echo "El preset ya trae un team ID real; no se toca."
+          else
+            sed -i 's|^application/app_store_team_id=.*|application/app_store_team_id="CIPLACEHOLDER"|' export_presets.cfg
+            grep -n '^application/app_store_team_id=' export_presets.cfg | sed 's/^/  /'
+            echo "::warning::Se inyecto un team ID placeholder para poder exportar el proyecto Xcode."
+            echo "::warning::El proyecto NO esta firmado: al abrirlo en Xcode hay que poner tu team ID real."
+          fi
 
       - name: Export ${{ matrix.name }}
         shell: bash

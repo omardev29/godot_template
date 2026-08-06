@@ -140,10 +140,21 @@ jobs:
 
           # Guard: sin artifacts, todas las comprobaciones se "saltarían" y el job
           # pasaría en verde sin haber verificado nada. Eso es peor que fallar.
-          NART=$(find artifacts -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+          # Se exige el patron 'game-*', no "algun directorio". En el modo manual
+          # (workflow_dispatch con run_id) se puede apuntar sin querer a un run de OTRO
+          # workflow: bajarian sus artifacts, habria directorios de sobra, NART seria > 0
+          # y el nivel 1 pasaria en verde tras "verificar" cero ficheros de juego.
+          NART=$(find artifacts -mindepth 1 -maxdepth 1 -type d -name 'game-*' 2>/dev/null | wc -l)
+          NANY=$(find artifacts -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
           if [ "$NART" -eq 0 ]; then
-            echo "::error::No hay ningún artifact de juego que verificar."
-            echo "::error::¿Falló export-game por completo, o el sufijo de versión '$V' no coincide?"
+            echo "::error::No hay ningún artifact 'game-*' que verificar."
+            if [ "$NANY" -gt 0 ]; then
+              echo "::error::Sí se descargaron $NANY directorio(s), pero ninguno es un artifact"
+              echo "::error::de juego. ¿El run_id apunta a otro workflow? Contenido:"
+              find artifacts -mindepth 1 -maxdepth 1 -type d | sed 's|artifacts/|    |'
+            else
+              echo "::error::¿Falló export-game por completo, o el sufijo de versión '$V' no coincide?"
+            fi
             exit 1
           fi
           echo "Artifacts encontrados ($NART):"
@@ -192,10 +203,35 @@ jobs:
           for a in "game-linux-$V:game-linux.x86_64" "game-linux-arm64-$V:game-linux-arm64.arm64"; do
             art="${a%%:*}"; pat="${a##*:}"
             if f=$(find_in "$art" "$pat") && [ -n "$f" ]; then
-              MAX=$(readelf -W --dyn-syms "$f" 2>/dev/null \
+
+              # UPX sustituye el ELF por un stub con un cargador propio: desaparecen
+              # .dynsym y .gnu.version_r, asi que `readelf --dyn-syms` no devuelve NADA.
+              # Sin descomprimir primero, MAX quedaba vacio y el chequeo daba PASS por
+              # la rama "sin simbolos versionados" -- y como la politica UPX por defecto
+              # es linux-bsd, el binario de Linux SIEMPRE llega empaquetado. O sea que la
+              # comprobacion que justifica todo el toolchain buildroot no comprobaba nada.
+              TARGET="$f"; TMPD=""
+              if command -v upx >/dev/null 2>&1 && upx -l "$f" >/dev/null 2>&1; then
+                TMPD=$(mktemp -d); cp "$f" "$TMPD/bin"
+                if upx -d "$TMPD/bin" >/dev/null 2>&1; then
+                  TARGET="$TMPD/bin"
+                  echo "  ($art venía empaquetado con UPX; se analiza la copia descomprimida)"
+                else
+                  bad "$art: empaquetado con UPX y 'upx -d' falla → no se puede verificar glibc."
+                  rm -rf "$TMPD"; continue
+                fi
+              fi
+
+              MAX=$(readelf -W --dyn-syms "$TARGET" 2>/dev/null \
                     | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
+              [ -n "$TMPD" ] && rm -rf "$TMPD"
+
               if [ -z "$MAX" ]; then
-                ok "$art: sin símbolos versionados de glibc"
+                # Un ejecutable de Godot enlaza siempre contra libc. Cero simbolos
+                # versionados significa que no se pudo leer el ELF (empaquetado, cifrado,
+                # truncado), no que sea maximamente compatible. Fallar, no aprobar.
+                bad "$art: 0 símbolos versionados de glibc. Un binario de Godot SIEMPRE"
+                bad "       enlaza contra libc → el ELF no es legible (¿empaquetado o corrupto?)."
               elif [ "$(printf '%s\n%s\n' "$MAX" "$GLIBC_CEIL" | sort -V | tail -1)" = "$GLIBC_CEIL" ]; then
                 ok "$art: glibc máx $MAX (≤ $GLIBC_CEIL → Ubuntu 22.04+, Debian 12+, RHEL 9+)"
               else
@@ -283,6 +319,14 @@ jobs:
     needs: static-checks
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    # Solo los legs marcados `soft: true` en la matriz toleran fallo (hoy: Linux ARM64,
+    # cuyo tipo de runner puede no existir en el repo destino). Los demas siguen siendo
+    # bloqueantes. `matrix.soft` no esta definido en el resto de entradas, asi que la
+    # expresion evalua a '' -> falso, que es lo que se quiere.
+    # OJO: continue-on-error hace que `needs.<job>.result` valga 'success' aunque el job
+    # haya fallado; si algun dia algo depende de boot-test, tendra que mirar
+    # needs.boot-test.outputs, no el result.
+    continue-on-error: ${{ matrix.soft == true }}
     # Red de seguridad por si no hubiera `timeout` disponible en el runner: sin este
     # limite, un juego colgado se comeria las 6 h por defecto del job.
     timeout-minutes: 20
@@ -302,6 +346,13 @@ jobs:
             container: ''          # la imagen de CI es amd64: en ARM se usa el runner directo
             artifact: game-linux-arm64
             bin: game-linux-arm64.arm64
+            # Unico leg de la matriz que depende de un tipo de runner que puede no
+            # existir en el repo destino. ubuntu-24.04-arm es gratis e ilimitado en
+            # repos PUBLICOS, pero en uno PRIVADO sin el plan que incluye runners ARM
+            # el leg se queda encolado o falla, y con el se cae el run entero aunque
+            # las 9 plataformas restantes esten perfectas. Se marca tolerante: la
+            # cobertura ARM es deseable, no un requisito para publicar.
+            soft: true
           - name: Windows x86_64
             os: windows-2022
             container: ''          # Windows no soporta contenedores Linux
@@ -505,21 +556,45 @@ jobs:
           fi
 
           echo "El binario SÍ está empaquetado con UPX. Probando la versión descomprimida..."
-          cp "$BIN" /tmp/unpacked.bin
-          if ! upx -d /tmp/unpacked.bin >/dev/null 2>&1; then
+
+          # Se copia el DIRECTORIO ENTERO, no solo el binario. Godot resuelve el
+          # paquete de datos como "<basename-del-ejecutable>.pck" en la MISMA carpeta
+          # (main/main.cpp -> ProjectSettings::setup(), que prueba exe_path/<name>.pck).
+          # Copiar el binario suelto a /tmp/unpacked.bin rompia las dos cosas a la vez
+          # -- carpeta distinta Y basename distinto -- asi que la prueba "sin UPX"
+          # fallaba SIEMPRE por falta de .pck, y el diagnostico concluia en todos los
+          # casos que UPX no era la causa. Es decir: exculpaba a UPX pasara lo que pasara,
+          # que es exactamente lo contrario de lo que este paso existe para averiguar.
+          BIN_DIR=$(cd "$(dirname "$BIN")" && pwd)
+          BIN_NAME=$(basename "$BIN")
+          WORK=$(mktemp -d)
+          cp -a "$BIN_DIR/." "$WORK/"
+          UNPACKED="$WORK/$BIN_NAME"
+
+          if ! upx -d "$UNPACKED" >/dev/null 2>&1; then
             echo "::warning::No se pudo descomprimir con 'upx -d'; el empaquetado podría estar corrupto."
-            exit 0
+            rm -rf "$WORK"; exit 0
           fi
-          chmod +x /tmp/unpacked.bin
+          chmod +x "$UNPACKED"
+
+          # Si al lado no hay .pck la comparacion no vale de nada: el binario
+          # descomprimido fallaria por falta de datos y volveriamos al falso
+          # "UPX no era la causa". Mejor decirlo que fingir un resultado.
+          if ! ls "$WORK"/*.pck >/dev/null 2>&1 && ! ls "$WORK"/*.zip >/dev/null 2>&1; then
+            echo "::warning::No hay .pck junto al binario; puede venir embebido (embed_pck)."
+            echo "::warning::Si el .pck va EMBEBIDO, UPX es sospechoso principal: rompe el"
+            echo "::warning::offset que fixup_embedded_pck escribe en la cabecera del ejecutable."
+          fi
 
           if command -v timeout >/dev/null 2>&1;   then TC="timeout 180"
           elif command -v gtimeout >/dev/null 2>&1; then TC="gtimeout 180"
           else TC=""; fi
 
-          set +e
-          $TC /tmp/unpacked.bin --headless --quit-after "${FRAMES}" --verbose > boot-unpacked.log 2>&1
+          # Se ejecuta con cwd dentro de $WORK para que la resolucion de rutas
+          # relativas sea identica a la del intento original.
+          ( cd "$WORK" && $TC "./$BIN_NAME" --headless --quit-after "${FRAMES}" --verbose ) \
+            > boot-unpacked.log 2>&1
           rc2=$?
-          set -e
 
           echo "───── salida SIN upx (últimas 40 líneas) ─────"
           tail -40 boot-unpacked.log
@@ -535,6 +610,7 @@ jobs:
             echo "::warning::UPX NO es la causa: descomprimido también falla (código $rc2)."
             echo "::warning::El problema está en el juego o en el template, no en la compresión."
           fi
+          rm -rf "$WORK"
 
       - name: Upload UPX diagnosis log
         if: always()
@@ -597,11 +673,39 @@ jobs:
           release: '15.0'
           usesh: true
           copyback: false
+          # `usesh: true` ejecuta esto con /bin/sh, NO bash: no hay `pipefail`. Con
+          # `cmd 2>&1 | tail -60` el estado del pipeline es el de tail (siempre 0), asi
+          # que el binario podia abortar y el paso salia VERDE. Y `set -e` no salva:
+          # para -e el pipeline entero devolvio 0.
+          # Tampoco vale invocar scan_boot_log.sh: es bash (arrays, pipefail) y las VMs
+          # de FreeBSD/OpenBSD no traen bash. Por eso el analisis va inline en POSIX sh.
           run: |
             set -e
             BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
-            "$BIN" --headless --quit-after 300 --verbose 2>&1 | tail -60
+            LOG=/tmp/boot.log
+            set +e
+            "$BIN" --headless --quit-after 300 --verbose > "$LOG" 2>&1
+            rc=$?
+            set -e
+            echo "───── ultimas 60 lineas ─────"
+            tail -60 "$LOG"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::${{ matrix.name }}: el binario salio con codigo $rc"
+              exit "$rc"
+            fi
+            # Salir con 0 no basta: tras un SCRIPT ERROR Godot sigue corriendo con la
+            # escena rota, completa los 300 frames y termina limpiamente.
+            FATAL='SCRIPT ERROR:|USER ERROR:|Failed to load resource|No loader found for resource|Can.t open file|Cannot open file|Failed to load script|Parse Error:|Compile Error:|Failed to instantiate scene|Cannot instantiate|Resource file not found|core dumped|Segmentation fault|Bus error|Abort trap'
+            if grep -qE "$FATAL" "$LOG"; then
+              echo "::error::${{ matrix.name }}: patron fatal en el log pese a exit 0"
+              grep -nE "$FATAL" "$LOG" | head -10
+              exit 1
+            fi
+            LINES=$(wc -l < "$LOG")
+            [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
+            echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
 
       - name: Boot test inside OpenBSD VM
         if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success'
@@ -610,11 +714,33 @@ jobs:
           release: '7.9'
           usesh: true
           copyback: false
+          # Mismo motivo que en el bloque de FreeBSD: /bin/sh sin pipefail hacia que
+          # `| tail -60` se tragase el codigo de salida del juego. Ver alli el detalle.
           run: |
             set -e
             BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
-            "$BIN" --headless --quit-after 300 --verbose 2>&1 | tail -60
+            LOG=/tmp/boot.log
+            set +e
+            "$BIN" --headless --quit-after 300 --verbose > "$LOG" 2>&1
+            rc=$?
+            set -e
+            echo "───── ultimas 60 lineas ─────"
+            tail -60 "$LOG"
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::${{ matrix.name }}: el binario salio con codigo $rc"
+              exit "$rc"
+            fi
+            FATAL='SCRIPT ERROR:|USER ERROR:|Failed to load resource|No loader found for resource|Can.t open file|Cannot open file|Failed to load script|Parse Error:|Compile Error:|Failed to instantiate scene|Cannot instantiate|Resource file not found|core dumped|Segmentation fault|Bus error|Abort trap'
+            if grep -qE "$FATAL" "$LOG"; then
+              echo "::error::${{ matrix.name }}: patron fatal en el log pese a exit 0"
+              grep -nE "$FATAL" "$LOG" | head -10
+              exit 1
+            fi
+            LINES=$(wc -l < "$LOG")
+            [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
+            echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
 
   # ───────────────────────────────────────────────────────────────────────────
   # NIVEL 2c — Web: cargar el juego en un navegador headless de verdad.

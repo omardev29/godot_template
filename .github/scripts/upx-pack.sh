@@ -54,8 +54,16 @@ set -uo pipefail
 OUT_DIR="${1:?uso: upx-pack.sh <directorio> <plataforma>}"
 PLATFORM="${2:?uso: upx-pack.sh <directorio> <plataforma>}"
 
-# Límite de UPX: UPX_RSIZE_MAX_MEM = 768 MiB. Se deja margen a 600 MB porque el
-# consumo real durante la compresión llega a ~9/8 de DOS copias del fichero.
+# Límite de 600 MB: es una protección de la RAM del RUNNER, no un límite de UPX.
+# (Antes este comentario afirmaba que UPX aborta por encima de 768 MiB por un
+# UPX_RSIZE_MAX_MEM; se comprobó con upx-ucl y no es cierto: ni el manual lo
+# documenta ni el binario se comporta así. El dato era falso.)
+# Lo que sí se midió: comprimir con --best --lzma consume del orden de 13x el tamaño
+# del fichero en RSS. Un runner estándar de GitHub tiene 16 GB, así que a 600 MB el
+# pico ronda los 7-8 GB y todavía queda aire. Por encima, el riesgo es que el kernel
+# mate el proceso (OOM) a mitad de la compresión.
+# Da igual el motivo exacto para la seguridad del script: si UPX falla o se lo cargan,
+# el fichero .orig se restaura y se sigue (ver el bloque de verificación de abajo).
 MAX_BYTES=$((600 * 1024 * 1024))
 
 case "$PLATFORM" in
@@ -99,7 +107,8 @@ while IFS= read -r -d '' f; do
 
   if [ "$size" -gt "$MAX_BYTES" ]; then
     echo "  ⏭️  $base ($human) — por encima del límite de $((MAX_BYTES/1048576)) MB, se omite."
-    echo "      UPX aborta por encima de 768 MiB (UPX_RSIZE_MAX_MEM); el margen es a propósito."
+    echo "      Es un tope de RAM del runner (~13x el tamaño en RSS con --best --lzma),"
+    echo "      no un límite de UPX. El binario se publica sin comprimir, que es correcto."
     skipped=$((skipped+1))
     continue
   fi

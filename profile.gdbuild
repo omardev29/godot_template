@@ -157,7 +157,6 @@
 		"RichTextEffect",
 		"RigidBody2D",
 		"SceneReplicationConfig",
-		"Script",
 		"SegmentShape2D",
 		"SeparationRayShape2D",
 		"Shader",

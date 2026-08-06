@@ -56,8 +56,13 @@ jobs:
     steps:
       - name: Skip if not selected
         id: gate
+        env:
+          # `image` es un choice, pero la API de workflow_dispatch acepta cualquier
+          # cadena: el desplegable no es una validacion del lado del servidor.
+          IMAGE_SEL: ${{ inputs.image }}
+          MATRIX_SEL: ${{ matrix.selector }}
         run: |
-          if [ "${{ inputs.image }}" = "both" ] || [ "${{ inputs.image }}" = "${{ matrix.selector }}" ]; then
+          if [ "$IMAGE_SEL" = "both" ] || [ "$IMAGE_SEL" = "$MATRIX_SEL" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -80,9 +85,17 @@ jobs:
       - name: Build image
         if: steps.gate.outputs.run == 'true'
         env:
-          IMG: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          OWNER_RAW: ${{ github.repository_owner }}
+          IMG_NAME: ${{ matrix.name }}
         run: |
           set -euo pipefail
+          # GHCR SOLO acepta nombres de imagen en minusculas. `github.repository_owner`
+          # conserva las mayusculas del usuario ("OmarCH"), asi que construir la
+          # referencia tal cual da "invalid reference format" y revienta el paso 1 del
+          # README. El consumidor (export.yml) ya normalizaba con .ToLower(); el
+          # productor no lo hacia. Se normaliza aqui tambien para que ambos coincidan.
+          OWNER=$(printf '%s' "$OWNER_RAW" | tr '[:upper:]' '[:lower:]')
+          IMG="ghcr.io/${OWNER}/${IMG_NAME}"
           # El Dockerfile trae una autocomprobacion al final: si alguna herramienta
           # no quedo utilizable, el build falla aqui y la imagen no llega a publicarse.
           docker build \
@@ -98,9 +111,17 @@ jobs:
       - name: Push and report digest
         if: steps.gate.outputs.run == 'true' && inputs.push
         env:
-          IMG: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          OWNER_RAW: ${{ github.repository_owner }}
+          IMG_NAME: ${{ matrix.name }}
         run: |
           set -euo pipefail
+          # GHCR SOLO acepta nombres de imagen en minusculas. `github.repository_owner`
+          # conserva las mayusculas del usuario ("OmarCH"), asi que construir la
+          # referencia tal cual da "invalid reference format" y revienta el paso 1 del
+          # README. El consumidor (export.yml) ya normalizaba con .ToLower(); el
+          # productor no lo hacia. Se normaliza aqui tambien para que ambos coincidan.
+          OWNER=$(printf '%s' "$OWNER_RAW" | tr '[:upper:]' '[:lower:]')
+          IMG="ghcr.io/${OWNER}/${IMG_NAME}"
           docker push "${IMG}:4.7"
           docker push "${IMG}:${{ github.sha }}"
 
