@@ -36,6 +36,15 @@ R3_PAT = re.compile(r"runs-on:\s*\[?\s*['\"]?(ubuntu|windows|macos)-latest")
 R4_PAT = re.compile(r"uses:\s*([A-Za-z0-9._-]+/[A-Za-z0-9._/-]+)@([A-Za-z0-9._-]+)")
 R4_SHA = re.compile(r"^[0-9a-f]{40}$")
 
+# R7  Sustitucion de comando con tuberia a head/tail:  VAR=$(cmd | head -N)
+#     Es el patron mas peligroso de la familia de R5. Con `set -o pipefail`, head
+#     cierra la tuberia en cuanto tiene sus N lineas, el productor recibe SIGPIPE y
+#     pipefail propaga 141 como estado del pipeline; con `set -e`, el paso muere. Y
+#     falla o no segun si el productor termino de escribir antes de que head saliera:
+#     un fallo INTERMITENTE, que es lo peor que le puede pasar a un CI.
+#     Alternativas: `find -print -quit`, o capturar todo y recortar con ${v%%$'\n'*}.
+R7_PAT = re.compile(r"=\s*\$\((?![^)]*\bhead1\b)[^)]*\|\s*(head|tail)\b")
+
 # R6  Interpolacion de `env.X` dentro de un `run:`. No hace falta NUNCA: las variables
 #     del bloque `env:` (de workflow, job o paso) ya vienen exportadas al shell, asi que
 #     "$X" / "$env:X" lee lo mismo sin pasar por la sustitucion textual. Y varias de esas
@@ -106,6 +115,9 @@ def main(root):
 
             if inrun[idx] and R5_PAT.search(line):
                 violations.append((f, n, "R5", "'| tail'/'| head' enmascara el exit code del comando", stripped))
+
+            if inrun[idx] and R7_PAT.search(line):
+                violations.append((f, n, "R7", "VAR=$(cmd | head/tail) puede fallar por SIGPIPE con pipefail; captura y recorta", stripped))
 
             if inrun[idx] and R6_PAT.search(line):
                 violations.append((f, n, "R6", "interpolacion de env.X dentro de run:: usa \"$X\" (bash) o ${env:X} (pwsh)", stripped))

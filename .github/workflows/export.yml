@@ -41,12 +41,15 @@ permissions:
 # referencia a la imagen de CI, que necesita estar en un unico sitio editable.
 env:
   # Imagen con todo horneado (gh, JDK, SDK de Android, Node+Playwright, libs de
-  # runtime). La construye .github/workflows/docker-images.yml. Gracias a ella los
+  # runtime). La construye docker-images.yml del repo PUBLICO godot-ci-images (esta
+  # separado para no gastar cuota de minutos de este repo privado; la referencia
+  # ghcr.io/<owner>/... es identica desde ambos). Gracias a ella los
   # jobs de Linux NO ejecutan apt-get, npm install ni sdkmanager: esos pasos eran
   # la causa principal de fallos transitorios.
   #
   # RECOMENDADO tras el primer build: sustituir el tag por el digest que imprime
-  # docker-images.yml en su resumen. Un tag se puede mover; un digest no, y es lo
+  # docker-images.yml (repo godot-ci-images) en su resumen. Un tag se puede mover;
+  # un digest no, y es lo
   # que garantiza que dos ejecuciones separadas en el tiempo usen los mismos bytes.
   #   CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:<digest>
   CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7

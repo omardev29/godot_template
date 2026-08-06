@@ -681,7 +681,9 @@ jobs:
           # de FreeBSD/OpenBSD no traen bash. Por eso el analisis va inline en POSIX sh.
           run: |
             set -e
-            BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            # `-print -quit` en vez de `| head -1`: sin tuberia no hay SIGPIPE ni
+            # estado de salida enmascarado por head. Mismo resultado, una sola pieza.
+            BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log
@@ -718,7 +720,9 @@ jobs:
           # `| tail -60` se tragase el codigo de salida del juego. Ver alli el detalle.
           run: |
             set -e
-            BIN=$(find game -type f -name '${{ matrix.bin }}' | head -1)
+            # `-print -quit` en vez de `| head -1`: sin tuberia no hay SIGPIPE ni
+            # estado de salida enmascarado por head. Mismo resultado, una sola pieza.
+            BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log

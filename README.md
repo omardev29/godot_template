@@ -421,24 +421,42 @@ Los de siempre, en el repo donde vivan los workflows:
 - Secret `GODOT_CUSTOM_TOKEN` = tu PAT fine-grained  *(§2 más arriba)*
 - `Settings > Pages > Source: GitHub Actions`  *(solo si exportas a Web)*
 
-### Paso 1 — Construir la imagen de CI
+### Paso 1 — Construir las imágenes de CI
 
-Esto es lo nuevo. La imagen lleva horneadas las herramientas que antes se instalaban en
-cada ejecución.
+**Las imágenes viven en otro repositorio: [`godot-ci-images`](../godot_ci_images).**
+Es público a propósito (minutos de Actions gratis e ilimitados, y los paquetes GHCR se
+descargan sin credenciales), mientras que este repo es privado. Nada se rompe por eso: la
+referencia se compone con `github.repository_owner`, que es el mismo usuario en ambos, así
+que `ghcr.io/tu-user/godot-ci-export:4.7` es idéntica se publique desde donde se publique.
+
+En **ese** repo:
 
 ```
 Actions → "Build CI Docker Images" → Run workflow
-    image: export          ← empieza solo por esta
+    image: both            ← las dos
     push:  ✅ (marcado)
 ```
 
-Tarda ~10-15 minutos. **No hay que instalar Docker en tu máquina**: se construye en el
-runner de GitHub.
+Tarda ~40-60 minutos las dos juntas. **No hay que instalar Docker en tu máquina**: se
+construyen en el runner de GitHub.
 
-> ¿Por qué `export` y no `both`? `godot-ci-export` (~2 GB) la usan `export.yml` y
-> `tests.yml`, que corren en cada tag. `godot-ci-build` (~7 GB) solo la usa
-> `build_templates.yml`, que con Godot 4.7 congelado casi no se ejecuta. Constrúyela más
-> adelante si te hace falta.
+> **Empieza por `both`, no por `export`.** Son dos imágenes con propósitos distintos:
+>
+> | Imagen | Tamaño | Para qué | Cuándo la necesitas |
+> |---|---|---|---|
+> | `godot-ci-export` | ~2,4 GB | `export.yml` + `tests.yml` | En **cada tag**. Es el camino caliente |
+> | `godot-ci-build` | ~7 GB | Compilar los export templates | **La primera vez**, antes que nada |
+>
+> Si aún no has ejecutado `build_templates.yml` —que es el caso si acabas de clonar—
+> **la que necesitas primero es `build`**: sin export templates compilados no hay nada
+> que exportar, así que `godot-ci-export` no te sirve todavía de nada.
+
+> **Nota sobre `godot-ci-build`:** hoy la imagen se construye pero **`build_templates.yml`
+> todavía no declara `container:` con ella**, así que los jobs siguen instalando sus SDK
+> por su cuenta. Funciona, solo que sin el ahorro de fragilidad. Los pasos exactos para
+> cablearla están en el README de `godot-ci-images`, sección *"Cablear la imagen de
+> build"*: no basta con añadir la línea, porque los jobs referencian los SDK en `$PWD` y
+> en la imagen viven en `/opt/buildroot`.
 
 ### Paso 2 — Copiar el digest y pegarlo
 
@@ -449,14 +467,12 @@ container:
   image: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4e5f6...
 ```
 
-Coge esa línea `ghcr.io/...@sha256:...` completa y **sustituye el valor de `CI_IMAGE`** en
-tres sitios:
+Coge esa línea `ghcr.io/...@sha256:...` completa y sustituye el valor de `CI_IMAGE` en
+**un solo sitio**:
 
 | Archivo | Línea a cambiar |
 |---|---|
 | `.github/workflows/export.yml` | `CI_IMAGE:` (bloque `env:`, arriba del todo) |
-| `.github/workflows/tests.yml` | `CI_IMAGE:` (bloque `env:`) |
-| `.github/workflows/tests.yml` | el `container:` de la entrada *Linux x86_64* en `boot-test` |
 
 De:
 ```yaml
@@ -466,6 +482,14 @@ A:
 ```yaml
 CI_IMAGE: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4...
 ```
+
+> **Solo un sitio, no tres.** `tests.yml` no tiene `CI_IMAGE` en su `env:`: recibe la
+> imagen por el input `ci_image` que le pasa `export.yml`, y sus `container:` la leen de
+> ahí. Es deliberado — `jobs.<id>.container` **no admite el contexto `env`**, y si se usa,
+> la expresión evalúa a cadena vacía y el job corre en el runner pelado sin avisar.
+> Fijando el digest en `export.yml` queda fijado para todo el flujo.
+>
+> (Si lanzas `tests.yml` a mano, el input `ci_image` también acepta un digest.)
 
 > **Por qué molestarse:** un tag como `:4.7` se puede mover a otra imagen; un digest no.
 > Es la diferencia entre "probablemente los mismos bytes" y "exactamente los mismos bytes".
@@ -505,7 +529,8 @@ autenticación bastante opaco.
 > **¿Es seguro hacerlo público?** Sí. La imagen **no contiene el editor de Godot** ni
 > ningún artefacto tuyo: solo herramientas públicas (gh, JDK, SDK de Android, Node,
 > Playwright). El editor se descarga en cada run desde tu repo privado. Cualquiera podría
-> reconstruir esta imagen desde el `Dockerfile`, que también es público.
+> reconstruir esta imagen desde el `Dockerfile`, que vive en el repo público
+> `godot-ci-images` junto al workflow que la construye.
 >
 > Si prefieres dejarla privada funciona igual, pero hay que añadir esto a **cada**
 > `container:` de los workflows:
@@ -547,11 +572,132 @@ Los tests (`tests.yml`) se ejecutan solos al terminar el export.
 | Workflow | Cada cuánto | Dónde vive |
 |---|---|---|
 | `build_engine.yml` | 1 vez por versión de Godot | `godot_custom` |
-| `docker-images.yml` | 1 vez (o al cambiar herramientas) | este repo |
+| `docker-images.yml` | 1 vez (o al cambiar herramientas) | **`godot-ci-images`** (repo público aparte) |
 | `build_templates.yml` | 1 vez por versión de Godot | este repo |
 | **`export.yml` + `tests.yml`** | **en cada tag** | este repo |
 
 Solo los dos últimos corren a diario. Por eso el trabajo de fiabilidad se concentró ahí.
+
+---
+
+## El repo de imágenes Docker (`godot-ci-images`)
+
+Toda la documentación de las imágenes vive **aquí**, en el repo privado. El repo público
+solo tiene los `Dockerfile` y el workflow que los construye, sin explicaciones.
+
+### Por qué está separado
+
+Este repo es privado. Un repo privado:
+
+- consume minutos de Actions de la cuota del plan (los públicos son ilimitados),
+- y recibe runners estándar más pequeños: **2 vCPU / 7 GB** frente a **4 vCPU / 16 GB**.
+
+Construir ahí una imagen de 7 GB sería pagar por algo que no lo necesita. El repo público
+lo hace gratis, y los paquetes GHCR que publica se descargan sin credenciales.
+
+### Por qué la separación no rompe nada
+
+La referencia de la imagen se compone con `github.repository_owner`, que es el **mismo
+usuario** en ambos repos:
+
+```yaml
+# godot-ci-images/.github/workflows/docker-images.yml  (produce)
+IMG="ghcr.io/${OWNER}/${IMG_NAME}"        # OWNER = repository_owner en minúsculas
+
+# este repo, .github/workflows/export.yml               (consume)
+CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export:4.7
+```
+
+Misma cadena. **Ningún workflow de este repo necesitó cambios al mover Docker.**
+
+> **El único acople real, y es implícito**: si algún día mueves uno de los dos repos a
+> otra cuenta u organización, la referencia deja de coincidir y los `docker pull` fallan.
+> No hay nada en el YAML que declare esa dependencia.
+
+### Las dos imágenes
+
+| Imagen | Tamaño | Quién la usa | Cuándo se necesita |
+|---|---|---|---|
+| `godot-ci-export` | ~2,4 GB | `export.yml` y `tests.yml` | En **cada tag**. Es el camino caliente |
+| `godot-ci-build` | ~7 GB | `build_templates.yml` (Linux, Android, Web) | La **primera vez**, para compilar los templates |
+
+**`godot-ci-export`** elimina de `export.yml` y `tests.yml` toda dependencia de red salvo
+bajar artifacts de GitHub. Trae `gh`, OpenJDK 17 (`keytool`, `apksigner`), Android SDK,
+Node + Playwright con Chromium, `upx-ucl`, `git-lfs`, `xxd` y las librerías de runtime del
+test de arranque headless. No incluye el editor de Godot a propósito: obligaría a que la
+imagen fuese privada y a gestionar credenciales de registro en cada job.
+
+**`godot-ci-build`** trae los 4 SDK buildroot ya extraídos y **reubicados**
+(`relocate-sdk.sh` ejecutado), el NDK exacto que exige Godot, Emscripten 4.0.11, scons
+fijado y `gh`.
+
+### Cómo está cableada la imagen de build
+
+Los jobs **Linux, Android y Web** corren dentro de `godot-ci-build`. Los de macOS, iOS,
+Windows, FreeBSD y OpenBSD no pueden: Actions solo soporta `container:` en runners Linux.
+
+La referencia se edita en **un solo sitio**, el `env:` de `build_templates.yml`:
+
+```yaml
+CI_BUILD_IMAGE: ghcr.io/tu-user/godot-ci-build:4.7
+```
+
+> **No se puede usar esa variable directamente en `container:`.** `jobs.<id>.container`
+> solo admite los contextos `github`, `needs`, `strategy`, `matrix`, `vars` e `inputs` —
+> **`env` no está en la lista**, y si se usa, la expresión evalúa a cadena vacía y GitHub
+> ejecuta el job en el runner pelado **sin avisar de nada**. Por eso la lee
+> `resolve-config`, la pasa a minúsculas (GHCR las exige) y la publica como output:
+> `container: ${{ needs.resolve-config.outputs.ci_build_image }}`.
+
+Cada job containerizado empieza con `Assert running inside CI image`, que comprueba
+`/etc/godot-ci-image`. Sin esa red, un `container:` vacío degradaría a build en el runner
+con el gcc del host: binarios con **glibc 2.39 en vez de 2.34**, que no arrancan en Ubuntu
+22.04 ni Debian 12. Fallaría en silencio y lo descubrirías por un issue de un jugador.
+
+**Dos aserciones más, porque hay dos fuentes de verdad que pueden divergir:**
+
+| Aserción | Compara | Si divergen |
+|---|---|---|
+| `Assert NDK in image matches` | NDK de la imagen vs `get_ndk_version()` del source (vía `preflight`) | Falla con el `ARG` exacto que hay que poner en el `Dockerfile` |
+| `Assert Emscripten in image matches the pin` | `emcc --version` real vs `EMSDK_VERSION` del `env:` | Idem |
+
+No intentan instalar lo que falte: eso reintroduciría descargas de red en cada run, que es
+justo lo que la imagen elimina. Una divergencia significa que **la imagen está obsoleta**, y
+eso se arregla reconstruyéndola.
+
+Lo que la migración quitó de cada run: los `sudo apt-get`, la descarga y reubicación de
+~300 MB de SDK buildroot, la instalación del NDK por `sdkmanager` y la action
+`setup-emsdk` con su descarga de Emscripten.
+
+> **Detalle que costó encontrar:** el paso de Swappy llamaba a `python` pelado. En la
+> imagen no existe (`ubuntu:24.04` no instala `python-is-python3`) y el comando llevaba
+> `|| echo "::warning::Swappy no se pudo descargar"`. Habría compilado Android **sin frame
+> pacing** con un aviso que culpaba a la red. Ahora usa `python3`.
+
+### Cuándo reconstruir
+
+Casi nunca. Con Godot 4.7 congelado el contenido no cambia. Solo si se sube de versión de
+Godot (cambian NDK, Emscripten o los SDK buildroot), hay un parche de seguridad en la base
+`ubuntu:24.04`, o se añade una herramienta que algún workflow dé por hecha.
+
+Las versiones de `godot-ci-build` **deben coincidir** con el bloque `env:` de
+`build_templates.yml` (`BUILDROOT_SDK`, `EMSDK_VERSION`, `SCONS_VERSION`). Si cambias una
+en un sitio, cámbiala en el otro.
+
+### Detalle no obvio de los Dockerfile
+
+Ambos llevan:
+
+```dockerfile
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+```
+
+porque `RUN` usa `/bin/sh` (dash) por defecto y `set -eux` **no** incluye `pipefail`: el
+estado de `cmd | head -1` es el de `head`, o sea 0 aunque `cmd` no exista. Sin esa línea,
+media autocomprobación era un no-op silencioso.
+
+Los dos terminan con un bloque que verifica que cada herramienta quedó utilizable. **Si
+algo falla, la imagen no se publica.**
 
 ---
 
@@ -605,7 +751,11 @@ librerías de runtime. Resultado: **`export.yml` no ejecuta ni un `apt-get`, ni 
 `npm install`, ni un `sdkmanager`.** Solo le quedan 4 `gh release download`, que es de lo
 más fiable que existe.
 
-La construye `docker-images.yml` (manual). Docker **solo sirve en runners Linux**. No es que sea impractico en Windows: es que
+La construye `docker-images.yml` (manual), que vive en el repo público
+`godot-ci-images` — separado de este porque un repo privado gasta minutos de cuota y
+recibe runners más pequeños, y una imagen de 7 GB no tiene por qué pagarse. La referencia
+`ghcr.io/<owner>/...` es la misma desde ambos repos, así que el traslado no cambia nada
+aquí. Docker **solo sirve en runners Linux**. No es que sea impractico en Windows: es que
 GitHub Actions no lo soporta. Su documentacion es tajante — *"If you are using
 GitHub-hosted runners, you must use an Ubuntu runner to use Docker container actions,
 job containers, or service containers"*. Docker en Windows existe (Docker Desktop,

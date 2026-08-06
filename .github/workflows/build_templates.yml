@@ -35,6 +35,21 @@ env:
   #
   # Emscripten sí se fija (el source solo declara el MÍNIMO, no la versión recomendada).
   # El job `preflight` verifica que este pin sigue siendo >= el mínimo que exige Godot.
+  # ─── Imagen de compilación ───────────────────────────────────────────────
+  # La construye docker-images.yml del repo PUBLICO godot-ci-images. Trae los 4 SDK
+  # buildroot ya reubicados, el NDK, Emscripten, scons y gh.
+  #
+  # RECOMENDADO tras el primer build: sustituir el tag por el digest que imprime
+  # docker-images.yml en su resumen. Un tag se puede mover; un digest no.
+  #   CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build@sha256:<digest>
+  #
+  # OJO: esta variable NO se puede usar directamente en `jobs.<id>.container`.
+  # Ese campo solo admite los contextos github, needs, strategy, matrix, vars e
+  # inputs -- `env` NO esta en la lista, y si se usa la expresion evalua a CADENA
+  # VACIA y GitHub ejecuta el job en el runner pelado sin avisar de nada. Por eso
+  # la lee `resolve-config`, la normaliza a minusculas (GHCR las exige) y la publica
+  # como output, que SI es un contexto valido ahi.
+  CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build:4.7
   EMSDK_VERSION: '4.0.11'
   # Toolchain oficial de la CI de Godot. VERIFICADO ejecutándolo en local, no leído de
   # la documentación (que menciona valores de SDKs anteriores): esta release trae
@@ -63,10 +78,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       custom_repo: ${{ steps.resolve.outputs.custom_repo }}
+      ci_build_image: ${{ steps.resolve.outputs.ci_build_image }}
     steps:
       - name: Resolve custom engine repo
         id: resolve
         env:
+          # GHCR solo acepta nombres de imagen en MINUSCULAS y
+          # github.repository_owner conserva las mayusculas del usuario.
+          IMAGE_IN: ${{ env.CI_BUILD_IMAGE }}
           # Por env y no interpolado: en pwsh un valor con $( ) dentro de comillas
           # dobles tambien se evalua, asi que la interpolacion era ejecutable.
           REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
@@ -80,6 +99,15 @@ jobs:
           }
           echo "custom_repo=$repo" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Using custom repo: $repo"
+
+          $img = $env:IMAGE_IN.ToLower()
+          if ([string]::IsNullOrEmpty($img)) {
+            Write-Host "::error::CI_BUILD_IMAGE quedo vacia. Sin ella los jobs de compilacion"
+            Write-Host "::error::correrian FUERA del contenedor y sin los SDK: fallo seguro."
+            exit 1
+          }
+          echo "ci_build_image=$img" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Imagen de compilacion: $img"
         shell: pwsh
 
   # Fail-fast: si se pasó un build_profile_path que no existe, mejor fallar aquí
@@ -91,7 +119,7 @@ jobs:
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - name: Check for .gdbuild file
+      - name: Check build profile
         shell: bash
         env:
           BP: ${{ env.BUILD_PROFILE }}
@@ -106,44 +134,18 @@ jobs:
             echo "::error::Corrige la ruta o deja el input vacío para compilar el engine completo."
             exit 1
           fi
-          echo "Build profile encontrado en $BP"
-
-          # ── Guarda contra perfiles que desactivan clases base ──────────────────
-          # Un .gdbuild generado con "Detectar" sobre un proyecto casi vacio marca
-          # como no usadas clases BASE de las que cuelga medio motor. Y la exclusion
-          # PROPAGA POR HERENCIA (core/object/class_db.h:49-52:
-          #   is_class_enabled<T>::value = is_class_enabled<T::super_type>::value),
-          # asi que deshabilitar `Script` se lleva GDScript por delante
-          # (modules/gdscript/gdscript.h:59 -> GDCLASS(GDScript, Script)), y todos
-          # los GDREGISTER_* quedan como no-op (class_db.h:568-587).
+          # La validacion va en un script aparte y NO inline por dos motivos:
+          # 1) Un `python3 -c` multilinea dentro de un bloque escalar YAML (`run: |`)
+          #    rompe el workflow entero, porque toda linea debe ir indentada.
+          # 2) Asi se puede ejecutar en local antes de lanzar 8 builds de una hora:
+          #      python3 .github/scripts/check-build-profile.py profile.gdbuild .
           #
-          # El resultado es un binario "quimerico": el lenguaje GDScript se registra
-          # igual (register_types.cpp:142, sin guarda) asi que un proyecto minimo
-          # hasta arranca, pero GDScript.new(), las anotaciones de tipo y cualquier
-          # instanciacion por nombre de clase fallan de formas no obvias.
-          # El editor de perfiles de Godot NO impide marcarlas
-          # (editor/settings/editor_build_profile.cpp:1214-1235), asi que la red va aqui.
-          # OJO al escribir aqui: esto vive dentro de un bloque escalar YAML (`run: |`),
-          # asi que TODA linea debe ir indentada. Un `python3 -c "` multilinea con el
-          # cuerpo pegado al margen izquierdo rompe el YAML entero del workflow.
-          # Por eso el analisis va en UNA sola linea y los valores entran por entorno.
-          export BP FORBIDDEN="Script GDScript Control Timer Image JSON AudioStream Resource Node Node2D CanvasItem SceneTree Viewport RefCounted Texture2D"
-          BAD=$(python3 -c 'import json,os; d=json.load(open(os.environ["BP"])); dis=set(d.get("disabled_classes") or []); print(" ".join(c for c in os.environ["FORBIDDEN"].split() if c in dis))') \
-            || { echo "::error::'"$BP"' no es un JSON valido (un .gdbuild lo es)."; exit 1; }
-
-          if [ -n "$BAD" ]; then
-            echo "::error::El build profile '$BP' deshabilita clases BASE del motor:$BAD"
-            echo "::error::La exclusion propaga por herencia, asi que esto rompe mucho mas"
-            echo "::error::de lo que parece (deshabilitar 'Script' saca GDScript de ClassDB)."
-            echo "::error::Suele pasar al generar el perfil con 'Detectar' sobre un proyecto"
-            echo "::error::casi vacio: el detector no ve en uso lo que el juego usara despues."
-            echo "::error::SOLUCION: regenera el perfil sobre el proyecto REAL y completo, o"
-            echo "::error::deja build_profile_path vacio para compilar el engine entero."
-            exit 1
-          fi
-
-          N=$(python3 -c "import json;print(len(json.load(open('$BP')).get('disabled_classes') or []))" 2>/dev/null || echo '?')
-          echo "  ✅ ninguna clase base en disabled_classes ($N clases deshabilitadas en total)"
+          # Que comprueba (ver la cabecera del script): que el perfil sea COHERENTE CON
+          # ESTE PROYECTO, no que respete una lista fija de clases. Un perfil agresivo
+          # generado con "Detectar" es correcto por construccion para el proyecto sobre
+          # el que se genero; deja de serlo cuando el proyecto crece, y entonces Godot
+          # NO aborta -- mete un placeholder vacio y el CI sale verde con la escena rota.
+          python3 .github/scripts/check-build-profile.py "$BP" .
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
@@ -340,7 +342,26 @@ jobs:
     name: Linux Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
+    container: ${{ needs.resolve-config.outputs.ci_build_image }}
     steps:
+      # Sin esto, un `container:` que evalue a cadena vacia hace que GitHub ejecute
+      # el job DIRECTO EN EL RUNNER sin decir nada. El job parece funcionar --el
+      # runner trae git y python-- pero no habria SDK buildroot en /opt y el build
+      # caeria al gcc del host: binarios con glibc 2.39 en vez de 2.34, que no
+      # arrancan en Ubuntu 22.04 ni Debian 12. Falla aqui en 1 s, no en 40 min.
+      - name: Assert running inside CI image
+        shell: bash
+        run: |
+          if [ ! -f /etc/godot-ci-image ]; then
+            echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
+            echo "::error::Revisa el 'container:' del job y el output ci_build_image de"
+            echo "::error::resolve-config. Recuerda que jobs.<id>.container NO admite 'env'."
+            exit 1
+          fi
+          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          test -d "$BUILDROOT_ROOT" || { echo "::error::\$BUILDROOT_ROOT no existe: la imagen no es godot-ci-build"; exit 1; }
+          echo "   BUILDROOT_ROOT=$BUILDROOT_ROOT"
+
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -379,41 +400,25 @@ jobs:
             echo "No build profile specified — building full engine"
           fi
 
-      # Solo herramientas de HOST. Las libs de X11/Wayland/ALSA no hacen falta:
-      # linuxbsd usa use_sowrap=yes por defecto (carga las libs por dlopen en runtime)
-      # y compila contra los headers embebidos en thirdparty/linuxbsd_headers.
-      # wayland-scanner sí es una herramienta de host y se necesita.
-      - name: Install host tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qqq scons pkg-config yasm libwayland-bin
-
       # Toolchain oficial de la CI de Godot: GCC 15.2.0 contra glibc 2.34.
       # Compilar con el gcc del runner (glibc 2.39) da binarios que NO arrancan en
-      # Debian 12, Ubuntu 22.04, Mint... Trae además el cross-toolchain aarch64, lo
-      # que elimina el apaño anterior (g++-aarch64-linux-gnu + symlinks de gcc-ar en
-      # /usr/local/bin + ZSTD_DISABLE_ASM como red de seguridad).
-      - name: Download Godot buildroot SDKs (glibc 2.34)
+      # Debian 12, Ubuntu 22.04, Mint...
+      #
+      # Ya NO se descargan ni se reubican aqui: vienen horneados en la imagen, en
+      # $BUILDROOT_ROOT y con relocate-sdk.sh ya ejecutado. Lo que se mantiene es la
+      # VERIFICACION, que sigue cubriendo un fallo real: si la imagen estuviera mal
+      # construida o $BUILDROOT_ROOT apuntara a otro sitio, SCons caeria al compilador
+      # del host y produciria binarios de la arquitectura o la glibc equivocadas SIN
+      # dar ningun error.
+      - name: Verify buildroot toolchains
+        shell: bash
         run: |
           set -euo pipefail
-          BR="${BUILDROOT_SDK}"
-          for a in x86_64 aarch64; do
-            echo "=== SDK $a ==="
-            curl -fL --retry 3 -O \
-              "https://github.com/godotengine/buildroot/releases/download/$BR/${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
-            tar xf "${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
-            rm "${a}-godot-linux-gnu_sdk-buildroot.tar.bz2"
-            # El SDK viene con rutas absolutas del build original: hay que reubicarlo.
-            ( cd "${a}-godot-linux-gnu_sdk-buildroot" && ./relocate-sdk.sh )
-          done
-
-          # Verificar que los binarios existen Y compilan de verdad. Sin esto, un prefijo
-          # mal escrito en CC/CXX haría que SCons cayera al compilador del host y produjera
-          # binarios de la arquitectura equivocada (o con glibc 2.39) SIN avisar.
-          echo "=== Verificando toolchains ==="
+          echo "=== Verificando toolchains en $BUILDROOT_ROOT ==="
           printf 'int main(void){return 0;}\n' > /tmp/tc_check.c
           for a in x86_64 aarch64; do
-            SDK="$PWD/${a}-godot-linux-gnu_sdk-buildroot/bin"
+            SDK="$BUILDROOT_ROOT/${a}-godot-linux-gnu_sdk-buildroot/bin"
+            test -d "$SDK" || { echo "::error::No existe $SDK en la imagen."; ls "$BUILDROOT_ROOT" || true; exit 1; }
             for t in gcc g++ gcc-ar gcc-ranlib; do
               test -x "$SDK/${a}-godot-linux-gnu-$t" \
                 || { echo "::error::Falta $SDK/${a}-godot-linux-gnu-$t"; exit 1; }
@@ -429,7 +434,7 @@ jobs:
             #     env["RANLIB"] = "gcc-ranlib"
             #     env["AR"]     = "gcc-ar"
             # sin prefijo de arquitectura. O sea que los AR=/RANLIB= de la CLI son codigo
-            # muerto y quien acaba resolviendo es el PATH. Hoy funciona porque el SDK de
+            # muerto y quien acaba resolviendo es el PATH. Funciona porque el SDK de
             # godotengine/buildroot crea aliases `gcc-ar`/`gcc-ranlib` en su bin/, pero la
             # comprobacion de arriba solo mira los binarios CON prefijo: si un SDK futuro
             # dejara de crear los aliases, esta verificacion pasaria y el LTO caeria en
@@ -439,7 +444,9 @@ jobs:
                 echo "::error::El SDK de $a no trae el alias sin prefijo '$SDK/$alias'."
                 echo "::error::detect.py:228-230 fuerza AR/RANLIB a '$alias' pelado; sin el"
                 echo "::error::alias en PATH se usaria el del host y el LTO saldria corrupto."
-                ls "$SDK" | grep -E 'ar$|ranlib$' | sed 's/^/    disponibles: /'
+                # `|| true`: con pipefail, si grep no encuentra nada el pipeline falla y
+                # el diagnostico no se llega a imprimir -- justo cuando mas falta hace.
+                ls "$SDK" | grep -E 'ar$|ranlib$' | sed 's/^/    disponibles: /' || true
                 exit 1
               }
             done
@@ -449,7 +456,7 @@ jobs:
       - name: Build Linux Release Template (x86_64)
         run: |
           set -euo pipefail
-          export PATH="$PWD/x86_64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
+          export PATH="$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
@@ -463,7 +470,7 @@ jobs:
       - name: Build Linux Release Template (ARM64)
         run: |
           set -euo pipefail
-          export PATH="$PWD/aarch64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
+          export PATH="$BUILDROOT_ROOT/aarch64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
@@ -481,7 +488,7 @@ jobs:
       - name: Verify glibc compatibility
         run: |
           set -uo pipefail
-          SDKLIBC=$(find x86_64-godot-linux-gnu_sdk-buildroot -name 'libc.so.6' -print -quit)
+          SDKLIBC=$(find "$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot" -name 'libc.so.6' -print -quit)
           CEIL=$(readelf -W --dyn-syms "$SDKLIBC" 2>/dev/null \
                  | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sed 's/GLIBC_//' | sort -uV | tail -1)
           CEIL="${CEIL:-2.34}"
@@ -827,7 +834,21 @@ jobs:
     name: Android Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
+    container: ${{ needs.resolve-config.outputs.ci_build_image }}
     steps:
+      - name: Assert running inside CI image
+        shell: bash
+        run: |
+          if [ ! -f /etc/godot-ci-image ]; then
+            echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
+            echo "::error::jobs.<id>.container NO admite el contexto 'env': si la expresion"
+            echo "::error::evalua a vacio, GitHub ejecuta el job en el runner sin avisar."
+            exit 1
+          fi
+          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME sin definir"; exit 1; }
+          echo "   ANDROID_HOME=$ANDROID_HOME"
+
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -855,34 +876,41 @@ jobs:
             echo "Build profile injected"
           fi
 
-      - name: Install Dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qqq build-essential scons pkg-config yasm
-
-      # Los runners ubuntu-24.04 ya traen Android SDK + cmdline-tools preinstalados
-      # (ANDROID_HOME definido). Solo hay que asegurar el NDK exacto que pide Godot.
-      # La versión NO está hardcodeada: viene de get_ndk_version() del propio source,
-      # derivada por el job `preflight`. Así una subida de Godot no rompe este job.
-      - name: Ensure Android NDK ${{ needs.preflight.outputs.ndk_version }}
+      # El NDK viene horneado en la imagen, pero la version que Godot EXIGE se deriva
+      # de get_ndk_version() del propio source (job `preflight`). Son dos fuentes
+      # distintas que pueden divergir: si se sube de version de Godot y no se
+      # reconstruye la imagen, platform/android/detect.py compone
+      # $ANDROID_HOME/ndk/<version> y aborta con un mensaje poco claro.
+      #
+      # Aqui se comparan explicitamente y se falla con instrucciones. NO se instala
+      # el NDK que falte: eso reintroduciria una descarga de red en cada run, que es
+      # justo lo que la imagen existe para eliminar. Una discrepancia significa que la
+      # imagen esta obsoleta, y eso se arregla reconstruyendola, no parcheando el job.
+      - name: Assert NDK in image matches the one Godot requires
+        shell: bash
         env:
           NDK_VERSION_IN: ${{ needs.preflight.outputs.ndk_version }}
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          set -euo pipefail
           NDK_VER="$NDK_VERSION_IN"
           if [ -z "$NDK_VER" ]; then
-            echo "::error::preflight no pudo derivar la versión del NDK."; exit 1
+            echo "::error::preflight no pudo derivar la version del NDK del source."; exit 1
           fi
-          if [ -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
-            echo "NDK $NDK_VER ya está instalado"
-          else
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            for i in 1 2 3; do
-              yes | "$SDKMANAGER" --install "ndk;$NDK_VER" && break || { echo "Reintento $i..."; sleep 10; }
-            done
+          echo "Godot 4.7 exige NDK: $NDK_VER"
+          echo "NDK presentes en la imagen:"
+          ls "$ANDROID_HOME/ndk" 2>/dev/null | sed 's/^/  /' || echo "  (ninguno)"
+
+          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
+            echo "::error::La imagen de compilacion NO trae el NDK $NDK_VER que exige este source."
+            echo "::error::La imagen esta obsoleta respecto a la version de Godot."
+            echo "::error::SOLUCION: en el repo godot-ci-images, edita docker/build.Dockerfile"
+            echo "::error::  ARG ANDROID_NDK_VERSION=$NDK_VER"
+            echo "::error::y relanza 'Build CI Docker Images' con image=build. Despues actualiza"
+            echo "::error::CI_BUILD_IMAGE de este workflow con el digest nuevo."
+            exit 1
           fi
-          test -d "$ANDROID_HOME/ndk/$NDK_VER"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VER" >> "$GITHUB_ENV"
+          echo "  ✅ NDK $NDK_VER presente en la imagen"
 
       # production=yes activa swappy=yes por defecto y detect.py ABORTA el build si
       # faltan las libs. Si la descarga falla, se compila con swappy=no explícito.
@@ -892,7 +920,13 @@ jobs:
           # ::warning:: y no un echo normal: con echo el aviso se pierde entre miles
           # de lineas y el release sale con templates de Android sin frame pacing sin
           # que nadie se entere.
-          python misc/scripts/install_swappy_android.py \
+          # python3, NO `python`: ubuntu:24.04 no crea el alias sin sufijo (no instala
+          # python-is-python3), y el script lleva shebang `#!/usr/bin/env python`.
+          # Con `python` pelado el comando fallaria por FALTA DE INTERPRETE, el
+          # `|| echo` lo capturaria, y el aviso diria "no se pudo descargar" mientras
+          # el verdadero motivo es otro. Resultado: templates de Android sin frame
+          # pacing, con un mensaje que despista. El script solo usa stdlib.
+          python3 misc/scripts/install_swappy_android.py \
             || echo "::warning::Swappy no se pudo descargar: los templates de Android saldran con swappy=no (sin frame pacing)." 
           if [ -f thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a ]; then
             echo "SWAPPY_FLAG=" >> "$GITHUB_ENV"
@@ -1087,7 +1121,19 @@ jobs:
     name: Web Templates (WASM)
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
+    container: ${{ needs.resolve-config.outputs.ci_build_image }}
     steps:
+      - name: Assert running inside CI image
+        shell: bash
+        run: |
+          if [ ! -f /etc/godot-ci-image ]; then
+            echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
+            echo "::error::jobs.<id>.container NO admite el contexto 'env': si la expresion"
+            echo "::error::evalua a vacio, GitHub ejecuta el job en el runner sin avisar."
+            exit 1
+          fi
+          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
@@ -1115,19 +1161,45 @@ jobs:
             echo "Build profile injected"
           fi
 
-      - name: Setup Emscripten ${{ env.EMSDK_VERSION }}
-        uses: mymindstorm/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021  # v14
-        with:
-          version: ${{ env.EMSDK_VERSION }}
-          no-cache: true
-
-      - name: Verify Emscripten
-        run: emcc -v
-
-      - name: Install Dependencies
+      # Emscripten viene horneado en la imagen: se elimina la action de terceros y la
+      # descarga de ~1 GB de cada run. La imagen define EM_CONFIG y EMSDK_NODE en ENV
+      # justamente para que emcc funcione SIN `source emsdk_env.sh` (los pasos de
+      # Actions corren con `bash -e {0}`, que no es un shell de login).
+      #
+      # Se comprueba que la version REAL del emcc de la imagen coincide con el pin del
+      # workflow. Son dos fuentes distintas (ARG del Dockerfile vs env: de aqui) y
+      # pueden divergir en silencio. Importa mas de lo que parece: use_closure_compiler
+      # exige >= 4.0.11 y, si no se cumple, platform/web/detect.py:206-211 lo desactiva
+      # SOLO con un print_warning -- el build seguiria verde y el bundle saldria sin
+      # minificar. El pin esta justo en ese minimo exacto.
+      - name: Assert Emscripten in image matches the pin
+        shell: bash
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq scons
+          set -euo pipefail
+          command -v emcc >/dev/null || { echo "::error::emcc no esta en el PATH de la imagen"; exit 1; }
+          # SIN tuberia a `head`. Con `set -o pipefail`, un `emcc --version | head -1`
+          # puede tumbar el paso entero: head sale tras la primera linea, emcc recibe
+          # SIGPIPE (141) y pipefail propaga ese 141 como estado del pipeline. Es un
+          # fallo intermitente --depende de si el productor termina de escribir antes
+          # de que head cierre-- que es lo peor que puede pasarle a un CI. Se captura
+          # la salida entera en una variable y se corta con expansion de bash.
+          RAW=$(emcc --version 2>&1) || { echo "::error::emcc no se pudo ejecutar"; exit 1; }
+          FIRST=${RAW%%$'\n'*}
+          echo "$FIRST"
+          REAL=$(printf '%s\n' "$FIRST" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
+          REAL=${REAL%%$'\n'*}
+          if [ -z "$REAL" ]; then
+            echo "::error::No se pudo leer la version de emcc de: $FIRST"; exit 1
+          fi
+          if [ "$REAL" != "${EMSDK_VERSION}" ]; then
+            echo "::error::La imagen trae Emscripten $REAL pero el workflow fija ${EMSDK_VERSION}."
+            echo "::error::SOLUCION: en godot-ci-images, docker/build.Dockerfile:"
+            echo "::error::  ARG EMSDK_VERSION=${EMSDK_VERSION}"
+            echo "::error::relanza 'Build CI Docker Images' con image=build y actualiza"
+            echo "::error::CI_BUILD_IMAGE con el digest nuevo. (O ajusta el pin del workflow.)"
+            exit 1
+          fi
+          echo "  ✅ Emscripten $REAL coincide con el pin"
 
       # SOLO se compila la variante nothreads. El preset lleva variant/thread_support=false,
       # y _get_template_name() de platform/web/export/export_plugin.h construye el nombre
