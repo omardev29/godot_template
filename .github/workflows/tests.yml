@@ -111,14 +111,20 @@ jobs:
         if: inputs.run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          # Por env y no interpolados: los inputs los rellena una persona y, metidos
+          # en el script, un valor con comillas podria salirse de la cadena.
+          RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" --dir artifacts
+          gh run download "$RUN_ID" --repo "$REPO" --dir artifacts
           ls -la artifacts
 
       - name: Static verification
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           # GitHub ejecuta los pasos `shell: bash` como `bash --noprofile --norc -eo
           # pipefail {0}`: -e YA viene activo y `set -uo pipefail` NO lo apaga.
@@ -126,7 +132,7 @@ jobs:
           # con -e moria en el primer grep sin coincidencias, sin imprimir el motivo.
           set +e
           set -uo pipefail
-          V="${{ inputs.version }}"
+          V="$INPUT_VERSION"
           fail=0
           ok()   { echo "  ✅ $1"; }
           bad()  { echo "::error::$1"; fail=1; }
@@ -329,9 +335,11 @@ jobs:
         if: inputs.run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          REPO: ${{ github.repository }}
+          ART: ${{ matrix.artifact }}-${{ inputs.version }}
         run: |
-          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
-            --name "${{ matrix.artifact }}-${{ inputs.version }}" --dir game
+          gh run download "$RUN_ID" --repo "$REPO" --name "$ART" --dir game
         shell: bash
 
       - name: Skip if this platform was not exported

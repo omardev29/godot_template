@@ -59,6 +59,12 @@ jobs:
       - name: Resolve variables
         id: resolve
         shell: pwsh
+        # Los valores que no controla el workflow se pasan por `env`, NO se
+        # interpolan en el script. github.ref_name es el nombre del tag y lo elige
+        # quien lo empuja: interpolado, un tag con comillas podria salirse de la
+        # cadena e inyectar comandos. Por env es solo un dato.
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = "${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}"
@@ -71,7 +77,7 @@ jobs:
           }
 
           # Version string: tag v1.2.3 -> 1.2.3; manual run -> timestamp
-          $tag = "${{ github.ref_name }}"
+          $tag = $env:REF_NAME
           if ($tag -match '^v(.+)$') {
             $gameVer = $matches[1]
           } else {
