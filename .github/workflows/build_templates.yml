@@ -581,7 +581,7 @@ jobs:
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
           V="${{ env.VULKAN_SDK_VERSION }}"
           retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
             "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
@@ -600,7 +600,7 @@ jobs:
       - name: Install Dependencies
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
@@ -816,7 +816,7 @@ jobs:
       - name: Install Dependencies
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).

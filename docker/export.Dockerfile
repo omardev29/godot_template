@@ -118,6 +118,16 @@ RUN set -eux; \
 
 ENV PATH="${JAVA_HOME}/bin:${ANDROID_HOME}/platform-tools:${ANDROID_HOME}/cmdline-tools/latest/bin:${PATH}"
 
+# ─── Marcador de identidad ───────────────────────────────────────────────────
+# Los workflows comprueban que este fichero existe. Suena redundante, pero cubre
+# un fallo real y silencioso: si el `container:` de un job evalua a cadena vacia
+# (p. ej. por usar un contexto no permitido como `env`, que NO vale en
+# jobs.<id>.container), GitHub ejecuta el job DIRECTO EN EL RUNNER sin avisar.
+# El job parece funcionar porque el runner trae gh, jq y node... pero ya no
+# estarias usando el entorno fijado, que es justo la garantia que buscabas.
+# Con este marcador, ese caso falla alto y claro en lugar de degradarse.
+RUN printf 'godot-ci-export\nGodot 4.7\n' > /etc/godot-ci-image
+
 # ─── Autocomprobacion ────────────────────────────────────────────────────────
 # Si algo de esto falla, la imagen NO se publica. Vale mas romper aqui que
 # descubrirlo en un export a las 3 de la manana.

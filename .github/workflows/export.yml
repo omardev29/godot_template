@@ -143,6 +143,16 @@ jobs:
       matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
 
     steps:
+      # Solo en las entradas con contenedor (Linux). Ver nota en tests.yml sobre
+      # por que `container:` puede quedarse vacio sin avisar.
+      - name: Assert running inside CI image
+        if: matrix.container != ''
+        shell: bash
+        run: |
+          test -f /etc/godot-ci-image \
+            || { echo "::error::El job deberia correr en la imagen de CI y no lo hace."; exit 1; }
+          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+
       - name: Checkout project
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:

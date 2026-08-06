@@ -473,20 +473,53 @@ CI_IMAGE: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4...
 
 ### Paso 3 — Hacer accesible el paquete
 
-GHCR crea el paquete como **privado** por defecto, y hereda visibilidad del repo. Si el
-repo es público y el paquete privado, los jobs no podrán descargarlo.
+Al publicar la imagen, GitHub crea un **"package"** (paquete). Es una sección de tu perfil
+que probablemente nunca hayas usado — **no está dentro del repositorio**, vive en tu
+cuenta, aunque quede enlazado al repo.
 
-```
-github.com/users/TU-USER/packages/container/godot-ci-export/settings
-   → Change visibility → Public
-```
+**Cómo llegar (dos formas):**
 
-> **¿Es seguro hacerlo público?** Sí: la imagen **no contiene el editor de Godot** ni
-> ningún artefacto tuyo. Solo herramientas públicas (gh, JDK, SDK de Android, Node). El
-> editor se descarga en cada run desde tu repo privado.
+*Forma A — desde tu perfil:*
+1. Entra en tu perfil: `github.com/TU-USUARIO`
+2. En la barra superior verás pestañas: `Overview  Repositories  Projects  Packages  Stars`
+3. Pulsa **`Packages`**
+4. Verás `godot-ci-export` en la lista. Entra
+5. Columna derecha → **`Package settings`**
+6. Baja hasta **`Danger Zone`** → **`Change package visibility`** → marca **`Public`** →
+   escribe el nombre del paquete para confirmar
+
+*Forma B — desde el propio repositorio:*
+1. Abre el repo en GitHub
+2. Columna derecha de la portada, debajo de *About*, aparece una sección **`Packages`**
+   con `godot-ci-export`
+3. Pulsa ahí y sigue desde el punto 5 de arriba
+
+> Sí, la URL `github.com/users/TU-USUARIO/packages/container/godot-ci-export/settings`
+> funciona pegándola en el navegador, pero es más fácil llegar navegando la primera vez
+> para ubicarse.
+
+**¿Por qué hay que hacerlo?** GitHub crea el paquete **privado** por defecto. Si el repo
+es público pero el paquete privado, los jobs fallan al descargar la imagen con un error de
+autenticación bastante opaco.
+
+> **¿Es seguro hacerlo público?** Sí. La imagen **no contiene el editor de Godot** ni
+> ningún artefacto tuyo: solo herramientas públicas (gh, JDK, SDK de Android, Node,
+> Playwright). El editor se descarga en cada run desde tu repo privado. Cualquiera podría
+> reconstruir esta imagen desde el `Dockerfile`, que también es público.
 >
-> Si prefieres dejarla privada, funciona igual pero hay que añadir `credentials:` con
-> `github.actor` + `GITHUB_TOKEN` en cada `container:`.
+> Si prefieres dejarla privada funciona igual, pero hay que añadir esto a **cada**
+> `container:` de los workflows:
+> ```yaml
+> container:
+>   image: ghcr.io/...
+>   credentials:
+>     username: ${{ github.actor }}
+>     password: ${{ secrets.GITHUB_TOKEN }}
+> ```
+
+**Cómo saber si te lo has saltado:** cada job que debe correr en contenedor empieza con un
+paso `Assert running inside CI image`. Si el contenedor no se aplicó, ese paso falla con un
+mensaje claro en lugar de dejar que el job siga degradado sin avisar.
 
 ### Paso 4 — Compilar los export templates
 
