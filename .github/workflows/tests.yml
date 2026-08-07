@@ -748,6 +748,30 @@ jobs:
             #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
             # y los templates release se compilan con disable_path_overrides=yes, asi que
             # esa opcion no existe en el binario.
+            # ── Diagnostico: OpenBSD rechaza el .pck y no sabemos por que ──────────
+            # Descartado hasta ahora: la ruta (el .pck esta junto al binario con el
+            # nombre correcto), el fingerprint de Godot Secure (el job de export lo
+            # verifico), y el formato del .pck (las otras 5 plataformas lo cargan).
+            # Queda por distinguir entre dos causas posibles:
+            #   (a) exec_path mal resuelto -> Godot busca en otro sitio
+            #   (b) el .pck se rechaza por magic/formato
+            # project_settings.cpp:734 prueba, en este orden:
+            #   <exec_dir>/<basename>.pck   y   <exec_dir>/<filename>.pck
+            # o sea game-openbsd.pck y game-openbsd.x86_64.pck.
+            echo "── diagnostico del pack ──"
+            PCK=$(find "$BIN_DIR" -name '*.pck' | sed -n '1p')
+            if [ -n "$PCK" ]; then
+              echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
+              echo "  primeros 16 bytes del pck (el magic va aqui):"
+              od -A x -t x1z -v "$PCK" | sed -n '1p' | sed 's/^/    /'
+            else
+              echo "  ::warning::no hay ningun .pck junto al binario"
+            fi
+            echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
+            echo "  ultimos 16 bytes del binario (footer de pck embebido, si lo hubiera):"
+            od -A x -t x1z -v "$BIN" | tail -2 | sed 's/^/    /'
+            echo "── fin del diagnostico ──"
+
             set +e
             ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
@@ -819,6 +843,30 @@ jobs:
             #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
             # y los templates release se compilan con disable_path_overrides=yes, asi que
             # esa opcion no existe en el binario.
+            # ── Diagnostico: OpenBSD rechaza el .pck y no sabemos por que ──────────
+            # Descartado hasta ahora: la ruta (el .pck esta junto al binario con el
+            # nombre correcto), el fingerprint de Godot Secure (el job de export lo
+            # verifico), y el formato del .pck (las otras 5 plataformas lo cargan).
+            # Queda por distinguir entre dos causas posibles:
+            #   (a) exec_path mal resuelto -> Godot busca en otro sitio
+            #   (b) el .pck se rechaza por magic/formato
+            # project_settings.cpp:734 prueba, en este orden:
+            #   <exec_dir>/<basename>.pck   y   <exec_dir>/<filename>.pck
+            # o sea game-openbsd.pck y game-openbsd.x86_64.pck.
+            echo "── diagnostico del pack ──"
+            PCK=$(find "$BIN_DIR" -name '*.pck' | sed -n '1p')
+            if [ -n "$PCK" ]; then
+              echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
+              echo "  primeros 16 bytes del pck (el magic va aqui):"
+              od -A x -t x1z -v "$PCK" | sed -n '1p' | sed 's/^/    /'
+            else
+              echo "  ::warning::no hay ningun .pck junto al binario"
+            fi
+            echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
+            echo "  ultimos 16 bytes del binario (footer de pck embebido, si lo hubiera):"
+            od -A x -t x1z -v "$BIN" | tail -2 | sed 's/^/    /'
+            echo "── fin del diagnostico ──"
+
             set +e
             ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
