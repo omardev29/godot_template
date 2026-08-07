@@ -25,6 +25,11 @@ on:
 # de job (contents: write), que PISA a este de forma aditiva-por-job, no acumulativa.
 permissions:
   contents: read
+  # Imprescindible desde que el paquete GHCR es PRIVADO: los 3 jobs en contenedor
+  # hacen pull de ghcr.io y sin este scope el GITHUB_TOKEN da 403 al iniciar el job.
+  # Con el paquete publico no hacia falta (se descarga sin autenticar), asi que este
+  # hueco era invisible hasta el momento exacto de cambiar la visibilidad.
+  packages: read
 
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
@@ -342,7 +347,23 @@ jobs:
     name: Linux Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
-    container: ${{ needs.resolve-config.outputs.ci_build_image }}
+    container:
+      image: ${{ needs.resolve-config.outputs.ci_build_image }}
+      # ─── Credenciales del registro (paquete GHCR PRIVADO) ────────────────────
+      # El GITHUB_TOKEN esta scopeado AL REPOSITORIO donde corre el workflow, no a la
+      # cuenta: que los dos repos sean del mismo usuario NO basta. Para que esto
+      # funcione hay que conceder acceso al paquete UNA VEZ desde la UI:
+      #   Package settings > Manage Actions access > Add repository > rol Read
+      # Sin ese paso el pull da 403 y el job muere al iniciarse (ruidoso, no silencioso).
+      #
+      # OJO con la forma de MAPA: al pasar de `container: <expr>` a `container: {image: <expr>}`
+      # cambia la ruta de codigo del runner. Es seguro porque ConvertToJobContainer
+      # comprueba `if (String.IsNullOrEmpty(result.Image)) return null;` TAMBIEN al final
+      # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
+      # corriendo sin contenedor y estas credenciales se ignoran.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       # Sin esto, un `container:` que evalue a cadena vacia hace que GitHub ejecute
       # el job DIRECTO EN EL RUNNER sin decir nada. El job parece funcionar --el
@@ -834,7 +855,23 @@ jobs:
     name: Android Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
-    container: ${{ needs.resolve-config.outputs.ci_build_image }}
+    container:
+      image: ${{ needs.resolve-config.outputs.ci_build_image }}
+      # ─── Credenciales del registro (paquete GHCR PRIVADO) ────────────────────
+      # El GITHUB_TOKEN esta scopeado AL REPOSITORIO donde corre el workflow, no a la
+      # cuenta: que los dos repos sean del mismo usuario NO basta. Para que esto
+      # funcione hay que conceder acceso al paquete UNA VEZ desde la UI:
+      #   Package settings > Manage Actions access > Add repository > rol Read
+      # Sin ese paso el pull da 403 y el job muere al iniciarse (ruidoso, no silencioso).
+      #
+      # OJO con la forma de MAPA: al pasar de `container: <expr>` a `container: {image: <expr>}`
+      # cambia la ruta de codigo del runner. Es seguro porque ConvertToJobContainer
+      # comprueba `if (String.IsNullOrEmpty(result.Image)) return null;` TAMBIEN al final
+      # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
+      # corriendo sin contenedor y estas credenciales se ignoran.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Assert running inside CI image
         shell: bash
@@ -1121,7 +1158,23 @@ jobs:
     name: Web Templates (WASM)
     needs: [resolve-config, resolve-gdbuild, preflight]
     runs-on: ubuntu-24.04
-    container: ${{ needs.resolve-config.outputs.ci_build_image }}
+    container:
+      image: ${{ needs.resolve-config.outputs.ci_build_image }}
+      # ─── Credenciales del registro (paquete GHCR PRIVADO) ────────────────────
+      # El GITHUB_TOKEN esta scopeado AL REPOSITORIO donde corre el workflow, no a la
+      # cuenta: que los dos repos sean del mismo usuario NO basta. Para que esto
+      # funcione hay que conceder acceso al paquete UNA VEZ desde la UI:
+      #   Package settings > Manage Actions access > Add repository > rol Read
+      # Sin ese paso el pull da 403 y el job muere al iniciarse (ruidoso, no silencioso).
+      #
+      # OJO con la forma de MAPA: al pasar de `container: <expr>` a `container: {image: <expr>}`
+      # cambia la ruta de codigo del runner. Es seguro porque ConvertToJobContainer
+      # comprueba `if (String.IsNullOrEmpty(result.Image)) return null;` TAMBIEN al final
+      # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
+      # corriendo sin contenedor y estas credenciales se ignoran.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Assert running inside CI image
         shell: bash

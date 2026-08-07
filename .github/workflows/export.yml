@@ -177,7 +177,14 @@ jobs:
     needs: resolve-config
     runs-on: ${{ matrix.os }}
     # Vacio en las entradas de macOS -> el job corre directo en el runner.
-    container: ${{ matrix.container }}
+    container:
+      image: ${{ matrix.container }}
+      # Paquete GHCR privado: requiere conceder acceso a este repo una vez desde
+      # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
+      # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
@@ -641,6 +648,16 @@ jobs:
     name: Tests
     needs: [resolve-config, export-game]
     if: always() && needs.resolve-config.result == 'success'
+    # Los permisos del workflow LLAMADO no pueden exceder los del job que lo llama.
+    # Sin este bloque, test-exports heredaba el permissions de nivel de workflow
+    # (contents + packages) y el `actions: read` que tests.yml declara se quedaba
+    # fuera -> `gh run download` daria 403 en el modo manual. Y desde que el paquete
+    # es privado, `packages: read` tiene que llegar SI O SI o los contenedores de
+    # tests.yml no se podrian descargar.
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     uses: ./.github/workflows/tests.yml
     with:
       version: ${{ needs.resolve-config.outputs.version }}

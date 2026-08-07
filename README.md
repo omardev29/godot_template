@@ -424,8 +424,8 @@ Los de siempre, en el repo donde vivan los workflows:
 ### Paso 1 — Construir las imágenes de CI
 
 **Las imágenes viven en otro repositorio: [`godot-ci-images`](../godot_ci_images).**
-Es público a propósito (minutos de Actions gratis e ilimitados, y los paquetes GHCR se
-descargan sin credenciales), mientras que este repo es privado. Nada se rompe por eso: la
+Ambos repos son **privados**, y los dos paquetes GHCR también. Nada se rompe por estar
+separados: la
 referencia se compone con `github.repository_owner`, que es el mismo usuario en ambos, así
 que `ghcr.io/tu-user/godot-ci-export:4.7` es idéntica se publique desde donde se publique.
 
@@ -495,56 +495,83 @@ CI_IMAGE: ghcr.io/tu-user/godot-ci-export@sha256:a1b2c3d4...
 > Es la diferencia entre "probablemente los mismos bytes" y "exactamente los mismos bytes".
 > Funciona con el tag, pero el digest es lo que te da la garantía que buscas.
 
-### Paso 3 — Hacer accesible el paquete
+### Paso 3 — Dar acceso a los paquetes privados
 
 Al publicar la imagen, GitHub crea un **"package"** (paquete). Es una sección de tu perfil
 que probablemente nunca hayas usado — **no está dentro del repositorio**, vive en tu
-cuenta, aunque quede enlazado al repo.
+cuenta, aunque quede enlazado al repo que lo publicó.
 
-**Cómo llegar (dos formas):**
+**Los dos paquetes son privados y así deben quedarse.** Este paso es lo que permite que
+los workflows los descarguen igualmente.
 
-*Forma A — desde tu perfil:*
-1. Entra en tu perfil: `github.com/TU-USUARIO`
-2. En la barra superior verás pestañas: `Overview  Repositories  Projects  Packages  Stars`
-3. Pulsa **`Packages`**
-4. Verás `godot-ci-export` en la lista. Entra
-5. Columna derecha → **`Package settings`**
-6. Baja hasta **`Danger Zone`** → **`Change package visibility`** → marca **`Public`** →
-   escribe el nombre del paquete para confirmar
+#### 3.1 — Confirmar que son privados
 
-*Forma B — desde el propio repositorio:*
-1. Abre el repo en GitHub
-2. Columna derecha de la portada, debajo de *About*, aparece una sección **`Packages`**
-   con `godot-ci-export`
-3. Pulsa ahí y sigue desde el punto 5 de arriba
+GitHub crea el paquete **heredando la visibilidad del repo que lo publica**. Con
+`godot-ci-images` privado, los paquetes nacen privados. Si en algún momento fueron
+públicos, hay que cambiarlos a mano:
 
-> Sí, la URL `github.com/users/TU-USUARIO/packages/container/godot-ci-export/settings`
-> funciona pegándola en el navegador, pero es más fácil llegar navegando la primera vez
-> para ubicarse.
+1. Tu perfil → pestaña **`Packages`** → entra en `godot-ci-build`
+2. Columna derecha → **`Package settings`**
+3. **`Danger Zone`** → **`Change package visibility`** → **`Private`**
+4. Repite con `godot-ci-export`
 
-**¿Por qué hay que hacerlo?** GitHub crea el paquete **privado** por defecto. Si el repo
-es público pero el paquete privado, los jobs fallan al descargar la imagen con un error de
-autenticación bastante opaco.
+#### 3.2 — Conceder acceso a cada repositorio (el paso que se olvida)
 
-> **¿Es seguro hacerlo público?** Sí. La imagen **no contiene el editor de Godot** ni
-> ningún artefacto tuyo: solo herramientas públicas (gh, JDK, SDK de Android, Node,
-> Playwright). El editor se descarga en cada run desde tu repo privado. Cualquiera podría
-> reconstruir esta imagen desde el `Dockerfile`, que vive en el repo público
-> `godot-ci-images` junto al workflow que la construye.
->
-> Si prefieres dejarla privada funciona igual, pero hay que añadir esto a **cada**
-> `container:` de los workflows:
-> ```yaml
-> container:
->   image: ghcr.io/...
->   credentials:
->     username: ${{ github.actor }}
->     password: ${{ secrets.GITHUB_TOKEN }}
-> ```
+**Esto es lo que hay que entender:** el `GITHUB_TOKEN` está scopeado **al repositorio**
+donde corre el workflow, **no a tu cuenta**. Que los dos repos sean tuyos **no basta**. Un
+workflow en `godot_template` no puede tirar de un paquete privado ligado a
+`godot-ci-images` hasta que se lo concedas explícitamente.
 
-**Cómo saber si te lo has saltado:** cada job que debe correr en contenedor empieza con un
-paso `Assert running inside CI image`. Si el contenedor no se aplicó, ese paso falla con un
-mensaje claro en lugar de dejar que el job siga degradado sin avisar.
+Para **cada** paquete:
+
+1. Package settings → sección **`Manage Actions access`**
+2. **`Add Repository`** → busca `godot_template`
+3. Rol: **`Read`**
+
+| Paquete | Repo al que dar acceso | Rol | Por qué |
+|---|---|---|---|
+| `godot-ci-build` | `godot_template` | Read | Lo usan los jobs Linux/Android/Web de `build_templates.yml` |
+| `godot-ci-export` | `godot_template` | Read | Lo usan `export.yml` y `tests.yml` en cada tag |
+
+> El repo que **publica** (`godot-ci-images`) ya tiene acceso automáticamente: se lo da
+> GitHub al crear el paquete desde su workflow. No hay que añadirlo.
+
+#### 3.3 — Lo que ya está hecho en el código
+
+Los **7** `container:` del pipeline ya llevan las credenciales:
+
+```yaml
+container:
+  image: ${{ ... }}
+  credentials:
+    username: ${{ github.actor }}
+    password: ${{ secrets.GITHUB_TOKEN }}
+```
+
+Y los tres workflows declaran `packages: read`. Sin ese scope el token no puede leer
+paquetes y el job muere con un 403 antes de ejecutar un solo paso.
+
+> **Un detalle que parece un bug y no lo es.** Las matrices de `export.yml` y del
+> `boot-test` de `tests.yml` mezclan legs con contenedor (Linux) y sin él (macOS,
+> Windows, ARM64), y estos últimos pasan `container: ''`. Al usar la forma de **mapa**
+> (necesaria para las credenciales), la pregunta obvia es si un `image` vacío rompe esos
+> legs. **No lo hace**: `ConvertToJobContainer` del runner comprueba
+> `if (String.IsNullOrEmpty(result.Image)) return null;` también al final de la rama de
+> mapa, así que un `image` vacío sigue significando "sin contenedor" y las credenciales
+> se ignoran. (El PR que introdujo esto en 2020 solo cubría la forma escalar; la
+> comprobación en la rama de mapa se añadió después.)
+
+#### 3.4 — Si te lo saltas
+
+Verás uno de estos dos fallos, ambos **ruidosos e inmediatos**, nunca silenciosos:
+
+| Síntoma | Causa |
+|---|---|
+| `denied` / `unauthorized` al hacer pull, el job muere al iniciarse | Falta el *Manage Actions access* del paso 3.2 |
+| El job arranca pero falla en `Assert running inside CI image` | El `container:` evaluó a cadena vacía (mira el output `ci_build_image` de `resolve-config`) |
+
+Cada job que debe correr en contenedor empieza con `Assert running inside CI image`
+precisamente para que el segundo caso no pase desapercibido.
 
 ### Paso 4 — Compilar los export templates
 
@@ -572,7 +599,7 @@ Los tests (`tests.yml`) se ejecutan solos al terminar el export.
 | Workflow | Cada cuánto | Dónde vive |
 |---|---|---|
 | `build_engine.yml` | 1 vez por versión de Godot | `godot_custom` |
-| `docker-images.yml` | 1 vez (o al cambiar herramientas) | **`godot-ci-images`** (repo público aparte) |
+| `docker-images.yml` | 1 vez (o al cambiar herramientas) | **`godot-ci-images`** (repo privado aparte) |
 | `build_templates.yml` | 1 vez por versión de Godot | este repo |
 | **`export.yml` + `tests.yml`** | **en cada tag** | este repo |
 
@@ -592,8 +619,12 @@ Este repo es privado. Un repo privado:
 - consume minutos de Actions de la cuota del plan (los públicos son ilimitados),
 - y recibe runners estándar más pequeños: **2 vCPU / 7 GB** frente a **4 vCPU / 16 GB**.
 
-Construir ahí una imagen de 7 GB sería pagar por algo que no lo necesita. El repo público
-lo hace gratis, y los paquetes GHCR que publica se descargan sin credenciales.
+Separar el ciclo de vida de las imágenes del pipeline que las consume: se reconstruyen
+una vez cada muchos meses, no en cada tag.
+
+**Los dos paquetes GHCR son privados.** Eso obliga a dos cosas, ambas ya hechas: conceder
+acceso a `godot_template` desde *Package settings → Manage Actions access* (paso 3 de la
+puesta en marcha) y llevar `credentials:` en los 7 `container:` del pipeline.
 
 ### Por qué la separación no rompe nada
 

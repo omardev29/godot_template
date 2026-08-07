@@ -84,7 +84,14 @@ jobs:
   static-checks:
     name: Nivel 1 — Verificación estática
     runs-on: ubuntu-24.04
-    container: ${{ inputs.ci_image }}
+    container:
+      image: ${{ inputs.ci_image }}
+      # Paquete GHCR privado: requiere conceder acceso a este repo una vez desde
+      # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
+      # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`
       # evaluase a vacio, GitHub ejecutaria esto en el runner pelado sin decir nada
@@ -318,7 +325,14 @@ jobs:
     name: Nivel 2 — Arranque (${{ matrix.name }})
     needs: static-checks
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
+    container:
+      image: ${{ matrix.container }}
+      # Paquete GHCR privado: requiere conceder acceso a este repo una vez desde
+      # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
+      # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     # Solo los legs marcados `soft: true` en la matriz toleran fallo (hoy: Linux ARM64,
     # cuyo tipo de runner puede no existir en el repo destino). Los demas siguen siendo
     # bloqueantes. `matrix.soft` no esta definido en el resto de entradas, asi que la
@@ -754,7 +768,14 @@ jobs:
     name: Nivel 2 — Arranque (Web)
     needs: static-checks
     runs-on: ubuntu-24.04
-    container: ${{ inputs.ci_image }}
+    container:
+      image: ${{ inputs.ci_image }}
+      # Paquete GHCR privado: requiere conceder acceso a este repo una vez desde
+      # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
+      # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 20
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`

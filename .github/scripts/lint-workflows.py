@@ -84,6 +84,46 @@ def run_block_map(lines):
     return inside
 
 
+def check_container_permissions(path):
+    """R8 — todo job con `container:` necesita `packages: read` en permissions.
+
+    Sale de un bug real: los tres jobs en contenedor de build_templates.yml no lo
+    declaraban. Con el paquete GHCR PUBLICO no pasa nada (se descarga sin autenticar),
+    asi que el hueco es INVISIBLE hasta el dia que haces privado el paquete -- y
+    entonces los jobs mueren con un 403 al iniciarse, antes de ejecutar un solo paso.
+    Ademas comprueba que un `container:` en forma de MAPA traiga `credentials`: sin
+    ellas un registro privado tampoco deja hacer pull.
+    """
+    try:
+        import yaml
+    except ImportError:
+        print("::warning::PyYAML no disponible: R8 (permisos de container) no se ha comprobado")
+        return []
+    try:
+        doc = yaml.safe_load(open(path))
+    except Exception as e:
+        return [(path, 1, "R8", f"YAML ilegible: {e}", "")]
+    if not isinstance(doc, dict):
+        return []
+    out = []
+    wf_perms = doc.get("permissions") or {}
+    for jid, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict) or "container" not in job:
+            continue
+        perms = job.get("permissions", wf_perms)
+        # `permissions` puede ser un escalar ('read-all'/'write-all'), que ya incluye packages.
+        if isinstance(perms, dict) and perms.get("packages") not in ("read", "write"):
+            out.append((path, 1, "R8",
+                        f"el job '{jid}' usa container: pero no declara 'packages: read' -> 403 con un paquete privado",
+                        f"jobs.{jid}.container"))
+        c = job["container"]
+        if isinstance(c, dict) and "credentials" not in c:
+            out.append((path, 1, "R8",
+                        f"el job '{jid}' usa container en forma de mapa sin 'credentials' (obligatorias si el registro es privado)",
+                        f"jobs.{jid}.container"))
+    return out
+
+
 def main(root):
     files = sorted(Path(root).glob("*.yml")) + sorted(Path(root).glob("*.yaml"))
     # Las composite actions viven un nivel mas arriba; tambien se revisan.
@@ -129,6 +169,10 @@ def main(root):
                     continue
                 if not R4_SHA.match(ref):
                     violations.append((f, n, "R4", f"action '{owner_repo}' fijada por tag mutable '@{ref}': usa el SHA de 40 caracteres", stripped))
+
+    for f in files:
+        for path, n_, rule, desc, src in check_container_permissions(f):
+            violations.append((Path(path), n_, rule, desc, src))
 
     if not violations:
         print(f"✅ lint-workflows: {len(files)} ficheros, 0 violaciones")
