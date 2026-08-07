@@ -1408,10 +1408,28 @@ jobs:
           cd godot
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
+          # `| tee` y no solo redireccion: interesa ver el build en vivo Y conservarlo
+          # para inspeccionarlo. Con `set -o pipefail` activo el estado del pipeline
+          # sigue siendo el de scons si scons falla, asi que tee NO enmascara el fallo
+          # (es la trampa de la regla R5 del linter, aqui neutralizada a proposito).
           scons platform=web target=template_release production=yes \
             threads=no lto=full \
             optimize=size_extra use_closure_compiler=yes \
-            $BP num_jobs=$(nproc) 2>&1
+            $BP num_jobs=$(nproc) 2>&1 | tee /tmp/web-build.log
+
+          # El preflight ya comprueba que EMSDK_VERSION >= el minimo de closure, pero
+          # eso valida el PIN, no lo que de verdad paso. Si Emscripten decide desactivar
+          # closure por cualquier otro motivo, web/detect.py:206-211 solo imprime un
+          # print_warning y el build sigue VERDE con el bundle sin minificar.
+          # Aqui se comprueba el hecho consumado.
+          if grep -q 'use_closure_compiler=no" instead' /tmp/web-build.log; then
+            echo "::error::Emscripten DESACTIVO use_closure_compiler durante el build."
+            echo "::error::El bundle web sale sin minificar y nadie se entera: es un"
+            echo "::error::print_warning, no un error. Linea exacta del log:"
+            grep 'use_closure_compiler' /tmp/web-build.log | sed 's/^/    /'
+            exit 1
+          fi
+          echo "  ✅ use_closure_compiler siguio activo durante todo el build"
 
       # Comprobacion de que las optimizaciones se aplicaron de verdad. Sin esto,
       # si Emscripten rechaza el closure compiler (o si un dia size_extra deja de
@@ -1541,6 +1559,11 @@ jobs:
           run: |
             set -e
             cd godot
+            # Parches al source que BSD necesita y Linux no. En un script compartido
+            # porque el de <cstdlib> lo necesitan los DOS jobs, y duplicarlo es como
+            # nacio el bug que obligo a extraer la composite action (se arreglo en 3
+            # de 8 copias). El script detecta el SO con uname y aplica lo que toque.
+            sh ../project/.github/scripts/patch-bsd-source.sh .
             BP=""
             [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
             scons platform=linuxbsd target=template_release production=yes \
@@ -1662,29 +1685,11 @@ jobs:
             echo "datasize limit: $(ulimit -d)"
             cd godot
 
-            # ── OpenBSD no tiene quick_exit() ─────────────────────────────────────
-            # quick_exit()/at_quick_exit() son de C11 y la libc de OpenBSD nunca los
-            # implemento. Godot los usa en los detectores de GPU y el build muere con
-            #   detect_prime_x11.cpp:74:2: error: use of undeclared identifier 'quick_exit'
-            # (6 errores solo en ese fichero).
-            #
-            # _exit() es el sustituto correcto, no un apano: ambos ficheros ejecutan ese
-            # codigo DENTRO DE UN PROCESO HIJO forkeado -- el propio source lo dice:
-            # "Runs inside a child. Exiting will not quit the engine." Para salir de un
-            # hijo sin ejecutar handlers de atexit, _exit() es la forma canonica en POSIX,
-            # y <unistd.h> ya esta incluido en los dos ficheros.
-            #
-            # Se usa redireccion y no `sed -i`: la opcion -i no es portable entre los sed
-            # de GNU, FreeBSD y OpenBSD (cada uno quiere el sufijo de otra forma).
-            for pf in platform/linuxbsd/x11/detect_prime_x11.cpp \
-                      platform/linuxbsd/wayland/detect_prime_egl.cpp; do
-              [ -f "$pf" ] || continue
-              sed 's/quick_exit(/_exit(/g' "$pf" > "$pf.patched" && mv "$pf.patched" "$pf"
-              if grep -q 'quick_exit(' "$pf"; then
-                echo "::error::El parche de quick_exit no se aplico en $pf"; exit 1
-              fi
-              echo "  parcheado quick_exit -> _exit en $pf"
-            done
+            # Parches al source que BSD necesita y Linux no. En un script compartido
+            # porque el de <cstdlib> lo necesitan los DOS jobs, y duplicarlo es como
+            # nacio el bug que obligo a extraer la composite action (se arreglo en 3
+            # de 8 copias). El script detecta el SO con uname y aplica lo que toque.
+            sh ../project/.github/scripts/patch-bsd-source.sh .
             BP=""
             [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
             scons platform=linuxbsd target=template_release production=yes \

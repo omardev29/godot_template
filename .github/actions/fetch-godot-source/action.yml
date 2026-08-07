@@ -75,6 +75,19 @@ runs:
         tar xzf godot-src.tar.gz
         rm -f godot-src.tar.gz
 
+        # Parches al source que hacen falta en TODAS las plataformas. Se aplican aqui
+        # y no en cada job porque este es el unico punto por el que pasan los 8: si se
+        # dejan en los jobs, se olvida uno. (Es literalmente como nacio el bug que
+        # obligo a extraer esta composite action: se arreglo en 3 de 8 copias.)
+        PATCHER="$SCRIPTS/patch-godot-source.sh"
+        if [ -f "$PATCHER" ]; then
+          sh "$PATCHER" godot
+        else
+          echo "::warning::No se encontro $PATCHER; el source va SIN parchear."
+          echo "::warning::Un target x86_64 con LTO puede fallar al enlazar con"
+          echo "::warning::'divq \$<numero>: invalid operand for instruction'."
+        fi
+
         # Verificación de que el árbol trae Godot Secure aplicado. Se comprueban los
         # marcadores reales y no el código de salida del script: el script de Godot
         # Secure termina con sys.exit(1) por diseño.
