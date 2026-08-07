@@ -763,13 +763,25 @@ jobs:
             if [ -n "$PCK" ]; then
               echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
               echo "  primeros 16 bytes del pck (el magic va aqui):"
-              od -A x -t x1z -v "$PCK" | sed -n '1p' | sed 's/^/    /'
+              # `-t x1` y NO `-t x1z`: la columna ASCII (`z`) es extension de GNU y el
+              # od de OpenBSD la rechaza con su mensaje de uso. Su propio usage confirma
+              # que -A, -N y -t si los admite, asi que esta forma vale en los tres.
+              od -A x -t x1 -N 16 -v "$PCK" | sed -n '1p' | sed 's/^/    /'
             else
               echo "  ::warning::no hay ningun .pck junto al binario"
             fi
             echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
-            echo "  ultimos 16 bytes del binario (footer de pck embebido, si lo hubiera):"
-            od -A x -t x1z -v "$BIN" | tail -2 | sed 's/^/    /'
+            # El pck de esta plataforma se compara con el de OTRA que SI arranca: si los
+            # magic coinciden, el pack esta bien y el problema es de resolucion de ruta;
+            # si difieren, el export produjo packs distintos y ahi esta el fallo.
+            for OTRO in game-linux.pck game-freebsd.pck game-windows.pck; do
+              P2=$(find .. -name "$OTRO" 2>/dev/null | sed -n '1p')
+              if [ -n "$P2" ]; then
+                echo "  magic de $OTRO (plataforma que arranca bien):"
+                od -A x -t x1 -N 16 -v "$P2" | sed -n '1p' | sed 's/^/    /'
+                break
+              fi
+            done
             echo "── fin del diagnostico ──"
 
             set +e
@@ -858,13 +870,25 @@ jobs:
             if [ -n "$PCK" ]; then
               echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
               echo "  primeros 16 bytes del pck (el magic va aqui):"
-              od -A x -t x1z -v "$PCK" | sed -n '1p' | sed 's/^/    /'
+              # `-t x1` y NO `-t x1z`: la columna ASCII (`z`) es extension de GNU y el
+              # od de OpenBSD la rechaza con su mensaje de uso. Su propio usage confirma
+              # que -A, -N y -t si los admite, asi que esta forma vale en los tres.
+              od -A x -t x1 -N 16 -v "$PCK" | sed -n '1p' | sed 's/^/    /'
             else
               echo "  ::warning::no hay ningun .pck junto al binario"
             fi
             echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
-            echo "  ultimos 16 bytes del binario (footer de pck embebido, si lo hubiera):"
-            od -A x -t x1z -v "$BIN" | tail -2 | sed 's/^/    /'
+            # El pck de esta plataforma se compara con el de OTRA que SI arranca: si los
+            # magic coinciden, el pack esta bien y el problema es de resolucion de ruta;
+            # si difieren, el export produjo packs distintos y ahi esta el fallo.
+            for OTRO in game-linux.pck game-freebsd.pck game-windows.pck; do
+              P2=$(find .. -name "$OTRO" 2>/dev/null | sed -n '1p')
+              if [ -n "$P2" ]; then
+                echo "  magic de $OTRO (plataforma que arranca bien):"
+                od -A x -t x1 -N 16 -v "$P2" | sed -n '1p' | sed 's/^/    /'
+                break
+              fi
+            done
             echo "── fin del diagnostico ──"
 
             set +e

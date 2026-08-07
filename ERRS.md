@@ -236,6 +236,138 @@ vieja.
 
 ---
 
+## E6 — OpenBSD: el `.pck` nunca se encuentra, porque Godot aún no sabe cómo se llama
+
+| | |
+|---|---|
+| **De quién** | **Godot**, código propio. Bug de **orden de inicialización**, no de portabilidad |
+| **Dónde** | `main/main.cpp` (el orden) + `drivers/unix/os_unix.cpp:1161-1166` (la dependencia) |
+| **Lo arreglamos en** | `.github/scripts/patch-bsd-source.sh`, parche 5 — **solo en OpenBSD** |
+| **Nos rompió** | El **test de arranque** de OpenBSD. El build iba bien; el juego no arrancaba |
+| **Upstream** | Sin reportar. Ver abajo cómo redactarlo |
+
+**Es el bug más grave de esta lista**: ningún juego de Godot 4.7 exportado a OpenBSD
+encuentra su `.pck`, se lance como se lance. No es cosa del pipeline.
+
+### El síntoma
+
+```
+ERROR: Couldn't load project data at path "<cwd>". Is the .pck file missing?
+```
+
+…con el `.pck` **justo al lado del binario** y con el nombre exacto que Godot construye.
+
+### La causa
+
+`main/main.cpp` hace las cosas en este orden:
+
+| Línea | Qué hace |
+|---|---|
+| 1030 | `Main::setup(const char *execpath, ...)` — **recibe** `argv[0]` como parámetro |
+| **2102** | `globals->setup(...)` — **BUSCA EL `.pck`** |
+| **2245** | `set_cmdline(execpath, ...)` — **RELLENA `_execpath`** |
+
+La búsqueda ocurre **143 líneas antes** de que `_execpath` se rellene. Y no se toca en
+ningún punto intermedio (comprobado en todo el rango 1100-2245).
+
+Eso solo rompe OpenBSD, porque es el **único** cuya `get_executable_path()` depende de
+`_execpath`:
+
+| SO | Fuente primaria | ¿Depende de `_execpath`? |
+|---|---|---|
+| Linux | `readlink("/proc/self/exe")` | no — pregunta al kernel |
+| FreeBSD | `sysctl(KERN_PROC_PATHNAME)` | no |
+| NetBSD | `sysctl(KERN_PROC_ARGS)` | no |
+| macOS | `_NSGetExecutablePath()` | no |
+| **OpenBSD** | `realpath(OS::get_executable_path())` | **sí, y es su única fuente** |
+
+OpenBSD **no tiene mecanismo de kernel** para averiguar la ruta del ejecutable — lo dice un
+contribuidor en [godotengine/godot#84469](https://github.com/godotengine/godot/pull/84469):
+*"OpenBSD doesn't even have this feature implemented OS-level by contrast."* Así que
+depende de `argv[0]`… que todavía no ha llegado.
+
+Ejecuta `realpath("")`, que falla, **y el código ignora el valor de retorno**:
+
+```cpp
+char resolved_path[MAXPATHLEN];
+realpath(OS::get_executable_path().utf8().get_data(), resolved_path);
+return String(resolved_path);        // buffer sin inicializar si realpath falló
+```
+
+**Por qué tampoco salva el fallback**: `project_settings.cpp:769` reintenta en el CWD con
+`exec_basename + ".pck"` — pero `exec_basename` sale de ese mismo `exec_path` corrupto. Y
+si acaba vacío, el `if (!exec_path.is_empty())` de la línea 709 se salta el bloque
+**entero** y no se intenta nada.
+
+### Lo que descartamos por el camino
+
+Que quede escrito, porque cada uno costó un run:
+
+- **La ruta**: el `.pck` está junto al binario con el nombre correcto (`ls` en el log).
+- **El fingerprint de Godot Secure**: el job de export verificó `a7b94781d3bd3003`.
+- **El formato del `.pck`**: las otras cinco plataformas lo cargan.
+- **`pledge()`/`unveil()`**: Godot no los usa.
+- **Invocar con ruta absoluta**: no ayuda — `argv[0]` nunca llega a `_execpath` a tiempo.
+- **`--main-pack`**: no existe en el binario. `main.cpp:1861` lo encierra en
+  `#if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED`, y los templates
+  release se compilan con `disable_path_overrides=yes`.
+
+### El parche
+
+Rellenar `_execpath` al entrar en `Main::setup`, que **ya recibe la ruta como parámetro**:
+
+```cpp
+Error Main::setup(const char *execpath, ...) { OS::get_singleton()->_execpath = String::utf8(execpath); /* ... */
+```
+
+Por qué es seguro:
+
+- `friend class Main` (`core/os/os.h:122`) lo permite — de hecho `main.cpp:5257` ya escribe
+  `_execpath` directamente en su limpieza.
+- El singleton de `OS` existe de sobra: `godot_linuxbsd.cpp` construye `OS_LinuxBSD os;` en
+  la línea 100 y llama a `Main::setup` en la 111.
+- `set_cmdline()` lo reasignará después **con el mismo valor**. No hay conflicto.
+- Solo se aplica en OpenBSD. Los otros cuatro no leen `_execpath` y no hace falta tocarlos.
+
+### ⚠️ Hay que RECOMPILAR los templates
+
+Este parche toca el **motor**, no el proyecto. El binario `openbsd_release.x86_64` que hay
+publicado lo lleva mal. Hay que relanzar `build_templates.yml`.
+
+El fingerprint de Godot Secure **no cambia**: el source sale del mismo release
+`engine-4.7-stable`, así que los magic headers siguen siendo los mismos y los templates
+recompilados son compatibles con el editor y con los `.pck` ya generados.
+
+### Cómo reportarlo upstream
+
+**Título**: `OpenBSD: exported games can't find their .pck because _execpath is empty during ProjectSettings::setup()`
+
+**Cuerpo** — lo que hace falta para que sea accionable:
+
+1. **El síntoma exacto**, con el `ls` demostrando que el `.pck` está donde debe.
+2. **Las tres líneas de `main.cpp`** (1030 recibe, 2102 busca, 2245 rellena) — es lo que
+   convierte el reporte en un diagnóstico.
+3. **La tabla de las cinco plataformas**, mostrando que OpenBSD es el único que depende de
+   `_execpath`. Es lo que explica por qué nadie más lo ve.
+4. **Que `realpath()` ignora su valor de retorno**, con el fragmento de
+   `os_unix.cpp:1161-1166`. Es un bug independiente que merece arreglo aunque el orden se
+   corrija.
+5. **Los dos arreglos posibles**, para que elijan:
+   - **(A)** rellenar `_execpath` al entrar en `Main::setup` — mínimo, no afecta a las otras
+     cuatro plataformas.
+   - **(B)** usar `sysctl(KERN_PROC_ARGV)` en la rama de OpenBSD — la solución "correcta",
+     pero código nuevo.
+
+Enlazar [#84469](https://github.com/godotengine/godot/pull/84469) como contexto: ahí
+arreglaron NetBSD con `sysctl` y dejaron OpenBSD con `realpath(argv[0])`, sin advertir que
+`argv[0]` no está disponible todavía cuando hace falta.
+
+> **Nota honesta para quien reporte**: nuestro parche está probado *aplicándose*, pero en
+> el momento de escribir esto **no se ha verificado que el juego arranque**. Si upstream
+> pregunta, hay que decir eso mismo.
+
+---
+
 ## E5 — wayland-protocols: atributo `deprecated-since` que el DTD del sistema no conoce
 
 | | |

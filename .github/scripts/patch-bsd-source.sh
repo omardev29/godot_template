@@ -161,4 +161,53 @@ else
     echo "  ⏭️  min/max long: solo hace falta en OpenBSD (int64_t != long)"
 fi
 
+# ── 5. OpenBSD: el .pck no se encuentra porque _execpath aun esta vacio ──────
+# EL FALLO: un juego exportado a OpenBSD NUNCA encuentra su .pck, se lance como se
+# lance. Muere con
+#   Couldn't load project data at path "<cwd>". Is the .pck file missing?
+# con el .pck justo al lado del binario y con el nombre correcto.
+#
+# LA CAUSA, verificada leyendo el orden de main.cpp:
+#   linea 1030  Main::setup(const char *execpath, ...)     <- recibe argv[0]
+#   linea 2102  globals->setup(...)                        <- BUSCA EL .pck
+#   linea 2245  set_cmdline(execpath, ...)                 <- RELLENA _execpath
+# La busqueda del pck ocurre 143 lineas ANTES de que _execpath se rellene, y no se
+# toca en ningun punto intermedio (comprobado en todo el rango 1100-2245).
+#
+# Eso solo rompe OpenBSD porque es el UNICO cuya implementacion de
+# get_executable_path() depende de _execpath (drivers/unix/os_unix.cpp:1161-1166):
+#   Linux    -> readlink("/proc/self/exe")      pregunta al kernel
+#   FreeBSD  -> sysctl(KERN_PROC_PATHNAME)      pregunta al kernel
+#   NetBSD   -> sysctl(KERN_PROC_ARGS)          pregunta al kernel
+#   macOS    -> _NSGetExecutablePath()          pregunta al SO
+#   OpenBSD  -> realpath(OS::get_executable_path())   <-- unica fuente: _execpath
+# OpenBSD no tiene mecanismo de kernel para esto (lo dice un contribuidor en
+# godotengine/godot#84469), asi que depende de argv[0]... que aun no ha llegado.
+# Ejecuta realpath("") -> falla -> y el codigo IGNORA el retorno, devolviendo un
+# buffer sin inicializar.
+#
+# Y por eso tampoco salva el fallback al CWD de project_settings.cpp:769: prueba
+# `exec_basename + ".pck"`, y exec_basename sale de ese mismo exec_path corrupto.
+# Si ademas queda vacio, el `if (!exec_path.is_empty())` de la linea 709 se salta el
+# bloque entero y no se intenta NADA.
+#
+# EL PARCHE: rellenar _execpath al entrar en Main::setup, que ya recibe la ruta como
+# parametro. `friend class Main` (core/os/os.h:122) lo permite -- de hecho main.cpp
+# ya escribe _execpath directamente en su limpieza (linea 5257).
+# El singleton de OS existe de sobra en ese punto: godot_linuxbsd.cpp construye
+# `OS_LinuxBSD os;` en la linea 100 y llama a Main::setup en la 111.
+# set_cmdline() lo reasignara despues con EL MISMO valor, asi que no hay conflicto.
+#
+# Solo se aplica en OpenBSD: los otros cuatro no leen _execpath y no hace falta
+# tocarlos.
+if [ "$OS" = "OpenBSD" ]; then
+    patch_file "main/main.cpp" \
+      "Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_phase) {" \
+      "Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_phase) { OS::get_singleton()->_execpath = String::utf8(execpath); /* godot-ci: OpenBSD necesita _execpath ANTES de buscar el .pck */" \
+      "_execpath se rellena al entrar en Main::setup (OpenBSD)" \
+      "godot-ci: OpenBSD necesita _execpath"
+else
+    echo "  ⏭️  _execpath temprano: solo hace falta en OpenBSD (este es $OS)"
+fi
+
 echo "=== Parches aplicados ==="
