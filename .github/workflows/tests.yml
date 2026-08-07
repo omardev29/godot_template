@@ -734,13 +734,22 @@ jobs:
             #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
             # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
             # trivialmente resoluble y el .pck esta en el mismo directorio.
-            BIN_DIR=$(dirname "$BIN")
+            BIN_DIR=$(cd "$(dirname "$BIN")" && pwd)   # ABSOLUTA, no relativa
             BIN_NAME=$(basename "$BIN")
-            echo "Ejecutando ./$BIN_NAME desde $BIN_DIR"
+            echo "Ejecutando $BIN_DIR/$BIN_NAME"
             ls -la "$BIN_DIR" | sed 's/^/    /'
 
+            # Se invoca con RUTA ABSOLUTA a proposito. En OpenBSD, get_executable_path()
+            # es `realpath(argv[0])` (os_unix.cpp:1161-1166) y el codigo IGNORA si
+            # realpath falla: en ese caso devuelve un buffer sin inicializar y el .pck
+            # se busca en una ruta basura. Con argv[0] absoluto, realpath no tiene nada
+            # que resolver y no puede fallar.
+            # NO se puede usar --main-pack como alternativa: main.cpp:1861 lo encierra en
+            #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
+            # y los templates release se compilan con disable_path_overrides=yes, asi que
+            # esa opcion no existe en el binario.
             set +e
-            ( cd "$BIN_DIR" && ./"$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
+            ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
             set -e
             echo "───── ultimas 60 lineas ─────"
@@ -796,13 +805,22 @@ jobs:
             #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
             # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
             # trivialmente resoluble y el .pck esta en el mismo directorio.
-            BIN_DIR=$(dirname "$BIN")
+            BIN_DIR=$(cd "$(dirname "$BIN")" && pwd)   # ABSOLUTA, no relativa
             BIN_NAME=$(basename "$BIN")
-            echo "Ejecutando ./$BIN_NAME desde $BIN_DIR"
+            echo "Ejecutando $BIN_DIR/$BIN_NAME"
             ls -la "$BIN_DIR" | sed 's/^/    /'
 
+            # Se invoca con RUTA ABSOLUTA a proposito. En OpenBSD, get_executable_path()
+            # es `realpath(argv[0])` (os_unix.cpp:1161-1166) y el codigo IGNORA si
+            # realpath falla: en ese caso devuelve un buffer sin inicializar y el .pck
+            # se busca en una ruta basura. Con argv[0] absoluto, realpath no tiene nada
+            # que resolver y no puede fallar.
+            # NO se puede usar --main-pack como alternativa: main.cpp:1861 lo encierra en
+            #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
+            # y los templates release se compilan con disable_path_overrides=yes, asi que
+            # esa opcion no existe en el binario.
             set +e
-            ( cd "$BIN_DIR" && ./"$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
+            ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
             set -e
             echo "───── ultimas 60 lineas ─────"

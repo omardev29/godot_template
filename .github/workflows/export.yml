@@ -17,6 +17,15 @@ on:
         required: true
         type: string
         default: 'all'
+      deploy_pages:
+        description: >
+          Publicar el export de Web en GitHub Pages. Por defecto NO: exige tener
+          Settings > Pages > Source: GitHub Actions configurado en el repo, y si no
+          lo esta el job falla sin que eso signifique que el export haya ido mal.
+          El .zip de Web se sube igual como artifact aunque esto este en false.
+        required: false
+        type: boolean
+        default: false
       upx:
         description: >
           Politica de compresion UPX. El default excluye Windows a proposito:
@@ -626,7 +635,11 @@ jobs:
     needs: [resolve-config, export-game]
     # always(): despliega aunque otra plataforma de la matriz haya fallado,
     # siempre que Web estuviera seleccionada (el artifact debe existir).
-    if: always() && needs.resolve-config.outputs.web_included == 'true'
+    # `inputs.deploy_pages` SOLO existe en workflow_dispatch. En el trigger por
+    # `push: tags` el contexto inputs esta vacio y la expresion evalua a false, asi
+    # que un tag nunca despliega -- que es el comportamiento pedido. No hace falta
+    # comprobar el evento por separado.
+    if: always() && inputs.deploy_pages && needs.resolve-config.outputs.web_included == 'true'
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
