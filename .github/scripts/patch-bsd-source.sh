@@ -19,26 +19,57 @@ cd "$GODOT"
 OS="$(uname -s)"
 echo "=== Parches de BSD para $OS ==="
 
-# Sustituye una cadena en un fichero y verifica que el resultado es el esperado.
-# Sin `sed -i`: redireccion a temporal y mv, que funciona igual en los tres sed.
-patch_file() { # $1=fichero  $2=cadena_vieja  $3=cadena_nueva  $4=descripcion
-    _f="$1"; _old="$2"; _new="$3"; _desc="$4"
+# Sustituye una cadena LITERAL en un fichero y verifica el resultado.
+#
+# Con awk y no con sed, por dos motivos que ya mordieron:
+#   1. `sed -i` no es portable: GNU, FreeBSD y OpenBSD quieren el sufijo de formas
+#      distintas. Por eso se redirige a temporal y se hace mv.
+#   2. sed necesita un DELIMITADOR, y las cadenas a sustituir son codigo C que
+#      contiene `|`, `/` y `(`. Con `s|...|...|` el `||` del `#if defined(A) || ...`
+#      rompe la expresion: "sed: unknown option to 's'". awk con index()/substr()
+#      compara literal, sin regex ni delimitador, asi que da igual lo que contenga.
+# Los valores van por ENVIRON y no por -v porque -v interpreta las secuencias de
+# escape del valor; ENVIRON lo pasa tal cual.
+patch_file() { # $1=fich  $2=vieja  $3=nueva  $4=desc  [$5=marcador-ya-aplicado]
+    _f="$1"; _old="$2"; _new="$3"; _desc="$4"; _mark="${5:-}"
     if [ ! -f "$_f" ]; then
         echo "  ⏭️  $_f no existe; se omite ($_desc)"
         return 0
     fi
-    if ! grep -q "$_old" "$_f"; then
+    # Marcador opcional: hace falta cuando la cadena NUEVA contiene a la VIEJA (p. ej.
+    # anadir plataformas a un #if). En ese caso "¿sigue estando la vieja?" no distingue
+    # entre "sin parchear" y "ya parcheado", y sin el marcador el parche se aplicaria
+    # dos veces sobre un arbol ya tratado.
+    if [ -n "$_mark" ] && grep -qF "$_mark" "$_f"; then
+        echo "  ⏭️  ya aplicado: $_desc"
+        return 0
+    fi
+    if ! grep -qF "$_old" "$_f"; then
         # Que ya no este NO es exito: puede significar que Godot cambio la linea y
         # el parche dejo de aplicarse donde hacia falta. Se avisa alto.
         echo "::warning::No se encontro '$_old' en $_f. ¿Cambio el source de Godot?"
         echo "::warning::Si el build falla ahi, este parche es el primero que revisar."
         return 0
     fi
-    sed "s|$_old|$_new|g" "$_f" > "$_f.patched" && mv "$_f.patched" "$_f"
-    if grep -q "$_old" "$_f"; then
-        echo "::error::El parche NO se aplico en $_f ($_desc)"
+    OLD="$_old" NEW="$_new" awk '
+        BEGIN { old = ENVIRON["OLD"]; new = ENVIRON["NEW"]; n = length(old) }
+        {
+            line = $0; out = ""
+            while ((p = index(line, old)) > 0) {
+                out = out substr(line, 1, p - 1) new
+                line = substr(line, p + n)
+            }
+            print out line
+        }' "$_f" > "$_f.patched"
+    # Se verifica que el fichero CAMBIO, no que la cadena vieja desaparecio: cuando la
+    # nueva contiene a la vieja (caso del #if), la vieja sigue ahi legitimamente y la
+    # comprobacion ingenua daba un falso "no se aplico".
+    if cmp -s "$_f" "$_f.patched"; then
+        rm -f "$_f.patched"
+        echo "::error::El parche no cambio nada en $_f ($_desc)"
         exit 1
     fi
+    mv "$_f.patched" "$_f"
     echo "  ✅ $_desc  ->  $_f"
 }
 
@@ -75,5 +106,28 @@ if [ "$OS" = "OpenBSD" ]; then
 else
     echo "  ⏭️  quick_exit: solo hace falta en OpenBSD (este es $OS)"
 fi
+
+# ── 3. embree: cpu_set_t es de glibc, no existe en BSD ───────────────────────
+# thirdparty/embree/common/sys/sysinfo.cpp:675 elige como contar CPUs:
+#     #if defined(__MACOSX__) || defined(__ANDROID__)
+#         nThreads = sysconf(_SC_NPROCESSORS_ONLN);   <- POSIX, portable
+#     #elif defined(__EMSCRIPTEN__)
+#         ...
+#     #else
+#         cpu_set_t set;                              <- glibc/Linux SOLO
+#         pthread_getaffinity_np(pthread_self(), sizeof(set), &set);
+#     #endif
+# La rama #else da por hecho glibc. Los BSD caen ahi y el build muere con
+#     sysinfo.cpp:698:5: error: unknown type name 'cpu_set_t'
+# OpenBSD no tiene ese tipo, y FreeBSD usa `cpuset_t` (nombre distinto), asi que le
+# pasa igual -- solo que FreeBSD moria antes en el parche 1 y no llegaba aqui.
+#
+# El arreglo es meter los BSD en la primera rama: sysconf(_SC_NPROCESSORS_ONLN) es
+# POSIX y funciona en los dos. Es lo mismo que ya hacen macOS y Android.
+patch_file "thirdparty/embree/common/sys/sysinfo.cpp" \
+           "#if defined(__MACOSX__) || defined(__ANDROID__)" \
+           "#if defined(__MACOSX__) || defined(__ANDROID__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)" \
+           "cpu_set_t -> sysconf(_SC_NPROCESSORS_ONLN) en BSD" \
+           "defined(__OpenBSD__) || defined(__NetBSD__)"
 
 echo "=== Parches aplicados ==="
