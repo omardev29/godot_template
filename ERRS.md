@@ -156,7 +156,7 @@ no aparece en ningún sitio del árbol, así que la sustitución de cadena es se
 | **De quién** | Terceros: [embree](https://github.com/embree/embree) (Intel), vendorizado por Godot |
 | **Dónde** | `thirdparty/embree/common/sys/sysinfo.cpp:675` (la guarda) y `:698` (el uso) |
 | **Lo arreglamos en** | `.github/scripts/patch-bsd-source.sh`, parche 3 |
-| **Nos rompió** | OpenBSD. FreeBSD habría caído igual, pero moría antes en E2 |
+| **Nos rompió** | OpenBSD. FreeBSD habría caído igual (usa `cpuset_t`, otro nombre), pero moría antes en E2 |
 
 La función que cuenta CPUs elige camino así:
 
@@ -188,6 +188,51 @@ ambos. Es exactamente lo que ya hacen macOS y Android.
 
 Se compila porque el módulo `raycast` sigue activo: el build profile desactiva
 `godot_physics_3d`, `jolt_physics`, `msdfgen` y `openxr`, pero **no** `raycast`.
+
+---
+
+## E4b — embree: `min`/`max` ambiguos con `long` en OpenBSD
+
+| | |
+|---|---|
+| **De quién** | Terceros: [embree](https://github.com/embree/embree) (Intel), vendorizado por Godot |
+| **Dónde** | `thirdparty/embree/common/math/emath.h:256` y `:276` (las guardas) |
+| **Lo arreglamos en** | `.github/scripts/patch-bsd-source.sh`, parche 4 — **solo en OpenBSD** |
+| **Nos rompió** | OpenBSD, compilando `kernels/common/rtcore_builder.cpp` |
+
+```
+range.h:45:23: error: call to 'max' is ambiguous
+   45 |   return range (max(_begin,r._begin),min(_end,r._end));
+```
+
+`emath.h` declara sobrecargas de `min`/`max` para `int`, `unsigned`, `int64_t`, `float`,
+`double` y `size_t`. Con `range<ssize_t>` —o sea `long`— la llamada tiene que resolverse
+contra esa lista.
+
+**Y aquí está el porqué de que FreeBSD sí compilara:**
+
+| Plataforma | `int64_t` es… | `max(long, long)` |
+|---|---|---|
+| Linux / glibc LP64 | `long` | ✅ casa exacto con `max(int64_t,int64_t)` |
+| **FreeBSD** LP64 | `long` | ✅ igual — **por eso compiló** |
+| **OpenBSD** | `long long` | ❌ ningún candidato exacto → **ambiguo** |
+| Emscripten wasm32 | `long long` | ❌ mismo problema |
+
+**Lo bueno: embree ya tiene el arreglo**, solo que guardado para Emscripten, que sufre
+exactamente lo mismo:
+
+```cpp
+#if defined(__EMSCRIPTEN__)
+  __forceinline long min(long a, long b) { return a<b ? a:b; }
+#endif
+```
+
+**El parche** añade OpenBSD a esa guarda. Usamos el mecanismo que el propio embree creó
+para este caso en vez de inventar uno. Verificado que esa línea exacta aparece **solo 2
+veces** en el fichero, y ambas guardan justamente las sobrecargas de `long` que faltan.
+
+Lleva marcador de idempotencia por el mismo motivo que E4: la cadena nueva contiene a la
+vieja.
 
 ---
 

@@ -130,4 +130,35 @@ patch_file "thirdparty/embree/common/sys/sysinfo.cpp" \
            "cpu_set_t -> sysconf(_SC_NPROCESSORS_ONLN) en BSD" \
            "defined(__OpenBSD__) || defined(__NetBSD__)"
 
+# ── 4. embree: min/max ambiguos con `long` en OpenBSD ────────────────────────
+# thirdparty/embree/common/math/emath.h declara sobrecargas de min/max para int,
+# unsigned, int64_t, float, double y size_t. Con range<ssize_t> (o sea long), la
+# llamada max(long, long) tiene que resolverse contra esa lista:
+#     range.h:45:23: error: call to 'max' is ambiguous
+#
+# En Linux y en FreeBSD (LP64) int64_t ES `long`, asi que max(int64_t,int64_t) casa
+# EXACTO y no hay ambiguedad. Por eso FreeBSD compilo y OpenBSD no: OpenBSD define
+# int64_t como `long long`, asi que `long` no casa exacto con NINGUNA sobrecarga y
+# varias conversiones quedan empatadas.
+#
+# Lo bueno: embree YA tiene el arreglo, solo que guardado para Emscripten --que
+# tiene exactamente el mismo problema, int64_t = long long-- en emath.h:256 y :276:
+#     #if defined(__EMSCRIPTEN__)
+#       __forceinline long min(long a, long b) { ... }
+#     #endif
+# Basta con anadir OpenBSD a esa guarda: usamos el mecanismo que el propio embree
+# creo para este caso, no inventamos uno.
+#
+# Solo hay 2 ocurrencias de esa linea exacta en el fichero (verificado), y ambas
+# guardan justamente las sobrecargas de `long` que faltan.
+if [ "$OS" = "OpenBSD" ]; then
+    patch_file "thirdparty/embree/common/math/emath.h" \
+               "#if defined(__EMSCRIPTEN__)" \
+               "#if defined(__EMSCRIPTEN__) || defined(__OpenBSD__)" \
+               "sobrecargas long de min/max tambien en OpenBSD" \
+               "defined(__EMSCRIPTEN__) || defined(__OpenBSD__)"
+else
+    echo "  ⏭️  min/max long: solo hace falta en OpenBSD (int64_t != long)"
+fi
+
 echo "=== Parches aplicados ==="
