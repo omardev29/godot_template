@@ -513,7 +513,15 @@ jobs:
           if grep -q '^application/app_store_team_id="[^"]\+"' export_presets.cfg; then
             echo "El preset ya trae un team ID real; no se toca."
           else
-            sed -i 's|^application/app_store_team_id=.*|application/app_store_team_id="CIPLACEHOLDER"|' export_presets.cfg
+            # NO `sed -i`: este paso corre en macOS, cuyo sed es el de BSD y exige un
+            # sufijo de backup explicito (`-i ''`). Sin el, toma el SIGUIENTE argumento
+            # como sufijo y el fichero pasa a ser el script:
+            #   sed: 1: "export_presets.cfg": invalid command code e
+            # Y `-i ''` tampoco vale, porque el sed de GNU lo interpretaria como script
+            # vacio. No hay forma de escribir `sed -i` que funcione en los dos.
+            # Redirigir a temporal y mover funciona en todas partes.
+            sed 's|^application/app_store_team_id=.*|application/app_store_team_id="CIPLACEHOLDER"|' \
+              export_presets.cfg > export_presets.cfg.tmp && mv export_presets.cfg.tmp export_presets.cfg
             grep -n '^application/app_store_team_id=' export_presets.cfg | sed 's/^/  /'
             echo "::warning::Se inyecto un team ID placeholder para poder exportar el proyecto Xcode."
             echo "::warning::El proyecto NO esta firmado: al abrirlo en Xcode hay que poner tu team ID real."

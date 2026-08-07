@@ -720,8 +720,27 @@ jobs:
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log
+
+            # Se ejecuta con `cd` al directorio del binario y `./nombre`, NO con la ruta
+            # relativa desde el workspace. Motivo: Godot busca el .pck junto a SU
+            # ejecutable, y averiguar donde esta ese ejecutable depende del SO
+            # (drivers/unix/os_unix.cpp:1147-1210):
+            #   Linux          -> readlink("/proc/self/exe")
+            #   FreeBSD/NetBSD -> sysctl(KERN_PROC_PATHNAME)
+            #   OpenBSD        -> realpath(argv[0])   <-- el fragil
+            # OpenBSD no tiene ni /proc ni ese sysctl, asi que depende de argv[0]. Y el
+            # codigo IGNORA el valor de retorno de realpath(): si falla, usa un buffer sin
+            # inicializar. El sintoma fue
+            #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
+            # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
+            # trivialmente resoluble y el .pck esta en el mismo directorio.
+            BIN_DIR=$(dirname "$BIN")
+            BIN_NAME=$(basename "$BIN")
+            echo "Ejecutando ./$BIN_NAME desde $BIN_DIR"
+            ls -la "$BIN_DIR" | sed 's/^/    /'
+
             set +e
-            "$BIN" --headless --quit-after 300 --verbose > "$LOG" 2>&1
+            ( cd "$BIN_DIR" && ./"$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
             set -e
             echo "───── ultimas 60 lineas ─────"
@@ -763,8 +782,27 @@ jobs:
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log
+
+            # Se ejecuta con `cd` al directorio del binario y `./nombre`, NO con la ruta
+            # relativa desde el workspace. Motivo: Godot busca el .pck junto a SU
+            # ejecutable, y averiguar donde esta ese ejecutable depende del SO
+            # (drivers/unix/os_unix.cpp:1147-1210):
+            #   Linux          -> readlink("/proc/self/exe")
+            #   FreeBSD/NetBSD -> sysctl(KERN_PROC_PATHNAME)
+            #   OpenBSD        -> realpath(argv[0])   <-- el fragil
+            # OpenBSD no tiene ni /proc ni ese sysctl, asi que depende de argv[0]. Y el
+            # codigo IGNORA el valor de retorno de realpath(): si falla, usa un buffer sin
+            # inicializar. El sintoma fue
+            #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
+            # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
+            # trivialmente resoluble y el .pck esta en el mismo directorio.
+            BIN_DIR=$(dirname "$BIN")
+            BIN_NAME=$(basename "$BIN")
+            echo "Ejecutando ./$BIN_NAME desde $BIN_DIR"
+            ls -la "$BIN_DIR" | sed 's/^/    /'
+
             set +e
-            "$BIN" --headless --quit-after 300 --verbose > "$LOG" 2>&1
+            ( cd "$BIN_DIR" && ./"$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
             rc=$?
             set -e
             echo "───── ultimas 60 lineas ─────"
