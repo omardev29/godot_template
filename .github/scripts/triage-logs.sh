@@ -54,10 +54,19 @@ else
     exit 2
   }
   echo "  $(wc -l < "$OUT" | tr -d ' ') lineas descargadas"
+  # Se analiza SOLO el run recien descargado. Sin esto, el glob de abajo recoge
+  # tambien los logs de runs anteriores que sigan en .log/ y el informe mezcla
+  # ejecuciones -- que fue justo lo que paso la primera vez: reportaba los fallos
+  # del run viejo como si fuesen del nuevo.
+  ONLY="$OUT"
 fi
 
 shopt -s nullglob
-FILES=("$DIR"/*.txt "$DIR"/*.log)
+if [ -n "${ONLY:-}" ]; then
+  FILES=("$ONLY")
+else
+  FILES=("$DIR"/*.txt "$DIR"/*.log)
+fi
 if [ ${#FILES[@]} -eq 0 ]; then
   echo "No hay .txt ni .log en '$DIR'." >&2
   exit 2
@@ -72,7 +81,7 @@ SILENT='Swappy no se pudo|swappy=no|use_closure_compiler=no" instead|placeholder
 # Ruido conocido y benigno. Cada entrada esta aqui porque se comprobo que aparece
 # SIEMPRE y no indica nada: avisos de drivers opcionales que Godot imprime en todos
 # los builds, y ruido de dpkg/apt al construir la imagen.
-BENIGN='accesskit|AccessKit|screen reader|ANGLE rendering driver|install_angle|Alternatively, disable this driver|update-alternatives|debconf|dpkg-preconfigure|delaying package configuration|Extracting templates from packages|apt does not have a stable CLI|man-db|Running kernel seems|No services need|invoke-rc.d|Skipping profile|duplicate member name|ordered comparison of function pointers|Wordered-compare-function-pointers|in instantiation of member function|^cache:INFO:|^system_libs:INFO:|this will be cached in'
+BENIGN='accesskit|AccessKit|screen reader|ANGLE rendering driver|install_angle|Alternatively, disable this driver|update-alternatives|debconf|dpkg-preconfigure|delaying package configuration|Extracting templates from packages|apt does not have a stable CLI|man-db|Running kernel seems|No services need|invoke-rc.d|Skipping profile|duplicate member name|ordered comparison of function pointers|Wordered-compare-function-pointers|in instantiation of member function|^cache:INFO:|^system_libs:INFO:|this will be cached in|is almost always misused|may return deterministic values|please use strlcpy|please use strlcat|please use wcslcpy'
 
 # ── Por que estos tres estan en BENIGN (verificado, no supuesto) ──────────────
 # 1. "libtool: warning duplicate member name ..."  (iOS/macOS)
@@ -86,6 +95,11 @@ BENIGN='accesskit|AccessKit|screen reader|ANGLE rendering driver|install_angle|A
 #    Emscripten compila su sysroot la primera vez que lo necesita. NO es un fallo:
 #    es que la cache de emsdk viene FRIA en la imagen. Cuesta ~30 s por build.
 #    Se podria hornear con `embuilder` en el Dockerfile (ver README).
+# 4. "ld: warning: strcpy() is almost always misused, please use strlcpy()" (OpenBSD)
+#    Firma del enlazador de OpenBSD: avisa SIEMPRE que un binario referencia strcpy,
+#    strcat, wcscpy o rand, sin mirar como se usan. Es politica de seguridad de la
+#    distro, no un defecto detectado. Cualquier programa C/C++ no trivial los produce.
+#    En nuestro caso vienen de ICU, minizip y FSR2 -- codigo de terceros vendorizado.
 
 sep() { printf '\n\033[1m── %s ─────────────────────────────────────────\033[0m\n' "$1"; }
 

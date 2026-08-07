@@ -263,6 +263,7 @@ No son bugs — son comportamientos de Godot que sorprenden y que ya nos costaro
 | iOS exige `app_store_team_id` aunque uses `export_project_only` | `editor_export_platform_apple_embedded.cpp:1674`, ~440 líneas **antes** del `return OK` de :2115 | `export.yml` inyecta un placeholder |
 | `libtool: warning duplicate member name` en iOS/macOS | Godot tiene **55** ficheros `register_types.cpp` | Cosmético: un `.a` admite nombres duplicados y el enlazador resuelve por símbolo |
 | `-Wordered-compare-function-pointers` en GDScript | `core/typedefs.h:196` (`Comparator<T>` ordena punteros a función con `<`) | UB formal, funciona en todos los compiladores reales |
+| `ld: warning: strcpy() is almost always misused` | Enlazador de **OpenBSD**, al enlazar el binario final | Política de seguridad de la distro: avisa siempre que se referencia `strcpy`, `strcat`, `wcscpy` o `rand`, sin mirar cómo se usan. Vienen de ICU, minizip y FSR2 |
 
 ---
 

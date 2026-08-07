@@ -310,9 +310,15 @@ jobs:
           # El tpz contiene los nombres canónicos que espera Godot 4.7
           # (linux_release.x86_64, windows_release_x86_64.exe, macos.zip, ios.zip,
           # web_release.zip, web_nothreads_release.zip, android_release.apk)
-          shopt -s globstar nullglob
-          for f in tpl-extracted/**/*; do
-            [ -f "$f" ] || continue
+          # NO se usa `shopt -s globstar` + `**`: macOS trae bash 3.2 (de 2007, por el
+          # cambio de licencia a GPLv3) y globstar es de bash 4.0. En los runners de
+          # macOS el paso moria con
+          #   shopt: globstar: invalid shell option name
+          # y se llevaba por delante los exports de macOS y de iOS.
+          # `find` recorre igual de recursivo y funciona en los tres sistemas.
+          # El bucle lee de un `while read` alimentado por find para no depender de
+          # como el shell divide palabras si algun nombre llevara espacios.
+          find tpl-extracted -type f -print | while IFS= read -r f; do
             case "$(basename "$f")" in
               linux_release.x86_64)                cp "$f" "$tpl_dir/linux_release.x86_64" ;;
               linux_release.arm64)                 cp "$f" "$tpl_dir/linux_release.arm64" ;;

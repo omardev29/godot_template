@@ -710,9 +710,13 @@ jobs:
           # de FreeBSD/OpenBSD no traen bash. Por eso el analisis va inline en POSIX sh.
           run: |
             set -e
-            # `-print -quit` en vez de `| head -1`: sin tuberia no hay SIGPIPE ni
-            # estado de salida enmascarado por head. Mismo resultado, una sola pieza.
-            BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
+            # OJO con `find -quit`: NO es portable. GNU, FreeBSD y macOS lo tienen;
+            # OpenBSD NO, y el paso moria con "find: -quit: unknown option".
+            # Tampoco vale `| head -1`, que es lo que habia antes: head cierra la
+            # tuberia y con pipefail el pipeline devuelve el SIGPIPE del productor.
+            # `sed -n 1p` es POSIX, existe en los tres sistemas, y CONSUME toda la
+            # entrada, asi que no hay tuberia que cerrar ni carrera que perder.
+            BIN=$(find game -type f -name '${{ matrix.bin }}' | sed -n '1p')
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log
@@ -749,9 +753,13 @@ jobs:
           # `| tail -60` se tragase el codigo de salida del juego. Ver alli el detalle.
           run: |
             set -e
-            # `-print -quit` en vez de `| head -1`: sin tuberia no hay SIGPIPE ni
-            # estado de salida enmascarado por head. Mismo resultado, una sola pieza.
-            BIN=$(find game -type f -name '${{ matrix.bin }}' -print -quit)
+            # OJO con `find -quit`: NO es portable. GNU, FreeBSD y macOS lo tienen;
+            # OpenBSD NO, y el paso moria con "find: -quit: unknown option".
+            # Tampoco vale `| head -1`, que es lo que habia antes: head cierra la
+            # tuberia y con pipefail el pipeline devuelve el SIGPIPE del productor.
+            # `sed -n 1p` es POSIX, existe en los tres sistemas, y CONSUME toda la
+            # entrada, asi que no hay tuberia que cerrar ni carrera que perder.
+            BIN=$(find game -type f -name '${{ matrix.bin }}' | sed -n '1p')
             [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
             chmod +x "$BIN"
             LOG=/tmp/boot.log

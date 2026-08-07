@@ -28,3 +28,12 @@ window/stretch/aspect="expand"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+
+; Obligatorio para exportar a Android y a iOS. Sin esto el export ABORTA con
+; "ETC2/ASTC texture compression is required" -- lo exigen
+; platform/android/export/export_plugin.cpp:3148 y
+; editor/export/editor_export_platform_apple_embedded.cpp:2293, ambos via
+; ResourceImporterTextureSettings::should_import_etc2_astc().
+; Sin el override, esa funcion solo devuelve true si el SO ANFITRION prefiere
+; ETC2/ASTC -- o sea nunca en un runner Linux, que es donde exportamos Android.
+textures/vram_compression/import_etc2_astc=true

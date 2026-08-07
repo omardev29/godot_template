@@ -95,6 +95,103 @@ def clases_usadas(root: Path):
     return usadas
 
 
+# Renderers que necesitan RenderingDevice. main/main.cpp:2485-2488:
+#     #ifdef RD_ENABLED
+#         renderer_hints = "forward_plus,mobile";
+#     #endif
+# Sin RD_ENABLED esos dos nombres NO se ofrecen y solo queda gl_compatibility.
+RENDERERS_RD = {"forward_plus", "mobile"}
+# RD_ENABLED lo activa cualquiera de estos backends. VERIFICADO grepeando los
+# detect.py de cada plataforma por quien anade "RD_ENABLED" a CPPDEFINES:
+#   vulkan -> android:260, ios:176, linuxbsd:540, macos:321, windows:504
+#             o sea TODAS (en Apple via MoltenVK). Es el unico universal.
+#   metal  -> ios:161, macos:314 (y visionos:152). Alternativa nativa en Apple.
+#   d3d12  -> windows:514 SOLO. Y es ALTERNATIVA a vulkan, no un requisito: con
+#             vulkan=yes, Windows tiene Forward+ aunque d3d12 este apagado.
+BACKENDS_RD = {
+    "vulkan": "todas (en Apple via MoltenVK)",
+    "metal": "solo macOS e iOS",
+    "d3d12": "solo Windows, y es alternativa a vulkan",
+}
+# Plataformas que se quedan SIN RenderingDevice segun que backends queden activos.
+COBERTURA = {
+    "vulkan": {"Linux", "Windows", "Android", "macOS", "iOS", "BSD"},
+    "metal": {"macOS", "iOS"},
+    "d3d12": {"Windows"},
+}
+RX_RENDER = re.compile(r'^renderer/rendering_method(\.([A-Za-z0-9_]+))?\s*=\s*"([^"]*)"', re.M)
+
+
+def check_renderers(profile, project_root):
+    """Comprueba que el renderer que pide el proyecto EXISTA en los templates.
+
+    POR QUE: `rendering_method` vive en project.godot y admite overrides por feature
+    (project_settings.cpp:325-340 parte cualquier ajuste por '.'), asi que se puede
+    pedir un renderer distinto por plataforma. Pero el binario solo ofrece
+    forward_plus/mobile si se compilo con algun backend de RenderingDevice.
+
+    Si el proyecto pide forward_plus y los templates van con vulkan=no, el juego
+    aborta al arrancar con "Invalid renderer/driver combination" -- en la maquina del
+    jugador, no en el CI. Aqui se detecta al lanzar el build, no despues.
+    """
+    pg = Path(project_root) / "project.godot"
+    if not pg.is_file():
+        print("  ⏭️  no hay project.godot; no se comprueba el renderer")
+        return 0
+
+    pedidos = {}   # feature -> renderer
+    for m in RX_RENDER.finditer(pg.read_text(errors="replace")):
+        pedidos[m.group(2) or "(base)"] = m.group(3)
+    if not pedidos:
+        print("  ⏭️  project.godot no fija rendering_method (se usara el default)")
+        return 0
+
+    dbo = profile.get("disabled_build_options") or {}
+    activos = {b for b in BACKENDS_RD if dbo.get(b) is not False}
+    print(f"  renderer pedido: {', '.join(f'{k}={v}' for k, v in sorted(pedidos.items()))}")
+    print(f"  backends de RenderingDevice activos: {', '.join(sorted(activos)) or 'NINGUNO'}")
+
+    fail = 0
+
+    # Web esta limitado por Godot, no por nosotros: main.cpp:2644 declara el enum con
+    # un unico valor y el comentario dice "hack until we have WebGPU support".
+    web = pedidos.get("web")
+    if web and web != "gl_compatibility":
+        print(f"::error::rendering_method.web='{web}' es imposible: Godot 4.7 limita web a")
+        print("::error::gl_compatibility (main/main.cpp:2644, enum con un solo valor).")
+        fail = 1
+
+    necesitan_rd = {f: r for f, r in pedidos.items() if r in RENDERERS_RD}
+    if necesitan_rd and not activos:
+        print(f"::error::El proyecto pide {sorted(set(necesitan_rd.values()))}, que exigen")
+        print("::error::RenderingDevice, pero el build profile desactiva TODOS los backends:")
+        for b, plats in sorted(BACKENDS_RD.items()):
+            print(f"::error::  {b} = False   ({plats})")
+        print("::error::Los templates solo ofreceran gl_compatibility y el juego abortara al")
+        print("::error::arrancar con 'Invalid renderer/driver combination'.")
+        print("::error::SOLUCION: quita esos backends de disabled_build_options, o pon")
+        print("::error::rendering_method=gl_compatibility en project.godot.")
+        fail = 1
+    elif necesitan_rd:
+        # Se razona sobre la COBERTURA real, no sobre "que backend falta": con vulkan
+        # activo, Windows tiene Forward+ aunque d3d12 este apagado. Avisar de lo
+        # contrario seria un diagnostico falso, que es peor que no tener diagnostico.
+        cubiertas = set()
+        for b in activos:
+            cubiertas |= COBERTURA[b]
+        sin_cubrir = sorted({"Linux", "Windows", "Android", "macOS", "iOS", "BSD"} - cubiertas)
+        if sin_cubrir:
+            print(f"::warning::Se pide {sorted(set(necesitan_rd.values()))}, pero estas plataformas")
+            print(f"::warning::se quedan sin RenderingDevice: {', '.join(sin_cubrir)}")
+            print(f"::warning::Backends activos: {', '.join(sorted(activos))}. Ahi el juego abortara.")
+        else:
+            print(f"  ✅ los backends activos cubren todas las plataformas")
+    else:
+        print("  ✅ el renderer pedido no necesita RenderingDevice: coherente")
+
+    return fail
+
+
 def main(profile_path, project_root):
     prof = Path(profile_path)
     root = Path(project_root)
@@ -148,6 +245,11 @@ def main(profile_path, project_root):
         print("::warning::Cero consumidores en el source; no desactivan nada. Se ignoran en")
         print("::warning::silencio (el SConstruct de Godot no valida variables desconocidas).")
         print("::warning::Es un aviso, no un fallo: no rompen nada, solo enganan.")
+
+    # ── 4. Renderer pedido vs. backends compilados ───────────────────────────
+    print()
+    print("══════ Renderer ══════")
+    fail |= check_renderers(data, root)
 
     print()
     print("❌ Build profile INCOHERENTE con el proyecto" if fail
