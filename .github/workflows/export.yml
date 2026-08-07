@@ -134,14 +134,14 @@ jobs:
             @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template=''; container=$img }
             @{ name='Linux';         preset='Linux';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template=''; container=$img }
             @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
-            @{ name='macOS';         preset='macOS';         os='macos-14';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
+            @{ name='macOS';         preset='macOS';         os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
             @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
             @{ name='Web';           preset='Web';           os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template=''; container=$img }
             # iOS: el preset lleva application/export_project_only=true, así que esto NO
             # produce un .ipa sino la carpeta del proyecto Xcode SIN firmar. Se abre en un
             # Mac, se pone el team ID y se compila allí. No hace falta cuenta de Apple para
             # generarlo; sí para instalarlo en un dispositivo.
-            @{ name='iOS';           preset='iOS';           os='macos-14';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template=''; container='' }
+            @{ name='iOS';           preset='iOS';           os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template=''; container='' }
             @{ name='FreeBSD';       preset='FreeBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-freebsd';      output='game-freebsd.x86_64';     custom_template='freebsd_release.x86_64'; container=$img }
             @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64'; container=$img }
           )
@@ -189,6 +189,17 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
 
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Solo en las entradas con contenedor (Linux). Ver nota en tests.yml sobre
       # por que `container:` puede quedarse vacio sin avisar.

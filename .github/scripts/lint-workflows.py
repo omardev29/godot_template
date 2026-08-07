@@ -84,6 +84,63 @@ def run_block_map(lines):
     return inside
 
 
+# Bashismos que NO existen en POSIX sh (dash). Es la lista que se comprueba en R9.
+BASHISMS = [
+    (re.compile(r"\bset\s+-\S*o\s+pipefail"), "set -o pipefail"),
+    (re.compile(r"\[\["), "[[ ]]"),
+    (re.compile(r"\bsource\b"), "source"),
+    (re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*//"), "${v//x/y}"),
+    (re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*%%"), "${v%%...}"),
+    (re.compile(r"<<<"), "here-string"),
+    (re.compile(r"\blocal\b"), "local"),
+    (re.compile(r"\bshopt\b"), "shopt"),
+    (re.compile(r"\$'"), "$'...'"),
+]
+
+
+def check_container_shell(path):
+    """R9 — pasos con sintaxis de bash dentro de un job con `container:` y sin shell.
+
+    Sale de un fallo real en el primer arranque del pipeline: el shell por defecto
+    DENTRO de un contenedor no es bash, el runner cae a `sh` (dash en ubuntu:24.04).
+    Los builds de Linux y Web murieron con
+
+        /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+
+    En un runner pelado el default SI es bash, asi que el bug aparece exactamente al
+    containerizar un job que antes funcionaba, y afecta a TODO paso sin `shell:`.
+    Se arregla con `defaults: run: shell: bash` a nivel de job (o `shell:` por paso).
+    """
+    try:
+        import yaml
+    except ImportError:
+        return []
+    try:
+        doc = yaml.safe_load(open(path))
+    except Exception:
+        return []
+    if not isinstance(doc, dict):
+        return []
+    out = []
+    wf_shell = ((doc.get("defaults") or {}).get("run") or {}).get("shell")
+    for jid, job in (doc.get("jobs") or {}).items():
+        if not isinstance(job, dict) or "container" not in job:
+            continue
+        job_shell = ((job.get("defaults") or {}).get("run") or {}).get("shell") or wf_shell
+        for st in job.get("steps") or []:
+            if not isinstance(st, dict) or "run" not in st:
+                continue
+            if st.get("shell") or job_shell:
+                continue
+            hits = sorted({lbl for rx, lbl in BASHISMS if rx.search(str(st["run"]))})
+            if hits:
+                out.append((path, 1, "R9",
+                            f"el paso '{st.get('name','?')}' del job '{jid}' usa sintaxis de bash "
+                            f"({', '.join(hits)}) pero dentro de un container el shell por defecto es sh",
+                            f"jobs.{jid}"))
+    return out
+
+
 def check_container_permissions(path):
     """R8 — todo job con `container:` necesita `packages: read` en permissions.
 
@@ -171,8 +228,9 @@ def main(root):
                     violations.append((f, n, "R4", f"action '{owner_repo}' fijada por tag mutable '@{ref}': usa el SHA de 40 caracteres", stripped))
 
     for f in files:
-        for path, n_, rule, desc, src in check_container_permissions(f):
-            violations.append((Path(path), n_, rule, desc, src))
+        for check in (check_container_permissions, check_container_shell):
+            for path, n_, rule, desc, src in check(f):
+                violations.append((Path(path), n_, rule, desc, src))
 
     if not violations:
         print(f"✅ lint-workflows: {len(files)} ficheros, 0 violaciones")

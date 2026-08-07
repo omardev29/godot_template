@@ -92,6 +92,17 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`
       # evaluase a vacio, GitHub ejecutaria esto en el runner pelado sin decir nada
@@ -373,7 +384,7 @@ jobs:
             artifact: game-windows
             bin: game-windows.exe
           - name: macOS
-            os: macos-14
+            os: macos-15
             container: ''          # macOS no soporta contenedores en Actions
             artifact: game-macos
             bin: ''          # viene en .zip, se resuelve en el paso
@@ -454,6 +465,10 @@ jobs:
 
       - name: Unpack macOS app
         if: steps.gate.outputs.run == 'true' && runner.os == 'macOS'
+        # shell explicito y NO `defaults` de job: esta matriz mezcla Windows (donde el
+        # paso de arranque usa pwsh a proposito) con Unix. Poner el default en bash
+        # cambiaria el shell de cualquier paso de Windows que se anada sin declararlo.
+        shell: bash
         run: |
           set -euo pipefail
           cd game
@@ -777,6 +792,17 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 20
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Confirma que el job corre DENTRO de la imagen fijada. Si `container:`
       # evaluase a vacio, GitHub ejecutaria esto en el runner pelado sin decir nada

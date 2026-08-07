@@ -364,6 +364,17 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       # Sin esto, un `container:` que evalue a cadena vacia hace que GitHub ejecute
       # el job DIRECTO EN EL RUNNER sin decir nada. El job parece funcionar --el
@@ -721,7 +732,7 @@ jobs:
   build-templates-macos:
     name: macOS Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -792,6 +803,36 @@ jobs:
           retry python3 -m pip install --break-system-packages --disable-pip-version-check \
             "scons==${SCONS_VERSION}"
           scons --version | head -2
+
+      # Godot 4.7 exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
+      # macos-14 traia Xcode 15 y ademas esta DEPRECADO; macos-15 trae Xcode 16.4 por
+      # defecto. Se comprueba ANTES de compilar: el error de SCons llegaba tras varios
+      # minutos de setup y no decia que el problema fuese el runner.
+      - name: Assert Xcode/Apple Clang >= 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Xcode seleccionado: $(xcode-select -p)"
+          xcodebuild -version | head -2
+          RAW=$(clang --version 2>&1)
+          VLINE=$(printf '%s\n' "$RAW" | grep -m1 'Apple clang version') || true
+          # Sin tuberia a head (regla R7 del linter): expansion de bash pura.
+          #   "Apple clang version 16.4.0 (clang-1604...)" -> "16.4.0 (clang..." -> "16"
+          REST=${VLINE#*version }
+          MAJ=${REST%%.*}
+          if [ -z "${MAJ:-}" ]; then
+            echo "::error::No se pudo leer la version de Apple Clang. Salida:"; printf '%s\n' "$RAW"; exit 1
+          fi
+          echo "Apple Clang major: $MAJ"
+          if [ "$MAJ" -lt 16 ]; then
+            echo "::error::Godot 4.7 exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
+            echo "::error::SConstruct:753-758 aborta con Exit(255). Usa runs-on: macos-15 o superior,"
+            echo "::error::o selecciona otro Xcode con 'sudo xcode-select -s /Applications/Xcode_16.4.app'."
+            echo "::error::Xcode disponibles en este runner:"
+            ls /Applications | grep -i '^Xcode' | sed 's/^/    /' || true
+            exit 1
+          fi
+          echo "  ✅ Apple Clang $MAJ cumple el minimo de Godot 4.7"
 
       - name: Build macOS Release Template (x86_64)
         run: |
@@ -872,6 +913,17 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Assert running inside CI image
         shell: bash
@@ -1001,7 +1053,7 @@ jobs:
   build-templates-ios:
     name: iOS Templates
     needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout project repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -1110,6 +1162,36 @@ jobs:
       # con libgodot.ios.release.xcframework dentro (lo que espera el export plugin)
       # vulkan_sdk_path se pasa EXPLICITO: no se depende de que el instalador de LunarG
       # haya dejado symlinks en /usr/local, que es lo que miran las rutas por defecto.
+      # Godot 4.7 exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
+      # macos-14 traia Xcode 15 y ademas esta DEPRECADO; macos-15 trae Xcode 16.4 por
+      # defecto. Se comprueba ANTES de compilar: el error de SCons llegaba tras varios
+      # minutos de setup y no decia que el problema fuese el runner.
+      - name: Assert Xcode/Apple Clang >= 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Xcode seleccionado: $(xcode-select -p)"
+          xcodebuild -version | head -2
+          RAW=$(clang --version 2>&1)
+          VLINE=$(printf '%s\n' "$RAW" | grep -m1 'Apple clang version') || true
+          # Sin tuberia a head (regla R7 del linter): expansion de bash pura.
+          #   "Apple clang version 16.4.0 (clang-1604...)" -> "16.4.0 (clang..." -> "16"
+          REST=${VLINE#*version }
+          MAJ=${REST%%.*}
+          if [ -z "${MAJ:-}" ]; then
+            echo "::error::No se pudo leer la version de Apple Clang. Salida:"; printf '%s\n' "$RAW"; exit 1
+          fi
+          echo "Apple Clang major: $MAJ"
+          if [ "$MAJ" -lt 16 ]; then
+            echo "::error::Godot 4.7 exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
+            echo "::error::SConstruct:753-758 aborta con Exit(255). Usa runs-on: macos-15 o superior,"
+            echo "::error::o selecciona otro Xcode con 'sudo xcode-select -s /Applications/Xcode_16.4.app'."
+            echo "::error::Xcode disponibles en este runner:"
+            ls /Applications | grep -i '^Xcode' | sed 's/^/    /' || true
+            exit 1
+          fi
+          echo "  ✅ Apple Clang $MAJ cumple el minimo de Godot 4.7"
+
       - name: Build iOS Release Template + Bundle
         run: |
           cd godot
@@ -1175,6 +1257,17 @@ jobs:
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
+    # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
+    # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
+    #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
+    # porque `pipefail` es de bash, no de POSIX sh. En un runner pelado el default SI
+    # es bash, asi que el bug aparecio justo al containerizar y afectaba a TODO paso
+    # sin `shell:` explicito -- no solo a los dos que fallaron, sino tambien a
+    # `[[ ]]`, arrays, ${v//x/y}, shopt y $'...'.
+    # Se fija a nivel de job para cubrir tambien los pasos que se anadan manana.
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Assert running inside CI image
         shell: bash
@@ -1424,7 +1517,27 @@ jobs:
           mem: '13000'
           cpu: '4'
           prepare: |
-            pkg install -y scons pkgconf yasm wayland evdev-proto
+            set -e
+            # OJO: en FreeBSD el paquete NO se llama "scons". El port devel/scons lleva
+            # sufijo con la version de Python (hoy scons-py311), asi que
+            # `pkg install -y scons` falla con
+            #   pkg: No packages available to install matching 'scons'
+            # Se instala por ORIGEN (devel/scons), que es estable cuando FreeBSD cambia
+            # su Python por defecto, con un glob como respaldo.
+            pkg install -y pkgconf yasm wayland evdev-proto
+            pkg install -y devel/scons \
+              || pkg install -y -g 'scons-py3*' \
+              || {
+                echo "::error::No se pudo instalar scons en FreeBSD. Candidatos en el repo:"
+                pkg search scons || true
+                exit 1
+              }
+            # pkg puede salir con 0 y aun asi no dejar el binario en el PATH: se
+            # comprueba lo que de verdad importa, no el codigo de salida del gestor.
+            for t in scons pkg-config yasm; do
+              command -v "$t" >/dev/null || { echo "::error::falta $t tras la instalacion"; exit 1; }
+            done
+            scons --version | head -3
           run: |
             set -e
             cd godot
@@ -1534,12 +1647,44 @@ jobs:
           mem: '13000'
           cpu: '4'
           prepare: |
-            pkg_add -I scons pkgconf yasm
+            set -e
+            # `pkgconf` NO existe como paquete en OpenBSD: pkg-config viene en el sistema
+            # base. Pedirlo hacia que pkg_add imprimiese "Can't find pkgconf" y CONTINUASE
+            # devolviendo 0 -- un fallo que no falla, que es justo lo que este pipeline
+            # intenta erradicar. Se quita de la lista y se verifica cada herramienta.
+            pkg_add -I scons yasm
+            for t in scons yasm pkg-config; do
+              command -v "$t" >/dev/null || { echo "::error::falta $t tras pkg_add"; exit 1; }
+            done
           run: |
             set -e
             ulimit -d unlimited 2>/dev/null || ulimit -d 8388608 || true
             echo "datasize limit: $(ulimit -d)"
             cd godot
+
+            # ── OpenBSD no tiene quick_exit() ─────────────────────────────────────
+            # quick_exit()/at_quick_exit() son de C11 y la libc de OpenBSD nunca los
+            # implemento. Godot los usa en los detectores de GPU y el build muere con
+            #   detect_prime_x11.cpp:74:2: error: use of undeclared identifier 'quick_exit'
+            # (6 errores solo en ese fichero).
+            #
+            # _exit() es el sustituto correcto, no un apano: ambos ficheros ejecutan ese
+            # codigo DENTRO DE UN PROCESO HIJO forkeado -- el propio source lo dice:
+            # "Runs inside a child. Exiting will not quit the engine." Para salir de un
+            # hijo sin ejecutar handlers de atexit, _exit() es la forma canonica en POSIX,
+            # y <unistd.h> ya esta incluido en los dos ficheros.
+            #
+            # Se usa redireccion y no `sed -i`: la opcion -i no es portable entre los sed
+            # de GNU, FreeBSD y OpenBSD (cada uno quiere el sufijo de otra forma).
+            for pf in platform/linuxbsd/x11/detect_prime_x11.cpp \
+                      platform/linuxbsd/wayland/detect_prime_egl.cpp; do
+              [ -f "$pf" ] || continue
+              sed 's/quick_exit(/_exit(/g' "$pf" > "$pf.patched" && mv "$pf.patched" "$pf"
+              if grep -q 'quick_exit(' "$pf"; then
+                echo "::error::El parche de quick_exit no se aplico en $pf"; exit 1
+              fi
+              echo "  parcheado quick_exit -> _exit en $pf"
+            done
             BP=""
             [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
             scons platform=linuxbsd target=template_release production=yes \
