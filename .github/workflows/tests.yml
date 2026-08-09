@@ -488,6 +488,7 @@ jobs:
           echo "GAME_BIN=$PWD/$BIN" >> "$GITHUB_ENV"
 
       - name: Boot test (Unix)
+        id: boot_unix
         if: steps.gate.outputs.run == 'true' && runner.os != 'Windows'
         shell: bash
         run: |
@@ -530,6 +531,7 @@ jobs:
 
 
       - name: Boot test (Windows)
+        id: boot_win
         if: steps.gate.outputs.run == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -626,8 +628,15 @@ jobs:
           [ "$RC" -eq 0 ] || { echo "::error::Fallos en el motor de ${{ matrix.name }} (exit $RC)."; exit 1; }
           echo "✅ ${{ matrix.name }}: $RESUMEN"
 
+      # Acotado a los pasos de ARRANQUE. Con un `failure()` pelado se disparaba tambien
+      # cuando fallaba el smoke test, y entonces afirmaba "CAUSA IDENTIFICADA: UPX rompe
+      # este binario" siendo mentira -- el binario estaba bien y lo que faltaba era la
+      # escena de test en el .pck. Un diagnostico que miente cuesta mas que no tenerlo:
+      # manda a mirar al sitio equivocado.
       - name: Diagnose UPX as failure cause
-        if: failure() && steps.gate.outputs.run == 'true' && runner.os != 'Windows'
+        if: |
+          always() && steps.gate.outputs.run == 'true' && runner.os != 'Windows'
+          && (steps.boot_unix.outcome == 'failure' || steps.boot_win.outcome == 'failure')
         shell: bash
         run: |
           set -uo pipefail

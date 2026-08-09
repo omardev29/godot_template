@@ -582,9 +582,16 @@ jobs:
           # Redirigir y mover, no `sed -i`: este paso corre tambien en macOS, cuyo sed
           # es el de BSD y exige un sufijo de backup explicito. Ver la nota extensa del
           # paso "Inject iOS placeholder team ID".
+          # DOS cambios, y el segundo es imprescindible: los presets de envio llevan
+          # exclude_filter="_ci/*" para que los tests no viajen en el juego. Si solo se
+          # cambiara custom_features, el binario buscaria res://_ci/smoke.tscn y el .pck
+          # NO la llevaria:
+          #     ERROR: Cannot open file 'res://_ci/smoke.tscn'
+          # que es exactamente lo que paso la primera vez.
           awk -v preset="$PRESET" '
             /^name=/            { dentro = ($0 == "name=\"" preset "\"") }
             dentro && /^custom_features=/ { print "custom_features=\"smoke\""; next }
+            dentro && /^exclude_filter=/  { print "exclude_filter=\"\""; next }
             { print }
           ' export_presets.cfg > export_presets.tmp && mv export_presets.tmp export_presets.cfg
 
@@ -594,7 +601,15 @@ jobs:
             echo "::error::probaria nada, saliendo verde. Se aborta a proposito."
             exit 1
           fi
-          echo "Feature 'smoke' inyectada en el preset '$PRESET'."
+          # Se comprueban las dos cosas: la feature sin el filtro limpio produce un
+          # binario que arranca y no encuentra su escena.
+          awk -v preset="$PRESET" '
+            /^name=/ { dentro = ($0 == "name=\"" preset "\"") }
+            dentro && /^exclude_filter=/ { print; exit }
+          ' export_presets.cfg | grep -q '^exclude_filter=""' || {
+            echo "::error::El preset '$PRESET' sigue excluyendo _ci/: el binario de humo"
+            echo "::error::no llevaria la escena de test en su .pck."; exit 1; }
+          echo "Feature 'smoke' inyectada en '$PRESET' y _ci/ incluido en el .pck."
 
       - name: Inject BSD custom template
         if: matrix.custom_template != ''
