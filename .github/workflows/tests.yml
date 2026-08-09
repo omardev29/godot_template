@@ -1338,7 +1338,11 @@ jobs:
     name: Tier 1 — Render real (macOS)
     runs-on: macos-15
     continue-on-error: true
-    timeout-minutes: 20
+    # 8 y no 20: el `timeout 120` interno ya corta el juego, asi que esto es solo la
+    # red de seguridad. Con 20 un cuelgue costaba 20 minutos de runner Y bloqueaba el
+    # siguiente run por el grupo de concurrencia -- que es exactamente lo que paso.
+    # Un limite generoso no protege: alarga el fallo.
+    timeout-minutes: 8
     defaults:
       run:
         shell: bash
