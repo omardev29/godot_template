@@ -569,6 +569,7 @@ jobs:
       - name: Upload Linux Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-linux
           path: |
             godot/bin/godot.linuxbsd.template*
@@ -743,6 +744,7 @@ jobs:
       - name: Upload Windows Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-windows
           path: |
             godot\bin\godot.windows.template*.exe
@@ -912,6 +914,7 @@ jobs:
       - name: Upload macOS Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-macos
           path: |
             godot/macos.zip
@@ -1081,6 +1084,7 @@ jobs:
       - name: Upload Android Templates (APK + gradle source)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-android
           path: |
             godot/bin/android_release.apk
@@ -1274,6 +1278,7 @@ jobs:
       - name: Upload iOS Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-ios
           path: |
             godot/ios.zip
@@ -1497,6 +1502,7 @@ jobs:
       - name: Upload Web Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-web
           path: |
             godot/bin/godot.web.template_release.wasm32*.zip
@@ -1653,6 +1659,7 @@ jobs:
       - name: Upload FreeBSD Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-freebsd
           path: |
             godot/bin/freebsd_release.x86_64
@@ -1775,6 +1782,7 @@ jobs:
       - name: Upload OpenBSD Templates
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
+          retention-days: 1
           name: templates-openbsd
           path: |
             godot/bin/openbsd_release.x86_64
