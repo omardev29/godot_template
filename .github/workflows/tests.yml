@@ -1140,3 +1140,90 @@ jobs:
           path: /tmp/frames/
           if-no-files-found: ignore
           retention-days: 7
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # TIER 1 (movil) — Firebase Test Lab: dispositivos REALES en la nube.
+  #
+  # INERTE mientras no exista la cuenta. Se deja todo el cableado escrito para que
+  # activarlo sea rellenar dos valores, sin tocar workflows ni reconstruir imagenes.
+  #
+  # Por que Test Lab y no un emulador en el runner: un emulador de Android dentro de
+  # un runner sin aceleracion por hardware es lentisimo y falla de formas que no
+  # tienen nada que ver con el juego. Test Lab da telefonos de verdad.
+  #
+  # iOS NO se puede: `gcloud firebase test ios run` exige un .ipa FIRMADO, y este
+  # pipeline produce un proyecto Xcode SIN firmar a proposito (no hay cuenta de Apple
+  # Developer, que son 99 USD/ano). No es un descuido: es que sin esa cuenta no
+  # existe ningun camino, ni aqui ni en local.
+  # ═══════════════════════════════════════════════════════════════════════════
+  firebase-test:
+    name: Tier 1 — Dispositivo real (Android)
+    runs-on: ubuntu-24.04
+    # Que no haya cuenta de Firebase no puede tumbar el pipeline entero.
+    continue-on-error: true
+    steps:
+      - name: Comprobar configuracion
+        id: cfg
+        shell: bash
+        env:
+          PROJECT: ${{ vars.FIREBASE_PROJECT }}
+          SA: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          set -euo pipefail
+          FALTA=""
+          [ -n "$PROJECT" ] || FALTA="$FALTA vars.FIREBASE_PROJECT"
+          [ -n "$SA" ]      || FALTA="$FALTA secrets.GCP_SA_KEY"
+          if [ -n "$FALTA" ]; then
+            echo "::warning::Firebase Test Lab no configurado; falta:$FALTA"
+            echo "::warning::Se omite. Es lo esperado mientras no haya cuenta."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download APK
+        id: dl
+        if: steps.cfg.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-android-${{ inputs.version }}
+          path: apk
+          run-id: ${{ inputs.run_id }}
+
+      - name: Robo test en dispositivo real
+        if: steps.cfg.outputs.ok == 'true' && steps.dl.outcome == 'success'
+        shell: bash
+        env:
+          SA_JSON: ${{ secrets.GCP_SA_KEY }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT }}
+          # Sobreescribible por si el modelo se retira: Google los rota cada pocos anos.
+          DEVICE: ${{ vars.FIREBASE_DEVICE || 'model=MediumPhone.arm,version=33,locale=en,orientation=portrait' }}
+        run: |
+          set -euo pipefail
+          APP=$(find apk -name '*.apk' -o -name '*.aab' | sed -n '1p')
+          [ -n "$APP" ] || { echo "::error::No hay APK/AAB en el artifact"; exit 1; }
+          echo "App: $APP"
+
+          # Por fichero, nunca por argumento: los argumentos son visibles en el
+          # listado de procesos del runner.
+          printf '%s' "$SA_JSON" > /tmp/gcp-sa.json
+          trap 'rm -f /tmp/gcp-sa.json' EXIT
+          gcloud auth activate-service-account --key-file=/tmp/gcp-sa.json
+          gcloud config set project "$PROJECT"
+
+          # --type robo explora la app solo, sin escribir tests. Para un juego no
+          # descubre gran cosa, pero SI detecta lo que importa aqui: que arranque en
+          # hardware real sin crashear. --app acepta .apk y .aab igual.
+          # Sale con 0 si pasa.
+          gcloud firebase test android run \
+            --type robo \
+            --app "$APP" \
+            --device "$DEVICE" \
+            --timeout 3m \
+            --format json > /tmp/testlab.json || RC=$?
+
+          echo "── resultado ──"
+          python3 -c "import json;d=json.load(open('/tmp/testlab.json'));print(json.dumps(d,indent=2)[:1500])" 2>/dev/null \
+            || cat /tmp/testlab.json
+          exit "${RC:-0}"

@@ -26,6 +26,15 @@ on:
         required: false
         type: boolean
         default: false
+      deploy:
+        description: >
+          Publicar en itch.io (y en Google Play si esta configurado). Por defecto NO,
+          porque un dispatch manual es el caso de PRUEBA: publicar por accidente lo que
+          estabas probando es peor que no publicar nada. Un tag SI despliega solo, sin
+          necesidad de marcar esto.
+        required: false
+        type: boolean
+        default: false
       upx:
         description: >
           Politica de compresion UPX. El default excluye Windows a proposito:
@@ -832,3 +841,27 @@ jobs:
       # input hay UNA sola fuente: fijarla por digest en el env de arriba basta para
       # que export y tests usen exactamente los mismos bytes.
       ci_image: ${{ needs.resolve-config.outputs.ci_image }}
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # CD. Solo despues de que los tests hayan pasado: publicar un juego que no
+  # arranca es peor que no publicar.
+  #
+  # LA CONDICION, con cuidado: `inputs.*` esta VACIO cuando el disparador es
+  # `push: tags`, asi que `inputs.deploy` seria falso justo en el caso que SI debe
+  # desplegar. Por eso se comprueba primero el evento y despues el input.
+  # ═══════════════════════════════════════════════════════════════════════════
+  deploy:
+    name: Deploy
+    needs: [resolve-config, export-game, test-exports]
+    if: |
+      always()
+      && needs.export-game.result == 'success'
+      && needs.test-exports.result == 'success'
+      && (github.event_name == 'push' || inputs.deploy)
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ needs.resolve-config.outputs.version }}
+    secrets: inherit

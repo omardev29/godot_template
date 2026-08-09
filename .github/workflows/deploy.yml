@@ -1,0 +1,214 @@
+name: Deploy
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# La mitad que faltaba del CI/CD. Hasta ahora el pipeline producia artifacts y
+# nadie los publicaba: subir a itch.io era un paso manual.
+#
+# CUANDO DESPLIEGA (y cuando NO)
+#   push de un tag ................. SI, automatico
+#   dispatch manual con deploy=true  SI
+#   dispatch manual normal ......... NO -- es el caso de PRUEBA, y publicar por
+#                                    accidente lo que estabas probando es peor que
+#                                    no publicar nada.
+#
+# La condicion vive en export.yml, no aqui, porque `inputs.*` esta VACIO cuando el
+# disparador es `push: tags` (trampa ya documentada en AGENT.md).
+#
+# TODO ES OPCIONAL: si faltan las variables de configuracion, cada job se salta con
+# un aviso claro en vez de fallar. Un repo recien clonado tiene que salir verde sin
+# tocar nada.
+# ═══════════════════════════════════════════════════════════════════════════════
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version de Godot usada (para localizar los artifacts)'
+        required: true
+        type: string
+      run_id:
+        description: 'Run del que bajar los artifacts. Vacio = el actual'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  # `gh run download` de otro run necesita leer la API de Actions.
+  actions: read
+
+env:
+  # Fijado, no 'latest'. butler se autoactualiza si se le deja, y una herramienta que
+  # cambia sola en el camino caliente es exactamente lo que este pipeline evita: el
+  # SDK de Vulkan de macOS ya nos ensenó esa leccion.
+  BUTLER_VERSION: '15.24.0'
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # itch.io
+  # ───────────────────────────────────────────────────────────────────────────
+  itch:
+    name: itch.io — ${{ matrix.channel }}
+    runs-on: ubuntu-24.04
+    # Un canal que falle no debe impedir que los otros ocho se publiquen.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # El NOMBRE DEL CANAL es lo que hace que itch etiquete la plataforma: un
+          # canal que contenga "windows", "linux", "osx" o "android" se marca solo.
+          # De ahi que macOS vaya a "osx" y Web a "html5", que son los nombres que
+          # itch reconoce.
+          - { artifact: game-linux,         channel: linux-x64,     paquete: linux_x64.zip }
+          - { artifact: game-linux-arm64,   channel: linux-arm64,   paquete: linux_arm64.zip }
+          - { artifact: game-windows,       channel: windows-x64,   paquete: windows_x64.zip }
+          - { artifact: game-windows-arm64, channel: windows-arm64, paquete: windows_arm64.zip }
+          - { artifact: game-macos,         channel: osx,           paquete: macos.zip }
+          - { artifact: game-web,           channel: html5,         paquete: web.zip }
+          - { artifact: game-android,       channel: android,       paquete: android.zip }
+          # BSD no tiene etiqueta propia en itch: se publican igual y quedan sin
+          # marcar. Es preferible a no publicarlos.
+          - { artifact: game-freebsd,       channel: freebsd-x64,   paquete: freebsd_x64.zip }
+          - { artifact: game-openbsd,       channel: openbsd-x64,   paquete: openbsd_x64.zip }
+    steps:
+      - name: Comprobar configuracion
+        id: cfg
+        shell: bash
+        env:
+          ITCH_USER: ${{ vars.ITCH_USER }}
+          ITCH_GAME: ${{ vars.ITCH_GAME }}
+          API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          set -euo pipefail
+          FALTA=""
+          [ -n "$ITCH_USER" ] || FALTA="$FALTA vars.ITCH_USER"
+          [ -n "$ITCH_GAME" ] || FALTA="$FALTA vars.ITCH_GAME"
+          [ -n "$API_KEY" ]   || FALTA="$FALTA secrets.BUTLER_API_KEY"
+          if [ -n "$FALTA" ]; then
+            echo "::warning::itch.io no configurado; falta:$FALTA"
+            echo "::warning::Se omite la publicacion. Ver el README para configurarlo."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download artifact
+        id: dl
+        if: steps.cfg.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: ${{ matrix.artifact }}-${{ inputs.version }}
+          path: dist
+          run-id: ${{ inputs.run_id }}
+
+      - name: Publicar en itch.io
+        if: steps.cfg.outputs.ok == 'true' && steps.dl.outcome == 'success'
+        shell: bash
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_USER: ${{ vars.ITCH_USER }}
+          ITCH_GAME: ${{ vars.ITCH_GAME }}
+          # Por env y no interpolado: `version` llega desde export.yml, donde sale del
+          # nombre del TAG, que lo elige quien lo empuja. Interpolado dentro de `run:`
+          # seria ejecutable. Es la regla R1 del linter, que lo cazó aquí mismo.
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          test -n "$(ls -A dist 2>/dev/null)" \
+            || { echo "::error::El artifact vino vacio"; exit 1; }
+
+          curl -fsSL --retry 5 --retry-delay 3 \
+            -o butler.zip \
+            "https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default"
+          unzip -q butler.zip -d butler-bin
+          chmod +x butler-bin/butler
+          ./butler-bin/butler -V
+
+          cd dist && zip -qr "../${{ matrix.paquete }}" . && cd ..
+          ls -lh "${{ matrix.paquete }}" | awk '{print "  paquete: "$NF" ("$5")"}'
+
+          # --userversion deja el numero visible en itch y hace idempotente el push:
+          # volver a lanzar el mismo tag no crea una build duplicada.
+          ./butler-bin/butler push \
+            "${{ matrix.paquete }}" \
+            "${ITCH_USER}/${ITCH_GAME}:${{ matrix.channel }}" \
+            --userversion "$VERSION"
+
+          echo "✅ publicado en ${ITCH_USER}/${ITCH_GAME}:${{ matrix.channel }}"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Google Play — cimientos, INERTE hasta que exista la cuenta
+  # ───────────────────────────────────────────────────────────────────────────
+  # Deliberadamente sin probar: no hay consola de desarrollador todavia. Se deja
+  # escrito para que activarlo sea rellenar dos secretos, sin tocar nada mas.
+  #
+  # Requisitos cuando llegue el momento (documentados en el README):
+  #   1. Cuenta de Google Play Console (25 USD, pago unico)
+  #   2. La PRIMERA subida tiene que ser manual: Play exige crear la ficha de la app
+  #      por la web antes de aceptar nada por API.
+  #   3. Service account con el rol "Release manager", su JSON en el secreto
+  #   4. vars.PLAY_TRACK = internal | alpha | beta | production
+  play:
+    name: Google Play (${{ vars.PLAY_TRACK || 'sin configurar' }})
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - name: Comprobar configuracion
+        id: cfg
+        shell: bash
+        env:
+          TRACK: ${{ vars.PLAY_TRACK }}
+          SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PKG: ${{ vars.ANDROID_PACKAGE }}
+        run: |
+          set -euo pipefail
+          FALTA=""
+          [ -n "$TRACK" ] || FALTA="$FALTA vars.PLAY_TRACK"
+          [ -n "$SA" ]    || FALTA="$FALTA secrets.PLAY_SERVICE_ACCOUNT_JSON"
+          [ -n "$PKG" ]   || FALTA="$FALTA vars.ANDROID_PACKAGE"
+          if [ -n "$FALTA" ]; then
+            echo "::warning::Google Play no configurado; falta:$FALTA"
+            echo "::warning::Se omite. Es lo esperado mientras no haya cuenta de Play."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download AAB
+        id: dl
+        if: steps.cfg.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-android-aab-${{ inputs.version }}
+          path: dist
+          run-id: ${{ inputs.run_id }}
+
+      - name: Subir a Google Play
+        if: steps.cfg.outputs.ok == 'true' && steps.dl.outcome == 'success'
+        shell: bash
+        env:
+          SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ vars.PLAY_TRACK }}
+          PKG: ${{ vars.ANDROID_PACKAGE }}
+        run: |
+          set -euo pipefail
+          AAB=$(find dist -name '*.aab' | sed -n '1p')
+          [ -n "$AAB" ] || { echo "::error::No hay .aab en el artifact"; exit 1; }
+
+          # El JSON va por fichero y NUNCA por linea de comandos: los argumentos son
+          # visibles en el listado de procesos del runner.
+          printf '%s' "$SA_JSON" > /tmp/sa.json
+          trap 'rm -f /tmp/sa.json' EXIT
+          gcloud auth activate-service-account --key-file=/tmp/sa.json
+
+          echo "::warning::Esta ruta NO se ha probado nunca: no hay cuenta de Play."
+          echo "::warning::La primera subida debe hacerse a mano por la consola web."
+          python3 -m pip install --quiet google-api-python-client google-auth
+          echo "Subiendo $AAB a $PKG (track: $TRACK)"
+          echo "::error::Falta implementar la llamada a la Play Developer API."
+          echo "::error::Ver el README: seccion 'Google Play'. Job inerte a proposito."
+          exit 1
