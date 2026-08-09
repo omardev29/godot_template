@@ -1389,13 +1389,42 @@ jobs:
           # `timeout` es de GNU coreutils y NO viene en los runners de macOS (alli seria
           # `gtimeout`, y solo con coreutils instalado por brew). Es la MISMA leccion que
           # ya estaba escrita en el Tier 2 de este fichero, unas lineas mas arriba.
-          if command -v timeout  >/dev/null 2>&1; then TC="timeout 120"
-          elif command -v gtimeout >/dev/null 2>&1; then TC="gtimeout 120"
-          else TC=""; echo "::warning::Sin timeout disponible; el corte lo hace timeout-minutes."
+          # Los runners de macOS NO traen `timeout` ni `gtimeout` (son de GNU
+          # coreutils). Un fallback que solo avisa y luego ejecuta sin limite es PEOR
+          # que no tener nada: parece cubierto y no lo esta. Ya colgo dos veces asi.
+          #
+          # Esto es shell puro y no depende de nada: se lanza en segundo plano, se
+          # vigila con `kill -0` (que no mata, solo pregunta si sigue vivo) y se remata
+          # a los 120 s. Funciona en cualquier POSIX sh.
+          # `set -m` activa el control de trabajos, que en un shell no interactivo
+          # viene apagado. Con el, el hijo estrena su PROPIO grupo de procesos, y eso
+          # permite matarlo entero mas abajo con `kill -9 -$PID`. Sin esto se mata solo
+          # al hijo directo y los NIETOS quedan huerfanos en el runner -- verificado en
+          # local: un `sleep` lanzado por un script sobrevivia al kill del script.
+          set -m
+          "$BIN" --write-movie "$OUT/frame.png" --quit-after 30 --verbose \
+            > /tmp/render-macos.log 2>&1 &
+          PID=$!
+          RC=0
+          ESPERA=0
+          while kill -0 "$PID" 2>/dev/null; do
+            if [ "$ESPERA" -ge 120 ]; then
+              echo "Se agotaron los 120 s: matando el grupo de procesos."
+              # El signo menos delante del PID = matar el GRUPO entero. Se cae al kill
+              # normal si el grupo no existiera, para no depender de que set -m colara.
+              kill -9 -"$PID" 2>/dev/null || kill -9 "$PID" 2>/dev/null || true
+              RC=124
+              break
+            fi
+            sleep 2
+            ESPERA=$((ESPERA + 2))
+          done
+          # `wait` devuelve el codigo real si el proceso termino solo. Si lo matamos
+          # nosotros ya fijamos RC=124 y no se pisa.
+          if [ "$RC" -ne 124 ]; then
+            wait "$PID" && RC=0 || RC=$?
           fi
-          $TC "$BIN" --write-movie "$OUT/frame.png" --quit-after 30 --verbose \
-            > /tmp/render-macos.log 2>&1 && RC=0 || RC=$?
-          echo "codigo de salida: $RC  (124 = se colgo y lo corto el timeout)"
+          echo "codigo de salida: $RC  (124 = se colgo y lo cortamos nosotros)"
           tail -20 /tmp/render-macos.log | sed 's/^/  /'
 
           N=$(find "$OUT" -name '*.png' | wc -l | tr -d ' ')
