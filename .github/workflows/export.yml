@@ -305,6 +305,17 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
+          # ⚠️ El PAT sirve para godot_custom, NO para este repo.
+          #
+          # Los templates de ESTE repositorio se bajan con GITHUB_TOKEN, que siempre
+          # tiene lectura sobre su propio repo. Usar el PAT ahi funcionaba solo por
+          # accidente: mientras el repo fue PUBLICO, cualquier token leia su release.
+          # Al pasarlo a privado, el PAT (que esta pensado para godot_custom) dejo de
+          # tener acceso y los 11 exports fallaron a la vez con
+          #   "No se encontraron los export templates con Godot Secure"
+          # que apunta a build_templates.yml y NO a un problema de permisos.
+          OWN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWN_REPO: ${{ github.repository }}
           # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
           # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
           # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
@@ -323,8 +334,8 @@ jobs:
 
           src=""
           # 1) Release de templates de ESTE repo (build_templates.yml)
-          if gh release download "templates-$ver" --repo "${{ github.repository }}" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
-            src="tpl-release"; echo "Templates desde ${{ github.repository }}"
+          if GH_TOKEN="$OWN_TOKEN" gh release download "templates-$ver" --repo "$OWN_REPO" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
+            src="tpl-release"; echo "Templates desde $OWN_REPO"
           # 2) Fallback: release de templates en godot_custom
           elif gh release download "templates-$ver" --repo "$repo" --pattern "*.tpz" --dir tpl-custom 2>/dev/null; then
             src="tpl-custom"; echo "Templates desde $repo"
@@ -399,7 +410,12 @@ jobs:
         shell: bash
         run: |
           echo "::error::No se encontraron los export templates con Godot Secure."
-          echo "::error::Ejecuta antes build_templates.yml para compilarlos."
+          echo "::error::Dos causas posibles, y conviene descartarlas en este orden:"
+          echo "::error::  1) PERMISOS. Comprueba que existe el release 'templates-*' en"
+          echo "::error::     este repo: gh release list. Si esta ahi, es que el token no"
+          echo "::error::     puede leerlo -- pasa al hacer el repo PRIVADO si la descarga"
+          echo "::error::     usa el PAT de godot_custom en vez de GITHUB_TOKEN."
+          echo "::error::  2) NO EXISTE. Ejecuta build_templates.yml para compilarlos."
           exit 1
 
       # INVARIANTE CRÍTICA: los magic headers de Godot Secure son aleatorios por
