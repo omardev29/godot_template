@@ -201,9 +201,14 @@ jobs:
 
           # El JSON va por fichero y NUNCA por linea de comandos: los argumentos son
           # visibles en el listado de procesos del runner.
-          printf '%s' "$SA_JSON" > /tmp/sa.json
-          trap 'rm -f /tmp/sa.json' EXIT
-          gcloud auth activate-service-account --key-file=/tmp/sa.json
+          # mktemp + umask 077 en vez de una ruta fija: /tmp/sa.json es predecible, y
+          # aunque el runner sea de un solo inquilino, una credencial de servicio no
+          # deberia escribirse nunca en una ruta que otro proceso pueda adivinar.
+          umask 077
+          SA_FILE=$(mktemp)
+          trap 'rm -f "$SA_FILE"' EXIT
+          printf '%s' "$SA_JSON" > "$SA_FILE"
+          gcloud auth activate-service-account --key-file="$SA_FILE"
 
           echo "::warning::Esta ruta NO se ha probado nunca: no hay cuenta de Play."
           echo "::warning::La primera subida debe hacerse a mano por la consola web."
