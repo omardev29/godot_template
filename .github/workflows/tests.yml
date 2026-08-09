@@ -1314,3 +1314,99 @@ jobs:
               sys.exit(1)
           print("✅ el frame ARM64 tiene contenido real")
           PY
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # TIER 1 — Render real en macOS.
+  #
+  # Aqui NO hace falta xvfb: los runners de macOS corren en una sesion con
+  # WindowServer (es lo que permite los tests de UI de Xcode), asi que una app con
+  # ventana puede crearla. Es la unica plataforma de las tres donde el display sale
+  # gratis.
+  #
+  # El render va por el OpenGL NATIVO de macOS, no por ANGLE: install_angle.py solo
+  # se ejecuta para Windows, asi que macos/detect.py:299-305 desactiva angle con un
+  # aviso y deja GLES3_ENABLED sobre el GL del sistema. macOS lo tiene deprecado desde
+  # 2018 pero sigue funcionando (hasta GL 4.1, y gl_compatibility pide 3.3).
+  #
+  # `continue-on-error`: es el Tier 1 mas nuevo y el que depende de decisiones de
+  # Apple que no controlamos. Si un dia macOS retira OpenGL del todo, este job avisa
+  # sin tumbar el pipeline -- y ese aviso es justamente la senal de que toca migrar.
+  # ═══════════════════════════════════════════════════════════════════════════
+  render-test-macos:
+    name: Tier 1 — Render real (macOS)
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download macOS artifact
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-macos-${{ inputs.version }}
+          path: game
+          run-id: ${{ inputs.run_id }}
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: echo "::warning::macOS no se exporto; nada que renderizar."
+
+      - name: Render frames
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          # El artifact es un .zip con el .app dentro (mismo patron que el Tier 2).
+          cd game
+          Z=$(find . -name '*.zip' -print -quit)
+          [ -n "$Z" ] && unzip -q -o "$Z"
+          APP=$(find . -maxdepth 3 -name '*.app' -print -quit)
+          [ -n "$APP" ] || { echo "::error::No se encontro el .app"; exit 1; }
+          # -perm +111 es la sintaxis de BSD find; en GNU seria -perm /111. Este job
+          # corre SOLO en macOS, asi que la de BSD es la correcta aqui.
+          BIN=$(find "$APP/Contents/MacOS" -type f -perm +111 -print -quit)
+          [ -n "$BIN" ] || { echo "::error::El .app no trae ejecutable"; exit 1; }
+          chmod +x "$BIN"
+          echo "Binario: $BIN"
+
+          # Ruta ABSOLUTA (movie_writer_pngwav.cpp:66-68): una relativa acabaria en
+          # res://, que es de solo lectura dentro del .pck.
+          OUT=/tmp/frames-macos
+          rm -rf "$OUT"; mkdir -p "$OUT"
+          "$BIN" --write-movie "$OUT/frame.png" --quit-after 30 --verbose \
+            > /tmp/render-macos.log 2>&1 || true
+          tail -20 /tmp/render-macos.log | sed 's/^/  /'
+
+          N=$(find "$OUT" -name '*.png' | wc -l | tr -d ' ')
+          echo "PNGs generados: $N"
+          if [ "$N" -eq 0 ]; then
+            echo "::error::El juego no escribio ningun frame en macOS."
+            echo "::error::Si el log menciona 'Could not create window' o similar, el"
+            echo "::error::runner no dio acceso al WindowServer y habria que degradar"
+            echo "::error::macOS a Tier 2."
+            exit 1
+          fi
+
+      - name: Assert frames have real content
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          # Los runners de macOS traen python3 pero no Pillow.
+          python3 -m pip install --quiet --disable-pip-version-check Pillow
+          python3 - <<'PY'
+          import glob, sys
+          from PIL import Image
+          fotos = sorted(glob.glob("/tmp/frames-macos/*.png"))
+          if not fotos:
+              print("::error::No hay frames que analizar."); sys.exit(1)
+          img = Image.open(fotos[-1]).convert("RGB")
+          print(f"  {fotos[-1]}  {img.size[0]}x{img.size[1]}  ({len(fotos)} frames)")
+          colores = img.getcolors(maxcolors=4096)
+          print(f"  colores distintos: {'muchos' if colores is None else len(colores)}")
+          if colores is not None and len(colores) < 2:
+              print(f"::error::la imagen es de UN SOLO color {colores[0][1]}")
+              sys.exit(1)
+          print("✅ el frame de macOS tiene contenido real")
+          PY
