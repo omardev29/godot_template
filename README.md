@@ -175,9 +175,31 @@ opciones nuevas toman defaults). Solo debes regenerarlos si actualizas a una ver
 ```
 Proyecto > Herramientas > Editor de configuración de compilación del motor
   → Detectar
-  → Guardar como → profile.gdbuild
+  → Guardar como → profile.gdbuild   (en la RAÍZ del proyecto)
   → Commitea
 ```
+
+**No hay que configurar la ruta en ningún sitio**: el workflow busca un `*.gdbuild` en la
+raíz y lo usa. Sin fichero se compila el motor completo, que es un camino normal y no un
+error. Si hay **más de uno**, falla y los lista — elegir por orden alfabético sería adivinar,
+y el perfil equivocado produce templates a los que les faltan clases **sin que nada falle**.
+
+Antes de compilar, el perfil se valida contra el proyecto de verdad
+(`.github/scripts/check-build-profile.py`), que se puede ejecutar en local:
+
+```bash
+python3 .github/scripts/check-build-profile.py profile.gdbuild .
+```
+
+Comprueba que ninguna clase que el proyecto usa esté deshabilitada, y **avisa de la
+instanciación dinámica** (`ClassDB.instantiate(variable)`, `load("res://" + x)`), que no se
+puede resolver sin ejecutar el juego. Para esos casos hay que declarar las clases en
+`tests/classes_used.txt`.
+
+> **Por qué tanto cuidado.** `disabled_classes` no borra código C++: saca la clase de
+> ClassDB. Una escena que instancie una clase deshabilitada **no aborta** — Godot mete un
+> placeholder vacío (`packed_scene.cpp:335-350`), el juego arranca, sale con 0, y el CI se
+> pone verde con la escena rota.
 
 ---
 
@@ -229,6 +251,103 @@ El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
 
 ---
 
+## Deploy — qué configurar y qué pasa si no
+
+El pipeline publica solo. **Todo es opcional**: si falta una variable, ese job se salta con
+un aviso y el resto sigue en verde. Un repo recién clonado no necesita nada de esto.
+
+### Cuándo despliega
+
+| Origen | ¿Publica? |
+|---|---|
+| `git push` de un tag `v*` | ✅ automático |
+| Ejecución manual con `deploy: true` | ✅ |
+| Ejecución manual normal | ❌ **nunca** |
+
+Lo manual no publica a propósito: es el caso de prueba, y publicar por accidente lo que
+estabas probando es peor que no publicar nada.
+
+### itch.io
+
+*Settings → Secrets and variables → Actions*:
+
+| Clave | Tipo | Valor |
+|---|---|---|
+| `ITCH_USER` | Variable | Tu usuario de itch (`omardev29`) |
+| `ITCH_GAME` | Variable | El *slug* del juego, tal cual sale en la URL |
+| `BUTLER_API_KEY` | **Secret** | De [itch.io/user/settings/api-keys](https://itch.io/user/settings/api-keys) |
+
+Se publican **9 canales**, uno por plataforma ejecutable. El **nombre del canal** es lo que
+hace que itch etiquete la plataforma automáticamente, de ahí que macOS vaya a `osx` y Web a
+`html5`. FreeBSD y OpenBSD no tienen etiqueta en itch: se publican igual, sin marcar.
+
+El AAB **no** va a itch (es exclusivo de Play) y el proyecto Xcode tampoco (no es
+ejecutable).
+
+### Google Play
+
+Hace falta, en este orden:
+
+1. **Cuenta de Play Console** — 25 USD, pago único.
+2. **`ANDROID_PACKAGE`** (Variable) con tu identificador real, p. ej.
+   `com.omardev29.mijuego`. **Play rechaza cualquier `com.example.*`**, que es el
+   placeholder que trae Godot. Sin esta variable el export del AAB falla a propósito, para
+   que el problema salga aquí y no al final subiéndolo a mano.
+3. **La primera subida tiene que ser manual.** Play exige que la ficha de la app exista
+   antes de aceptar nada por API. No hay forma de saltarse esto.
+4. **Service account** con rol *Release manager* → su JSON en el secret
+   `PLAY_SERVICE_ACCOUNT_JSON`.
+5. **`PLAY_TRACK`** (Variable): `internal`, `alpha`, `beta` o `production`.
+
+> ⚠️ El job de Play está **escrito pero sin terminar**: falta la llamada a la Play Developer
+> API. Está así a propósito — no se puede probar sin cuenta, y dejarlo "casi hecho" fingiendo
+> que funciona sería peor. Si lo configuras, falla con un mensaje que lo dice.
+
+### Firma de Android (APK y AAB)
+
+Sin secrets, el pipeline genera un keystore **efímero** en cada run: el APK se instala para
+pruebas, pero **cada ejecución firma con una clave distinta**, así que no sirve para
+actualizar una app ya publicada.
+
+Para firmar de verdad:
+
+| Clave | Tipo |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Secret — tu `.keystore` en base64 |
+| `ANDROID_KEYSTORE_USER` | Secret — el alias |
+| `ANDROID_KEYSTORE_PASSWORD` | Secret |
+
+```bash
+base64 -w0 mi-clave.keystore    # esto es lo que va en ANDROID_KEYSTORE_BASE64
+```
+
+**Guarda ese keystore fuera de aquí y no lo pierdas**: Play ata la app a su firma para
+siempre. Perderlo significa no poder actualizar nunca más.
+
+### Firma de iOS
+
+El pipeline produce un **proyecto Xcode sin firmar**, no un `.ipa`. Es deliberado: firmar
+exige una cuenta de Apple Developer (99 USD/año) y un Mac.
+
+Para compilarlo: abrir el proyecto en Xcode, poner tu *team ID* real donde el pipeline dejó
+`CIPLACEHOLDER`, y compilar allí.
+
+### Firebase Test Lab (opcional)
+
+Ejecuta el juego en **dispositivos Android reales** en la nube. Un emulador dentro de un
+runner sin aceleración es lentísimo y falla por motivos que no tienen que ver con el juego.
+
+| Clave | Tipo |
+|---|---|
+| `FIREBASE_PROJECT` | Variable — el ID del proyecto |
+| `GCP_SA_KEY` | Secret — JSON de la service account |
+| `FIREBASE_DEVICE` | Variable, opcional — Google retira modelos cada pocos años |
+
+**iOS no se puede**, y no es un descuido: `gcloud firebase test ios run` exige un `.ipa`
+firmado. Sin cuenta de Apple no existe ese camino, ni aquí ni en local.
+
+---
+
 ## Orden recomendado la primera vez
 
 1. Activa GitHub Pages: `Settings > Pages > Source: GitHub Actions`
@@ -248,6 +367,25 @@ El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
 | `custom.py` | Flags de optimización SCons (2D): `disable_3d=yes`, `use_llvm=yes`, `lto=full`, `optimize=speed`. La CLI de cada workflow tiene prioridad (editor usa `lto=none`, ARM64 usa `use_llvm=no`) |
 | `profile.gdbuild` | Build profile (lo generas desde el editor, opcional) |
 | `export_presets.cfg` | Presets de exportación (los 10 de la tabla) |
+
+---
+
+## Deuda conocida: `msvc-dev-cmd` sigue en node20
+
+Todas las actions están fijadas por SHA y en versiones que declaran **node24**, salvo una:
+`ilammy/msvc-dev-cmd`. Su última versión (v1.13.0) sigue en node20 **y es el SHA que ya
+usamos** — no hay a dónde migrar.
+
+GitHub retirará node20 en algún momento de **2027** (por el precedente de node16: ~12-15
+meses desde el fin de vida upstream). Cuando pase, hay tres salidas:
+
+1. **Esperar** a que el mantenedor la actualice. Es una action popular.
+2. **Sustituirla**: solo exporta las variables del entorno de MSVC. Se replica llamando a
+   `vcvars64.bat` y volcando el entorno a `$GITHUB_ENV`, unas 15 líneas de pwsh.
+3. **Forkearla** y cambiar el `using:` de su `action.yml`. Un cambio de una línea.
+
+No corre prisa: solo la usan `build_engine.yml` y el job de Windows de
+`build_templates.yml`, que se ejecutan una vez por versión de Godot.
 
 ---
 
@@ -318,11 +456,25 @@ El `.tpz` solo contiene `*_release.*`. Implica: nada de `--export-debug`, nada d
 remoto en un clic desde el editor. `export.yml` usa siempre `--export-release`, así que es
 coherente — pero conviene saberlo.
 
-### ℹ️ Android: APK, no AAB
+### ℹ️ Android: APK **y** AAB
 
-El preset genera un APK con las 4 ABIs (grande, pero instalable en cualquier dispositivo).
-Google Play prefiere un **AAB** con *splits* por ABI, lo que exigiría `use_gradle_build=true`
-y meter `android_source.zip` en el `.tpz`. No está implementado.
+Hay **dos** presets de Android y se exportan los dos:
+
+| Preset | Formato | Para qué |
+|---|---|---|
+| `Android` | APK con las 4 ABIs | Sideload, itch.io, pruebas. Instalable en cualquier dispositivo |
+| `Android AAB` | App Bundle | **Google Play**, que no acepta APK para apps nuevas desde 2021 |
+
+El AAB exige `use_gradle_build=true` (`export_plugin.cpp:2116`), lo que a su vez exige
+`android_source.zip` en los templates **y** que el *build template* esté instalado en el
+proyecto. El pipeline hace las dos cosas solo.
+
+**No hay que separar nada por ABI**: el bundle lleva las cuatro y **Play genera el APK de
+cada dispositivo al distribuir**. Es justo el motivo por el que Play pide AAB.
+
+Antes de subirlo a Play hay que poner `ANDROID_PACKAGE` (ver *Deploy*): el placeholder
+`com.example.*` que trae Godot lo **rechaza Play**, no Godot — o sea que sin esa variable el
+fallo aparecería al final del todo, subiéndolo a mano. El export falla antes.
 
 ### ℹ️ iOS y BSD salen sin probar
 
@@ -345,7 +497,7 @@ binarios funcionan de verdad. Existe porque un export puede terminar con éxito 
 un ejecutable que no abre: template incompatible, `.pck` ilegible por magic headers
 desalineados, un autoload que revienta, un recurso que falta.
 
-### Nivel 1 — Estático (todas las plataformas, segundos)
+### Verificación estática (todas las plataformas, segundos)
 
 Sin ejecutar nada: formato y arquitectura con `file`, glibc máxima con `readelf`, las 4 ABIs
 y la firma dentro del APK, los archivos del export Web, el proyecto Xcode de iOS.
@@ -355,11 +507,37 @@ Ese es el magic estándar de Godot; si aparece, Godot Secure **no se aplicó** y
 `gdsdecomp` abriría el juego. Es la única verificación de extremo a extremo de que la
 ofuscación llegó al artefacto final.
 
-### Nivel 2 — Arranque real
+### Los tres tiers
 
-Ejecuta el juego con `--headless --quit-after 300 --verbose` bajo un `timeout`, y analiza la
-salida. Cubre Linux x86_64/ARM64 (runners ARM nativos), Windows x86_64, macOS, FreeBSD y
-OpenBSD (dentro de su VM), y Web en un Chromium headless con Playwright.
+Los tests se agrupan por **profundidad de verificación**, no por tipo:
+
+| Tier | Qué demuestra | Plataformas |
+|---|---|---|
+| **1** | El juego **dibuja** | Linux (xvfb + llvmpipe), Web (Chromium real), Android (Firebase, si está configurado) |
+| **2** | El juego **arranca** | Linux x86_64/ARM64, Windows, macOS |
+| **3** | Mejor esfuerzo, frágil | FreeBSD, OpenBSD (QEMU) |
+
+**Tier 2** ejecuta con `--headless --quit-after 300 --verbose` bajo un `timeout` y analiza la
+salida.
+
+**Tier 1** es más exigente y por eso es un tier aparte: `--headless` es
+`--display-driver headless` (`main.cpp:1500`), o sea que **no renderiza nada**. Un juego con
+el render roto pasaba el Tier 2 sin despeinarse. Aquí se usa el Movie Maker de Godot
+(`--write-movie`) bajo xvfb con llvmpipe, y se comprueba que el frame tenga contenido real —
+no una pantalla de un solo color.
+
+**Tier 3** se omite solo si el runner no tiene recursos para QEMU (los runners de repo
+privado dan 2 vCPU / 7 GB y la VM no cabe). Avisa y sigue, sin tumbar el pipeline.
+
+### Barrido de escenas
+
+Aparte de los tiers, `tests/scene_sweep.gd` carga e **instancia** cada `.tscn`/`.tres` del
+proyecto. Existe porque el arranque solo abre la escena principal: una escena secundaria rota
+no se toca en toda la ejecución y el CI saldría verde.
+
+Comprueba las dependencias **por separado**, porque —verificado— `ResourceLoader.load()` **no
+las valida**: una escena cuyo `[ext_resource]` no existe carga e instancia igual, con el campo
+a null y la escena mutilada.
 
 **El detalle que lo hace útil:** Godot puede salir con **código 0 aunque un script haya
 fallado** — imprime `SCRIPT ERROR: ...`, sigue con la escena rota y termina limpiamente. Por
