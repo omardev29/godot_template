@@ -82,13 +82,9 @@ use_llvm = "yes"                 # LLVM/clang mejora tiempos de compilación en 
 optimize = "speed"               # Prioriza velocidad de ejecución
 
 
-debug_symbols="no"
-lto="full" # Much slower build times, smaller export size
-
 deprecated="no"  # Disables deprecated features
 vulkan="no"      # Disables the Vulkan driver (used in Forward+/Mobile Renderers)
 use_volk="no"    # Disables more Vulkan stuff
-openxr="no"      # Disables Virtual Reality/Augmented Reality stuff
 minizip="no"     # Disables ZIP archive support
 graphite="no"    # Disables SIL Graphite smart fonts support
 
