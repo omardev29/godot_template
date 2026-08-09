@@ -82,7 +82,7 @@ jobs:
   # Un solo job barato que descarga todo y comprueba formato/arquitectura/contenido.
   # ───────────────────────────────────────────────────────────────────────────
   static-checks:
-    name: Nivel 1 — Verificación estática
+    name: Verificación estática (previa a los tiers)
     runs-on: ubuntu-24.04
     container:
       image: ${{ inputs.ci_image }}
@@ -333,7 +333,7 @@ jobs:
   # NIVEL 2 — Arranque real. Este es el test que responde a "compila pero no abre".
   # ───────────────────────────────────────────────────────────────────────────
   boot-test:
-    name: Nivel 2 — Arranque (${{ matrix.name }})
+    name: Tier ${{ matrix.tier || 2 }} — Arranque (${{ matrix.name }})
     needs: static-checks
     runs-on: ${{ matrix.os }}
     container:
@@ -663,7 +663,7 @@ jobs:
   # NIVEL 2b — BSD: se ejecuta dentro de la misma VM que lo compiló.
   # ───────────────────────────────────────────────────────────────────────────
   boot-test-bsd:
-    name: Nivel 2 — Arranque (${{ matrix.name }})
+    name: Tier ${{ matrix.tier || 2 }} — Arranque (${{ matrix.name }})
     needs: static-checks
     runs-on: ubuntu-24.04
     continue-on-error: true      # BSD es de mejor esfuerzo, igual que al compilar
@@ -673,14 +673,40 @@ jobs:
       matrix:
         include:
           - name: FreeBSD
+            tier: 3
             artifact: game-freebsd
             bin: game-freebsd.x86_64
             vm: freebsd
           - name: OpenBSD
+            tier: 3
             artifact: game-openbsd
             bin: game-openbsd.x86_64
             vm: openbsd
     steps:
+      # Los runners publicos dan 4 vCPU / 16 GB; los PRIVADOS, 2 vCPU / 7 GB. QEMU no
+      # cabe en los segundos: la VM arranca, se queda sin memoria a mitad y el sintoma
+      # es un timeout de 20 minutos sin causa visible en el log. Como este repo se
+      # volvera privado, conviene que la omision sea explicita y barata.
+      - name: Comprobar recursos para QEMU
+        id: rec
+        shell: bash
+        run: |
+          set -euo pipefail
+          MEM_KB=$(awk '/MemTotal/{print $2}' /proc/meminfo)
+          MEM_GB=$(( MEM_KB / 1024 / 1024 ))
+          CPUS=$(nproc)
+          echo "Runner: ${MEM_GB} GB de RAM, ${CPUS} vCPU"
+          # Umbral 10 GB: la VM pide ~8 y el runner necesita el resto para si mismo.
+          if [ "$MEM_KB" -lt 10000000 ] || [ "$CPUS" -lt 4 ]; then
+            echo "::warning::Runner con ${MEM_GB} GB y ${CPUS} vCPU: insuficiente para QEMU."
+            echo "::warning::Se OMITEN los tests de ${{ matrix.name }}. Pasa en repos privados."
+            echo "::warning::Los binarios BSD se han exportado igual; solo falta probarlos."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Recursos suficientes para arrancar la VM."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download artifact
         id: dl
         continue-on-error: true
@@ -696,7 +722,7 @@ jobs:
           exit 0
 
       - name: Boot test inside FreeBSD VM
-        if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success'
+        if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success' && steps.rec.outputs.skip != 'true'
         uses: vmactions/freebsd-vm@83b151f58c6047089f4c80eb5ba2039d158ce093  # v1.5.3
         with:
           release: '15.0'
@@ -807,7 +833,7 @@ jobs:
             echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
 
       - name: Boot test inside OpenBSD VM
-        if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success'
+        if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success' && steps.rec.outputs.skip != 'true'
         uses: vmactions/openbsd-vm@e6c68b637a12e83519688d115d57d5b0b53923cd  # v1.4.6
         with:
           release: '7.9'
@@ -916,7 +942,7 @@ jobs:
   # Es la única forma de saber que el WASM instancia y el .pck se lee.
   # ───────────────────────────────────────────────────────────────────────────
   boot-test-web:
-    name: Nivel 2 — Arranque (Web)
+    name: Tier 1 — Render real (Web)
     needs: static-checks
     runs-on: ubuntu-24.04
     container:
@@ -981,3 +1007,136 @@ jobs:
           rc=$?
           kill $SRV 2>/dev/null || true
           exit $rc
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # TIER 1 — Render real. Comprueba que el juego DIBUJA, no solo que arranca.
+  #
+  # El boot test de Tier 2 corre con --headless, que es --display-driver headless
+  # (main.cpp:1500): no renderiza NADA. Un juego cuyo render estuviera roto pasaria
+  # ese test sin despeinarse.
+  #
+  # Aqui se usa el Movie Maker de Godot: --write-movie con el escritor PNGWAV
+  # (servers/movie_writer/movie_writer_pngwav.cpp) vuelca PNGs numerados a FPS FIJO,
+  # o sea de forma determinista, sin depender de la velocidad del runner.
+  #
+  # Hace falta un display de verdad -> xvfb, y un rasterizador -> llvmpipe (los DRI
+  # de Mesa). El proyecto usa gl_compatibility, o sea OpenGL, que con llvmpipe es
+  # mucho mas maduro que la ruta Vulkan/lavapipe.
+  # ═══════════════════════════════════════════════════════════════════════════
+  render-test:
+    name: Tier 1 — Render real (Linux)
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ inputs.ci_image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Assert running inside CI image
+        run: |
+          test -f /etc/godot-ci-image || {
+            echo "::error::Este job NO corre dentro de la imagen de CI."; exit 1; }
+          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+
+      - name: Download Linux artifact
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-linux-${{ inputs.version }}
+          path: game
+          run-id: ${{ inputs.run_id }}
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: echo "::warning::Linux no se exporto en este run; no hay nada que renderizar."
+
+      - name: Render frames
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          BIN=$(find game -type f -name 'game-linux.x86_64' | sed -n '1p')
+          [ -n "$BIN" ] || { echo "::error::No se encontro el binario"; exit 1; }
+          chmod +x "$BIN"
+
+          # RUTA ABSOLUTA, obligatorio. movie_writer_pngwav.cpp:66-68 hace
+          #     base_path = p_base_path.get_basename();
+          #     if (base_path.is_relative_path()) base_path = "res://" + base_path;
+          # o sea que una ruta relativa acabaria DENTRO del .pck, que es de solo
+          # lectura: el render fallaria por un motivo que no tiene nada que ver con
+          # el render.
+          OUT=/tmp/frames
+          rm -rf "$OUT"; mkdir -p "$OUT"
+
+          # Sin --headless: es incompatible con renderizar por definicion.
+          # xvfb-run -a busca un display libre solo (evita chocar con otro job).
+          xvfb-run -a --server-args="-screen 0 1152x648x24" \
+            "$BIN" --write-movie "$OUT/frame.png" \
+                   --quit-after 30 --verbose > /tmp/render.log 2>&1 || true
+
+          echo "── ultimas lineas del log ──"
+          tail -20 /tmp/render.log | sed 's/^/  /'
+
+          N=$(find "$OUT" -name '*.png' | wc -l)
+          echo "PNGs generados: $N"
+          if [ "$N" -eq 0 ]; then
+            echo "::error::El juego no escribio ningun frame."
+            echo "::error::Si el log dice 'Unable to initialize video driver', falta el"
+            echo "::error::display (xvfb) o el DRI de software (swrast_dri.so)."
+            exit 1
+          fi
+
+      - name: Assert frames have real content
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, sys
+          from PIL import Image
+
+          fotos = sorted(glob.glob("/tmp/frames/*.png"))
+          if not fotos:
+              print("::error::No hay frames que analizar."); sys.exit(1)
+
+          # Se mira el ULTIMO frame, no el primero: el primero puede pillar la escena a
+          # medio inicializar y estar legitimamente en negro.
+          ruta = fotos[-1]
+          img = Image.open(ruta).convert("RGB")
+          print(f"  {ruta}  {img.size[0]}x{img.size[1]}  ({len(fotos)} frames)")
+
+          fallos = []
+          if img.size[0] < 64 or img.size[1] < 64:
+              fallos.append(f"tamano sospechoso: {img.size}")
+
+          # getcolors devuelve None si hay MAS colores que el maximo pedido, que ya es
+          # senal de contenido de sobra.
+          colores = img.getcolors(maxcolors=4096)
+          n = "muchos" if colores is None else len(colores)
+          print(f"  colores distintos: {n}")
+
+          # Una pantalla de un solo color es exactamente el fallo que este test busca:
+          # el juego "arranca", sale con 0, y no dibuja nada.
+          if colores is not None and len(colores) < 2:
+              fallos.append(f"la imagen es de UN SOLO color {colores[0][1]}")
+
+          if fallos:
+              for f in fallos:
+                  print(f"::error::{f}")
+              print("::error::El juego se ejecuto pero no dibujo nada reconocible.")
+              sys.exit(1)
+
+          print("✅ el frame tiene contenido real")
+          PY
+
+      - name: Upload frames
+        if: always() && steps.dl.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: render-frames-${{ inputs.version }}
+          path: /tmp/frames/
+          if-no-files-found: ignore
+          retention-days: 7
