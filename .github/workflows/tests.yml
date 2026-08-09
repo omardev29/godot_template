@@ -121,7 +121,7 @@ jobs:
 
       - name: Download all game artifacts (same run)
         if: inputs.run_id == ''
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           path: artifacts
 
@@ -390,7 +390,7 @@ jobs:
             bin: ''          # viene en .zip, se resuelve en el paso
     steps:
       # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
       # continue-on-error + skip: la matriz tiene 4 legs cableados, pero export.yml
       # permite exportar un subconjunto (export_presets: 'Web'). Sin esto, pedir solo
@@ -400,7 +400,7 @@ jobs:
         id: dl
         continue-on-error: true
         if: inputs.run_id == ''
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
@@ -643,7 +643,7 @@ jobs:
 
       - name: Upload UPX diagnosis log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: bootlog-unpacked-${{ matrix.artifact }}-${{ inputs.version }}
           path: boot-unpacked.log
@@ -651,7 +651,7 @@ jobs:
 
       - name: Upload boot log
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: bootlog-${{ matrix.artifact }}-${{ inputs.version }}
           path: |
@@ -684,7 +684,7 @@ jobs:
       - name: Download artifact
         id: dl
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
@@ -697,7 +697,7 @@ jobs:
 
       - name: Boot test inside FreeBSD VM
         if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success'
-        uses: vmactions/freebsd-vm@77ed28d336d03fe19a3f4f7266c1d2c4714dd79d  # v1
+        uses: vmactions/freebsd-vm@83b151f58c6047089f4c80eb5ba2039d158ce093  # v1.5.3
         with:
           release: '15.0'
           usesh: true
@@ -808,7 +808,7 @@ jobs:
 
       - name: Boot test inside OpenBSD VM
         if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success'
-        uses: vmactions/openbsd-vm@c941015845c0f0c429676840963dc63b226d4f69  # v1
+        uses: vmactions/openbsd-vm@e6c68b637a12e83519688d115d57d5b0b53923cd  # v1.4.6
         with:
           release: '7.9'
           usesh: true
@@ -955,12 +955,12 @@ jobs:
           fi
           echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
       - name: Download web artifact
         id: dl
         continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: game-web-${{ inputs.version }}
           path: web
