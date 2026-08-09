@@ -377,13 +377,25 @@ jobs:
               macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
               ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
               android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
+              # Necesario para el AAB: use_gradle_build=true exige instalar el build
+              # template en el proyecto, y esto es de donde sale
+              # (export_template_manager.cpp:484 lo lista como fichero esperado).
+              # Sin esta rama caia en *) y se ignoraba con un WARNING que nadie leia:
+              # estaba en el .tpz pero nunca llegaba al directorio de templates.
+              android_source.zip)                  cp "$f" "$tpl_dir/android_source.zip" ;;
               # BSD: nombres NO canónicos. Godot no los busca solo; se enchufan al preset
               # vía custom_template/release en el paso "Inject BSD custom template".
               freebsd_release.x86_64)              cp "$f" "$tpl_dir/freebsd_release.x86_64"; chmod +x "$tpl_dir/freebsd_release.x86_64" ;;
               openbsd_release.x86_64)              cp "$f" "$tpl_dir/openbsd_release.x86_64"; chmod +x "$tpl_dir/openbsd_release.x86_64" ;;
               secure_fingerprint.txt)              cp "$f" tpz_secure_fingerprint.txt ;;
               version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
-              *)                                   echo "WARNING: ignoring unknown file: $(basename "$f")" ;;
+              # ::warning:: y no un echo pelado: asi SALE EN LA INTERFAZ como anotacion
+              # del run. Con un WARNING de texto plano el aviso se queda enterrado entre
+              # miles de lineas de log -- y eso es justo lo que paso con android_source.zip,
+              # que llevaba dos runs avisando de que se estaba ignorando sin que nadie lo
+              # viera. Un fichero desconocido en el .tpz significa que el productor y el
+              # consumidor se han desincronizado.
+              *)                                   echo "::warning::El .tpz trae un fichero que este paso no sabe instalar: $(basename "$f"). Si hace falta, anade su rama al case." ;;
             esac
           done
 
