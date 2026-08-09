@@ -208,6 +208,26 @@ COBERTURA = {
 }
 RX_RENDER = re.compile(r'^renderer/rendering_method(\.([A-Za-z0-9_]+))?\s*=\s*"([^"]*)"', re.M)
 
+# Los backends se pueden apagar desde DOS sitios y hay que mirar los dos:
+#   1. disabled_build_options del .gdbuild  (lo que edita el editor)
+#   2. custom.py                            (lo que se escribe a mano)
+# Mirar solo el primero dejaba ciego al detector ante un `vulkan="no"` en custom.py,
+# que es exactamente donde es mas comodo ponerlo.
+RX_CUSTOM_PY = re.compile(r'^\s*([a-z_0-9]+)\s*=\s*"(yes|no|true|false)"', re.M | re.I)
+
+
+def backends_apagados_en_custom_py(root: Path):
+    """Backends de RenderingDevice puestos a "no" en custom.py."""
+    f = root / "custom.py"
+    if not f.is_file():
+        return set()
+    apagados = set()
+    for m in RX_CUSTOM_PY.finditer(f.read_text(errors="replace")):
+        clave, valor = m.group(1).lower(), m.group(2).lower()
+        if clave in BACKENDS_RD and valor in ("no", "false"):
+            apagados.add(clave)
+    return apagados
+
 
 def check_renderers(profile, project_root):
     """Comprueba que el renderer que pide el proyecto EXISTA en los templates.
@@ -234,7 +254,11 @@ def check_renderers(profile, project_root):
         return 0
 
     dbo = profile.get("disabled_build_options") or {}
-    activos = {b for b in BACKENDS_RD if dbo.get(b) is not False}
+    apagados_py = backends_apagados_en_custom_py(Path(project_root))
+    activos = {b for b in BACKENDS_RD
+               if dbo.get(b) is not False and b not in apagados_py}
+    if apagados_py:
+        print(f"  custom.py apaga: {', '.join(sorted(apagados_py))}")
     print(f"  renderer pedido: {', '.join(f'{k}={v}' for k, v in sorted(pedidos.items()))}")
     print(f"  backends de RenderingDevice activos: {', '.join(sorted(activos)) or 'NINGUNO'}")
 

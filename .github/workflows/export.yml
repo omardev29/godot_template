@@ -70,7 +70,7 @@ env:
   # un digest no, y es lo
   # que garantiza que dos ejecuciones separadas en el tiempo usen los mismos bytes.
   #   CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:<digest>
-  CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:435e5ec4bfd5061c14a7264a88c2316c6d1a46ab59026df847c7c2b7c6fa8c8c
+  CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:df0c712185391dbfd9ef43dc2a9155d5e0045c81bb13c58a0e4630c3a2ea170b
 
 concurrency:
   group: export-${{ github.ref }}
