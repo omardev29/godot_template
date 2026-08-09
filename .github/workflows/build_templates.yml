@@ -1071,14 +1071,20 @@ jobs:
               arch=$arch lto=full $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
           done
           echo "=== APKs generados ==="
-          ls -la bin/android_*.apk
+          # bin/ entero, no solo *.apk: zipGradleBuild (build.gradle:56-65) deja aqui
+          # android_source.zip como finalizedBy de generateGodotTemplates. Con el glob
+          # antiguo el fichero se generaba y nadie lo veia.
+          ls -la bin/
+          test -f bin/android_source.zip \
+            || { echo "::error::No se genero android_source.zip; sin el no hay AAB."; exit 1; }
 
-      - name: Upload Android Templates (APK)
+      - name: Upload Android Templates (APK + gradle source)
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: templates-android
           path: |
             godot/bin/android_release.apk
+            godot/bin/android_source.zip
             godot/bin/secure_fingerprint.txt
 
   build-templates-ios:
@@ -1868,6 +1874,10 @@ jobs:
           cp_first tpz/templates/macos.zip                           -name "macos.zip"
           cp_first tpz/templates/ios.zip                             -name "ios.zip"
           cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
+          # Necesario para use_gradle_build=true, que a su vez exige el AAB
+          # (export_plugin.cpp:2116). export_template_manager.cpp:484 declara los tres
+          # ficheros que el editor espera encontrar para Android.
+          cp_first tpz/templates/android_source.zip                  -name "android_source.zip"
           # BSD: nombres NO canónicos a propósito (Godot no tiene hueco de template para
           # BSD). export.yml los instala y los enchufa vía custom_template/release.
           cp_first tpz/templates/freebsd_release.x86_64              -name "freebsd_release.x86_64"
@@ -1891,6 +1901,7 @@ jobs:
             macos.zip
             ios.zip
             android_release.apk
+            android_source.zip
             secure_fingerprint.txt
           "
           missing=0

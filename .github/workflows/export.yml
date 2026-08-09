@@ -145,6 +145,7 @@ jobs:
             @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
             @{ name='macOS';         preset='macOS';         os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
             @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
+            @{ name='Android AAB';   preset='Android AAB';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android-aab';  output='game-android.aab';        custom_template=''; container=$img }
             @{ name='Web';           preset='Web';           os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template=''; container=$img }
             # iOS: el preset lleva application/export_project_only=true, así que esto NO
             # produce un .ipa sino la carpeta del proyecto Xcode SIN firmar. Se abre en un
@@ -422,7 +423,10 @@ jobs:
       # El editor lee ANDROID_HOME/JAVA_HOME como defaults de
       # export/android/android_sdk_path y export/android/java_sdk_path.
       - name: Verify Android SDK (Android only)
-        if: matrix.preset == 'Android'
+        # startsWith y no ==: hay DOS presets de Android (APK y AAB) y los dos
+        # necesitan el SDK. Con `== 'Android'` la leg del AAB se saltaba este paso
+        # y el siguiente, o sea que el bundle salia SIN FIRMAR y nada avisaba.
+        if: startsWith(matrix.preset, 'Android')
         shell: bash
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
@@ -439,7 +443,7 @@ jobs:
       #   - Sin secrets: keystore efímero generado en el runner — el APK se instala
       #     para pruebas/sideload, pero cada run firma con una clave distinta.
       - name: Setup Android keystore (Android only)
-        if: matrix.preset == 'Android'
+        if: startsWith(matrix.preset, 'Android')
         shell: bash
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -536,6 +540,85 @@ jobs:
             echo "::warning::El proyecto NO esta firmado: al abrirlo en Xcode hay que poner tu team ID real."
           fi
 
+      # El preset trae el placeholder de Godot, "com.example.$genname"
+      # (export_plugin.cpp:2237). Godot NO lo rechaza: is_package_name_valid solo mira
+      # la sintaxis (caracteres validos, segmentos no vacios, palabras reservadas). Es
+      # GOOGLE PLAY quien rechaza cualquier com.example.* al subir el bundle — o sea
+      # que sin esto el fallo aparece al final del todo, subiendo a mano.
+      - name: Set Android package name (Android only)
+        if: startsWith(matrix.preset, 'Android')
+        shell: bash
+        env:
+          PKG: ${{ vars.ANDROID_PACKAGE }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PKG" ]; then
+            # Redirigir y mover, no `sed -i`: aqui daria igual (este job es Linux), pero
+            # el patron portable evita que alguien lo copie a un job de macOS y se
+            # encuentre con "sed: 1: invalid command code e".
+            sed "s|^package/unique_name=.*|package/unique_name=\"$PKG\"|" \
+              export_presets.cfg > export_presets.cfg.tmp && mv export_presets.cfg.tmp export_presets.cfg
+            echo "Paquete Android: $PKG"
+          fi
+
+          ACTUAL=$(grep -m1 '^package/unique_name=' export_presets.cfg | cut -d'"' -f2)
+          echo "package/unique_name = $ACTUAL"
+
+          # Solo es fatal para el AAB: el APK sirve igual para sideload e itch.io.
+          case "${{ matrix.preset }}:$ACTUAL" in
+            "Android AAB:com.example."*)
+              echo "::error::El AAB lleva el paquete placeholder '$ACTUAL'."
+              echo "::error::Google Play RECHAZA cualquier com.example.* al subirlo."
+              echo "::error::Define la variable de repositorio ANDROID_PACKAGE con tu"
+              echo "::error::identificador real (Settings > Secrets and variables >"
+              echo "::error::Actions > Variables). Ej: com.omardev29.mijuego"
+              exit 1 ;;
+          esac
+
+      # ─────────────────────────────────────────────────────────────────────────
+      # El AAB exige use_gradle_build=true (export_plugin.cpp:2116), y eso exige que
+      # el "Android build template" este INSTALADO EN EL PROYECTO. En el editor es
+      # Proyecto > Instalar plantilla de compilacion de Android; aqui hay que
+      # replicarlo, porque no existe opcion de CLI para hacerlo.
+      #
+      # Lo que hace esa opcion (export_template_manager.cpp:1440-1462) son 3 cosas:
+      #   1. res://android/.build_version  con el identificador de la plantilla
+      #   2. res://android/build/.gdignore vacio, para que el editor no lo escanee
+      #   3. descomprimir android_source.zip en res://android/build/
+      #
+      # El export lo da por instalado si existe <build_dir>/build.gradle
+      # (export_plugin.cpp:2999), y con gradle_build_directory="" el directorio es
+      # res://android/build (export_template_manager.cpp:1383-1391).
+      #
+      # OJO con .build_version: si NO coincide exactamente con el identificador, el
+      # export aborta con ERR_UNCONFIGURED (export_plugin.cpp:3774-3777). Para la
+      # plantilla por defecto ese identificador es GODOT_VERSION_FULL_CONFIG, que es
+      # LA MISMA cadena con la que se nombra el directorio de templates
+      # (export_template_manager.cpp:1401 vs :1413). Por eso se deriva del basename
+      # en vez de hardcodear "4.7.stable": asi no puede desincronizarse.
+      - name: Install Android build template (AAB only)
+        if: matrix.preset == 'Android AAB'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="${GODOT_TPL_DIR}/android_source.zip"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::No existe $SRC en los export templates."
+            echo "::error::El .tpz se genero sin android_source.zip: hay que reconstruir"
+            echo "::error::los templates con build_templates.yml antes de exportar AAB."
+            exit 1
+          fi
+
+          mkdir -p android/build
+          basename "${GODOT_TPL_DIR}" > android/.build_version
+          : > android/build/.gdignore
+          unzip -q -o "$SRC" -d android/build
+
+          # build.gradle es lo que el export mira para darlo por instalado.
+          test -f android/build/build.gradle \
+            || { echo "::error::android_source.zip no traia build.gradle"; exit 1; }
+          echo "Build template instalado. .build_version = $(cat android/.build_version)"
+
       - name: Export ${{ matrix.name }}
         shell: bash
         run: |
@@ -567,6 +650,51 @@ jobs:
           # Un export puede salir con 0 y no escribir nada: hay que comprobarlo.
           test -n "$(ls -A "$OUT_DIR" 2>/dev/null)" \
             || { echo "::error::El export termino sin error pero no genero ningun archivo."; exit 1; }
+
+      # Un .aab es un zip, asi que se puede verificar entero sin cuenta de Play. Es la
+      # unica comprobacion posible hasta que exista la consola de desarrollador, y cubre
+      # los tres fallos que Play detectaria al subirlo: falta una ABI, falta el
+      # manifiesto, o el bundle no esta firmado.
+      - name: Verify AAB
+        if: matrix.preset == 'Android AAB'
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="build/${{ matrix.artifact_name }}/${{ matrix.output }}"
+          test -f "$AAB" || { echo "::error::No se genero $AAB"; exit 1; }
+          echo "══════ $AAB ($(du -h "$AAB" | cut -f1)) ══════"
+
+          LISTA=$(unzip -l "$AAB")
+
+          # Las 4 ABIs. Play parte el bundle por arquitectura al distribuirlo, asi que
+          # una ABI ausente = dispositivos que no pueden instalar el juego, sin aviso.
+          FALTAN=""
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            if printf '%s' "$LISTA" | grep -q "base/lib/$abi/"; then
+              echo "  ✅ ABI $abi"
+            else
+              echo "  ❌ ABI $abi AUSENTE"; FALTAN="$FALTAN $abi"
+            fi
+          done
+          [ -z "$FALTAN" ] || { echo "::error::Faltan ABIs en el bundle:$FALTAN"; exit 1; }
+
+          # El manifiesto vive en base/manifest/ dentro del bundle, no en la raiz.
+          printf '%s' "$LISTA" | grep -q 'base/manifest/AndroidManifest.xml' \
+            && echo "  ✅ AndroidManifest.xml" \
+            || { echo "::error::El bundle no lleva AndroidManifest.xml"; exit 1; }
+
+          # Firma. sign_apk() rechaza AAB (export_plugin.cpp:3312), pero ese es el camino
+          # de los builds PREBUILT: con use_gradle_build=true firma el propio Gradle
+          # (app/build.gradle:224-233). Si esto falla, es que el keystore no llego.
+          if printf '%s' "$LISTA" | grep -qE 'META-INF/.*\.(RSA|DSA|EC)$'; then
+            echo "  ✅ firmado"
+          else
+            echo "::error::El AAB NO esta firmado. Google Play rechaza bundles sin firmar."
+            echo "::error::Revisa que el paso 'Setup Android keystore' se ejecutara en"
+            echo "::error::esta leg: si su condicion vuelve a filtrar por preset =="
+            echo "::error::'Android' exacto, la leg del AAB se queda sin keystore."
+            exit 1
+          fi
 
       # La plataforma para UPX se deriva AQUI y no se anade a la matriz: la matriz
       # se construye con hashtables de PowerShell y tocarla es mas fragil que un
