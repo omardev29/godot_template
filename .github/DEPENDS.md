@@ -206,6 +206,49 @@ arreglo es migrar el motor.
 
 ---
 
+## 7b. Límites de TAMAÑO — no urgente, pero conviene saber el orden
+
+Hoy el juego pesa 8 MB y los exports rondan los 125 MB entre las 11 plataformas. Esto no es
+una tarea: es para no investigarlo desde cero el día que aparezca.
+
+**El orden en que se rompen las cosas**, que no es el que uno espera:
+
+| # | Límite | Cuál es | Cuándo muerde |
+|---|---|---|---|
+| 1 | **Disco del runner** | **~14 GB libres** | **El primero, y con diferencia** |
+| 2 | Asset de release | **2 GB por fichero**, no ampliable | Solo si publicas el juego como asset de un release |
+| 3 | Artifact | 5-10 GB (las fuentes no coinciden; sin verificar) | Después del disco |
+| 4 | itch.io | sin límite práctico | Nunca. butler hace subida **diferencial** |
+
+**Por qué el disco es el primero**: los ~14 GB los comparten la imagen del contenedor (~2-3 GB),
+el editor y los templates (~1-2 GB), las fuentes del proyecto, **la caché `.godot/` tras
+importar —que suele pesar más que los propios assets—** y la salida del export. Un juego de
+6 GB exportado no cabe junto a todo lo demás.
+
+### La señal de alarma
+
+```
+No space left on device
+```
+
+Cuando aparezca, y **en este orden**:
+
+1. **Liberar el disco del runner.** Traen ~8 GB de herramientas preinstaladas (Android SDK,
+   .NET, Haskell) que este pipeline **no usa, porque va en contenedor**. Hay actions que las
+   borran y recuperan ~20 GB. Es una línea y probablemente baste.
+2. **Saltarse el artifact**: exportar y subir a itch **en el mismo job**, sin guardar el
+   intermedio. Elimina el límite de artifacts y casi la mitad del uso de disco. Se pierde el
+   artifact descargable para inspección, así que tiene sentido como opción, no como default.
+3. **Runners grandes** (de pago, más disco). La salida cara.
+
+Ya juega a favor una decisión que está tomada: **cada plataforma exporta en su propia leg**,
+así que los 11 juegos nunca coinciden en el mismo disco.
+
+> **Perspectiva**: un proyecto sin optimizar de ~100 MB sale de este pipeline en 25-30 MB
+> (`custom.py` recorta un 24%, UPX otro 72% en Linux/BSD). Para tocar los 6 GB haría falta un
+> proyecto con varios GB de assets — y para entonces habrá tocado subir de versión de Godot
+> antes que esto.
+
 ## 8. ¿Y los propios YAML de GitHub Actions?
 
 **La sintaxis de los workflows es de las cosas más estables de GitHub.** Nunca ha habido un
