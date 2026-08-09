@@ -251,6 +251,47 @@ El export de Web se despliega automáticamente a GitHub Pages. Setup una vez:
 
 ---
 
+## Dos herramientas de terminal
+
+No las ejecuta el pipeline. Son para cuando toca decidir algo.
+
+### `.github/scripts/analizar-modulos.sh` — qué módulos necesita tu proyecto
+
+```bash
+.github/scripts/analizar-modulos.sh [ruta-al-proyecto] [ruta-al-source-de-godot]
+```
+
+`modules_enabled_by_default="no"` apaga los 57 módulos y obliga a encender a mano lo que
+haga falta. Con un `CharacterBody2D` y un script se lleva de cabeza; en un proyecto real no
+lo sabe nadie. Y equivocarse **no da error de compilación**: da un juego que arranca y falla
+en la máquina del jugador — un `.ogg` sin el módulo `vorbis` es silencio.
+
+**El mapa clase→módulo no está hardcodeado**: se deriva de `modules/*/doc_classes/*.xml` del
+source (≈260 clases de 24 módulos). Si Godot cambia sus módulos, el script se entera solo.
+Detecta por clase, por extensión de asset y por unas reglas justificadas — entre ellas que
+**`astcenc` es obligatorio si compilas Windows o macOS**, porque ANGLE lo necesita al
+enlazar aunque no uses texturas ASTC.
+
+Imprime el bloque para `custom.py` y **no escribe nada**: tú decides.
+
+### `.github/scripts/auditar-pipeline.sh` — el pipeline se mira a sí mismo
+
+```bash
+.github/scripts/auditar-pipeline.sh [--offline]
+```
+
+Responde a *"¿qué se rompe primero?"* y *"¿cuánto aguanta sin que nadie lo toque?"*. Mira
+**el código**, no lo que dice `DEPENDS.md`, para que se note cuando los dos divergen.
+
+Comprueba que todo esté fijado por SHA, si hay versiones nuevas publicadas, la antigüedad de
+lo fijado, los `brew`/`pkg` sin versión, y **cuántos meses quedan** para cada caducidad
+usando la fecha real. Sale con 1 si hay algo urgente.
+
+Con red compara contra lo publicado; sin red hace lo que puede **y lo dice** — un verde que
+no ha comprobado nada es justo el fallo que este proyecto persigue.
+
+---
+
 ## Deploy — qué configurar y qué pasa si no
 
 El pipeline publica solo. **Todo es opcional**: si falta una variable, ese job se salta con
