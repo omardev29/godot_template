@@ -152,11 +152,6 @@ jobs:
             @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
             @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template=''; container=$img }
             @{ name='Linux';         preset='Linux';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template=''; container=$img }
-            # Mismo binario que Linux, pero con custom_features="smoke", que activa el
-            # override run/main_scene.smoke de project.godot: arranca los smoke tests del
-            # MOTOR en vez del juego. Es la unica forma de ejecutarlos dentro de un
-            # template de release, porque esos ignoran --script (main.cpp:4318-4329).
-            @{ name='Smoke';         preset='Smoke';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-smoke';        output='game-smoke.x86_64';       custom_template=''; container=$img }
             @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
             @{ name='macOS';         preset='macOS';         os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
             @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
@@ -197,6 +192,34 @@ jobs:
               exit 1
             }
           }
+
+          # ── Legs de HUMO ────────────────────────────────────────────────────────
+          # Un build extra por cada plataforma que tenga test de arranque (Tier 2 y 3).
+          # Usan el MISMO preset, pero el paso "Inject smoke feature" les mete
+          # custom_features="smoke", que activa el override run/main_scene.smoke de
+          # project.godot y hace que el binario arranque los smoke tests del motor en
+          # vez del juego.
+          #
+          # Por que un build aparte y no un flag en tiempo de ejecucion: los templates de
+          # release IGNORAN --script (main.cpp:4318-4329, disable_path_overrides=True en
+          # SConstruct:272-279). Es lo que impide ejecutar GDScript arbitrario dentro de
+          # un juego publicado, asi que la escena principal es la unica via.
+          #
+          # Solo estas seis: son las que tienen boot test. Web se prueba en Chromium,
+          # Android/iOS no se ejecutan en CI.
+          $conHumo = @('Linux','Linux ARM64','Windows','macOS','FreeBSD','OpenBSD')
+          $humo = @()
+          foreach ($leg in $m) {
+            if ($conHumo -contains $leg.preset) {
+              $h = $leg.Clone()
+              $h.name          = "$($leg.name) (humo)"
+              $h.artifact_name = "smoke-$($leg.artifact_name -replace '^game-','')"
+              $h.output        = $leg.output -replace '^game-','smoke-'
+              $h.smoke         = $true
+              $humo += $h
+            }
+          }
+          $m = @($m) + $humo
 
           $matrixJson = @{ include = @($m) } | ConvertTo-Json -Compress -Depth 5
           $webIncluded = (@($m | Where-Object { $_.preset -eq 'Web' }).Count -gt 0).ToString().ToLower()
@@ -540,6 +563,39 @@ jobs:
       # custom_template/release. La ruta se inyecta AQUÍ, en tiempo de ejecución, y NO se
       # commitea: así export_presets.cfg sigue siendo válido al abrirlo en local, donde
       # esa ruta del runner no existe.
+      # Mismo patron que "Inject BSD custom template": se toca el preset justo antes
+      # de exportar en vez de duplicarlo en export_presets.cfg. Seis presets clonados
+      # solo para cambiar una linea envejecerian mal -- cualquier ajuste habria que
+      # hacerlo doce veces.
+      #
+      # custom_features="smoke" activa el override run/main_scene.smoke de
+      # project.godot, asi que ESTE build arranca los smoke tests del motor en vez del
+      # juego. El binario es por lo demas identico al que se publica: mismos templates,
+      # mismo build profile, mismos modulos.
+      - name: Inject smoke feature (solo legs de humo)
+        if: matrix.smoke
+        shell: bash
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          set -euo pipefail
+          # Redirigir y mover, no `sed -i`: este paso corre tambien en macOS, cuyo sed
+          # es el de BSD y exige un sufijo de backup explicito. Ver la nota extensa del
+          # paso "Inject iOS placeholder team ID".
+          awk -v preset="$PRESET" '
+            /^name=/            { dentro = ($0 == "name=\"" preset "\"") }
+            dentro && /^custom_features=/ { print "custom_features=\"smoke\""; next }
+            { print }
+          ' export_presets.cfg > export_presets.tmp && mv export_presets.tmp export_presets.cfg
+
+          if ! grep -q '^custom_features="smoke"' export_presets.cfg; then
+            echo "::error::No se pudo inyectar la feature 'smoke' en el preset '$PRESET'."
+            echo "::error::Sin ella el build arrancaria el JUEGO y el test de humo no"
+            echo "::error::probaria nada, saliendo verde. Se aborta a proposito."
+            exit 1
+          fi
+          echo "Feature 'smoke' inyectada en el preset '$PRESET'."
+
       - name: Inject BSD custom template
         if: matrix.custom_template != ''
         shell: bash

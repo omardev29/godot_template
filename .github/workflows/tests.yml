@@ -363,6 +363,7 @@ jobs:
             os: ubuntu-24.04
             container: ${{ inputs.ci_image }}
             artifact: game-linux
+            smoke: smoke-linux
             bin: game-linux.x86_64
           # Runners ARM64 nativos: disponibles en repos privados desde 2026-01-29.
           # Es la única forma de ejecutar de verdad el binario ARM sin emulación.
@@ -370,6 +371,7 @@ jobs:
             os: ubuntu-24.04-arm
             container: ''          # la imagen de CI es amd64: en ARM se usa el runner directo
             artifact: game-linux-arm64
+            smoke: smoke-linux-arm64
             bin: game-linux-arm64.arm64
             # Unico leg de la matriz que depende de un tipo de runner que puede no
             # existir en el repo destino. ubuntu-24.04-arm es gratis e ilimitado en
@@ -382,11 +384,13 @@ jobs:
             os: windows-2022
             container: ''          # Windows no soporta contenedores Linux
             artifact: game-windows
+            smoke: smoke-windows
             bin: game-windows.exe
           - name: macOS
             os: macos-15
             container: ''          # macOS no soporta contenedores en Actions
             artifact: game-macos
+            smoke: smoke-macos
             bin: ''          # viene en .zip, se resuelve en el paso
     steps:
       # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
@@ -559,6 +563,69 @@ jobs:
       # Es un caso de baja probabilidad — UPX se aplica solo donde está verificado
       # que funciona — pero cuando pasa, sin esto se pierde media tarde buscando en
       # el sitio equivocado.
+      # ─────────────────────────────────────────────────────────────────────────
+      # SMOKE TEST DEL MOTOR, en ESTA plataforma y con SU binario.
+      #
+      # El test de arranque de arriba demuestra que el binario abre. Esto demuestra que
+      # el motor FUNCIONA: ficheros, recursos, arbol de escena, senales y frames. Va en
+      # cada job de plataforma a proposito: un smoke test que solo corriera en Linux no
+      # diria nada de si Windows o macOS tienen el motor sano.
+      #
+      # El binario de humo es el MISMO build que el del juego (mismos templates, mismo
+      # build profile, mismos modulos); lo unico que cambia es que su escena principal
+      # son los tests, via el override run/main_scene.smoke que activa la feature
+      # inyectada en el export. Ver _ci/smoke.gd.
+      # ─────────────────────────────────────────────────────────────────────────
+      - name: Download smoke build
+        id: dl_smoke
+        if: steps.dl.outcome == 'success' && matrix.smoke != ''
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: ${{ matrix.smoke }}-${{ inputs.version }}
+          path: humo
+          run-id: ${{ inputs.run_id }}
+
+      - name: Smoke test del motor
+        if: steps.dl_smoke.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          # macOS viene en .zip con el .app dentro; el resto es el ejecutable pelado.
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cd humo
+            Z=$(find . -name '*.zip' -print -quit); [ -n "$Z" ] && unzip -q -o "$Z"
+            APP=$(find . -maxdepth 3 -name '*.app' -print -quit)
+            BIN=$(find "$APP/Contents/MacOS" -type f -perm +111 -print -quit)
+            cd ..
+            BIN="humo/${BIN#./}"
+          else
+            BIN=$(find humo -type f \( -name 'smoke-*' ! -name '*.pck' ! -name '*.zip' \) | sed -n '1p')
+          fi
+          [ -n "$BIN" ] || { echo "::error::No se encontro el binario de humo"; exit 1; }
+          chmod +x "$BIN" 2>/dev/null || true
+          echo "Binario de humo: $BIN"
+
+          # --quit-after es red de seguridad: el propio script llama a quit().
+          "$BIN" --headless --quit-after 600 > humo.log 2>&1 && RC=0 || RC=$?
+          cat humo.log
+          echo "── exit: $RC ──"
+
+          # El resumen es OBLIGATORIO. Sin el, un exit 0 no significa nada: el binario
+          # pudo morir antes de ejecutar una sola comprobacion.
+          RESUMEN=$(grep -aoE '[0-9]+ comprobaciones, [0-9]+ fallo' humo.log | sed -n '1p')
+          [ -n "$RESUMEN" ] || {
+            echo "::error::El smoke test no imprimio su resumen; el exit $RC no es concluyente."
+            exit 1; }
+
+          N=$(printf '%s' "$RESUMEN" | grep -oE '^[0-9]+')
+          [ "$N" -ge 20 ] || {
+            echo "::error::Solo $N comprobaciones (se esperaban 20+): alguna se salto en silencio."
+            exit 1; }
+
+          [ "$RC" -eq 0 ] || { echo "::error::Fallos en el motor de ${{ matrix.name }} (exit $RC)."; exit 1; }
+          echo "✅ ${{ matrix.name }}: $RESUMEN"
+
       - name: Diagnose UPX as failure cause
         if: failure() && steps.gate.outputs.run == 'true' && runner.os != 'Windows'
         shell: bash
@@ -717,6 +784,18 @@ jobs:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
 
+      # Se baja junto al del juego para que UNA sola VM pruebe las dos cosas:
+      # arrancar la VM de BSD bajo QEMU cuesta varios minutos y hacerlo dos veces
+      # duplicaria el job entero.
+      - name: Download smoke build
+        id: dl_smoke
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: ${{ matrix.smoke }}-${{ inputs.version }}
+          path: humo
+          run-id: ${{ inputs.run_id }}
+
       - name: Skip if not exported
         if: steps.dl.outcome == 'failure'
         run: |
@@ -834,6 +913,42 @@ jobs:
             [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
             echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
 
+            # ── Smoke test del motor, en la MISMA VM ────────────────────────────
+            # Arrancar una VM de BSD bajo QEMU cuesta varios minutos, asi que las dos
+            # cosas se prueban en el mismo arranque. El binario de humo es el mismo
+            # build que el del juego; solo cambia su escena principal (ver _ci/smoke.gd).
+            SBIN=$(find humo -type f -name '${{ matrix.smoke_bin }}' 2>/dev/null | sed -n '1p')
+            if [ -z "$SBIN" ]; then
+              echo "::warning::${{ matrix.name }}: no hay binario de humo; se omite."
+            else
+              SDIR=$(cd "$(dirname "$SBIN")" && pwd)   # ABSOLUTA: en OpenBSD argv[0] es
+              SNAME=$(basename "$SBIN")                 # lo unico que resuelve el .pck
+              chmod +x "$SDIR/$SNAME" 2>/dev/null || true
+              echo "── smoke test del motor: $SDIR/$SNAME ──"
+              set +e
+              ( cd "$SDIR" && "$SDIR/$SNAME" --headless --quit-after 600 ) > humo.log 2>&1
+              src=$?
+              set -e
+              cat humo.log
+
+              RES=$(grep -a 'comprobaciones,' humo.log | sed -n '1p')
+              if [ -z "$RES" ]; then
+                echo "::error::${{ matrix.name }}: el smoke test no imprimio su resumen."
+                echo "::error::El exit $src no es concluyente: pudo morir antes de empezar."
+                exit 1
+              fi
+              N=$(echo "$RES" | sed 's/ comprobaciones.*//' | tr -d ' ')
+              if [ "$N" -lt 20 ]; then
+                echo "::error::${{ matrix.name }}: solo $N comprobaciones (se esperaban 20+)."
+                exit 1
+              fi
+              if [ "$src" -ne 0 ]; then
+                echo "::error::${{ matrix.name }}: fallos en el motor (exit $src)."
+                exit 1
+              fi
+              echo "✅ ${{ matrix.name }}: $RES"
+            fi
+
       - name: Boot test inside OpenBSD VM
         if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success' && steps.rec.outputs.skip != 'true'
         uses: vmactions/openbsd-vm@e6c68b637a12e83519688d115d57d5b0b53923cd  # v1.4.6
@@ -938,6 +1053,42 @@ jobs:
             LINES=$(wc -l < "$LOG")
             [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
             echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
+
+            # ── Smoke test del motor, en la MISMA VM ────────────────────────────
+            # Arrancar una VM de BSD bajo QEMU cuesta varios minutos, asi que las dos
+            # cosas se prueban en el mismo arranque. El binario de humo es el mismo
+            # build que el del juego; solo cambia su escena principal (ver _ci/smoke.gd).
+            SBIN=$(find humo -type f -name '${{ matrix.smoke_bin }}' 2>/dev/null | sed -n '1p')
+            if [ -z "$SBIN" ]; then
+              echo "::warning::${{ matrix.name }}: no hay binario de humo; se omite."
+            else
+              SDIR=$(cd "$(dirname "$SBIN")" && pwd)   # ABSOLUTA: en OpenBSD argv[0] es
+              SNAME=$(basename "$SBIN")                 # lo unico que resuelve el .pck
+              chmod +x "$SDIR/$SNAME" 2>/dev/null || true
+              echo "── smoke test del motor: $SDIR/$SNAME ──"
+              set +e
+              ( cd "$SDIR" && "$SDIR/$SNAME" --headless --quit-after 600 ) > humo.log 2>&1
+              src=$?
+              set -e
+              cat humo.log
+
+              RES=$(grep -a 'comprobaciones,' humo.log | sed -n '1p')
+              if [ -z "$RES" ]; then
+                echo "::error::${{ matrix.name }}: el smoke test no imprimio su resumen."
+                echo "::error::El exit $src no es concluyente: pudo morir antes de empezar."
+                exit 1
+              fi
+              N=$(echo "$RES" | sed 's/ comprobaciones.*//' | tr -d ' ')
+              if [ "$N" -lt 20 ]; then
+                echo "::error::${{ matrix.name }}: solo $N comprobaciones (se esperaban 20+)."
+                exit 1
+              fi
+              if [ "$src" -ne 0 ]; then
+                echo "::error::${{ matrix.name }}: fallos en el motor (exit $src)."
+                exit 1
+              fi
+              echo "✅ ${{ matrix.name }}: $RES"
+            fi
 
   # ───────────────────────────────────────────────────────────────────────────
   # NIVEL 2c — Web: cargar el juego en un navegador headless de verdad.
@@ -1332,67 +1483,3 @@ jobs:
   # desactivarlo habilitaria tambien --main-pack. Asi que el preset "Smoke" lleva
   # custom_features="smoke", que activa el override run/main_scene.smoke de
   # project.godot y hace que el binario arranque los tests como escena principal.
-  # ═══════════════════════════════════════════════════════════════════════════
-  smoke-engine:
-    name: Tier 2 — Smoke del motor
-    runs-on: ubuntu-24.04
-    container:
-      image: ${{ inputs.ci_image }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Assert running inside CI image
-        run: |
-          test -f /etc/godot-ci-image || {
-            echo "::error::Este job NO corre dentro de la imagen de CI."; exit 1; }
-
-      - name: Download smoke build
-        id: dl
-        continue-on-error: true
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
-        with:
-          name: game-smoke-${{ inputs.version }}
-          path: smoke
-          run-id: ${{ inputs.run_id }}
-
-      - name: Skip if not exported
-        if: steps.dl.outcome == 'failure'
-        run: echo "::warning::El preset Smoke no se exporto en este run."
-
-      - name: Ejecutar los smoke tests
-        if: steps.dl.outcome == 'success'
-        run: |
-          set -uo pipefail
-          BIN=$(find smoke -type f -name 'game-smoke.x86_64' | sed -n '1p')
-          [ -n "$BIN" ] || { echo "::error::No se encontro el binario de humo"; exit 1; }
-          chmod +x "$BIN"
-
-          # --quit-after es red de seguridad: el propio script llama a quit(), pero si
-          # algo lo dejara colgado esto lo corta. El timeout-minutes del job es la
-          # tercera capa.
-          "$BIN" --headless --quit-after 600 > salida.log 2>&1 && RC=0 || RC=$?
-          cat salida.log
-          echo "── exit: $RC ──"
-
-          # El resumen es obligatorio: si no aparece, el binario murio antes de
-          # terminar y un exit 0 no significaria nada.
-          RESUMEN=$(grep -aoE '[0-9]+ comprobaciones, [0-9]+ fallo' salida.log | sed -n '1p')
-          if [ -z "$RESUMEN" ]; then
-            echo "::error::El smoke test no llego a imprimir su resumen."
-            echo "::error::El binario murio antes de terminar; el exit $RC no es concluyente."
-            exit 1
-          fi
-          echo "$RESUMEN"
-
-          N=$(printf '%s' "$RESUMEN" | grep -oE '^[0-9]+')
-          [ "$N" -ge 20 ] || {
-            echo "::error::Solo se ejecutaron $N comprobaciones; se esperaban 20 o mas."
-            echo "::error::Alguna se salto en silencio."; exit 1; }
-
-          [ "$RC" -eq 0 ] || { echo "::error::Hubo fallos en el motor (exit $RC)."; exit 1; }
-          echo "✅ el motor responde: $RESUMEN"
