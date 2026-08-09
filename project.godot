@@ -12,6 +12,12 @@ config_version=5
 
 config/name="test"
 run/main_scene="uid://dqqbblk6vnnqr"
+; Solo con la feature "smoke" (preset "Smoke"): arranca los smoke tests del motor en
+; vez del juego. ProjectSettings soporta overrides por feature de forma generica
+; (project_settings.cpp:331-337 los indexa, :396 los aplica) y main_scene se lee con
+; GLOBAL_GET, asi que pasa por ese mecanismo. Los presets de envio no llevan la
+; feature y arrancan la escena normal.
+run/main_scene.smoke="res://_ci/smoke.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 

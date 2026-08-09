@@ -152,6 +152,11 @@ jobs:
             @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
             @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template=''; container=$img }
             @{ name='Linux';         preset='Linux';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template=''; container=$img }
+            # Mismo binario que Linux, pero con custom_features="smoke", que activa el
+            # override run/main_scene.smoke de project.godot: arranca los smoke tests del
+            # MOTOR en vez del juego. Es la unica forma de ejecutarlos dentro de un
+            # template de release, porque esos ignoran --script (main.cpp:4318-4329).
+            @{ name='Smoke';         preset='Smoke';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-smoke';        output='game-smoke.x86_64';       custom_template=''; container=$img }
             @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
             @{ name='macOS';         preset='macOS';         os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
             @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
@@ -690,6 +695,18 @@ jobs:
           # exportar sin cache de importacion produce un juego sin assets.
           "$BIN" --headless --import
           echo "Importacion completada."
+
+          # ── Barrido de escenas (solo una vez, en la leg de Linux) ──────────────
+          # Se hace AQUI y no en un job aparte para reutilizar el editor ya descargado
+          # y el proyecto ya importado: un job propio tendria que repetir las dos cosas.
+          #
+          # Carga e INSTANCIA cada .tscn/.tres del proyecto. Existe porque el arranque
+          # solo abre la escena principal: una escena secundaria rota no se toca en toda
+          # la ejecucion y el CI saldria verde. Ver .github/tests/scene_sweep.gd.
+          if [ "${{ matrix.preset }}" = "Linux" ]; then
+            echo "── Barrido de escenas ──"
+            "$BIN" --headless --path . --script res://.github/tests/scene_sweep.gd
+          fi
 
           OUT_DIR="build/${{ matrix.artifact_name }}"
           mkdir -p "$OUT_DIR"

@@ -1,0 +1,11 @@
+; Escena principal SOLO del preset "Smoke" (custom_features="smoke").
+; El override vive en project.godot:  application/run/main_scene.smoke=...
+;
+; La raiz es un Node pelado a proposito: cualquier nodo mas especifico
+; (Node2D, Control...) deriva de Node y un build profile podria quitarlo.
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://_ci/smoke.gd" id="1_smoke"]
+
+[node name="Smoke" type="Node"]
+script = ExtResource("1_smoke")

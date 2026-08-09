@@ -194,7 +194,7 @@ python3 .github/scripts/check-build-profile.py profile.gdbuild .
 Comprueba que ninguna clase que el proyecto usa esté deshabilitada, y **avisa de la
 instanciación dinámica** (`ClassDB.instantiate(variable)`, `load("res://" + x)`), que no se
 puede resolver sin ejecutar el juego. Para esos casos hay que declarar las clases en
-`tests/classes_used.txt`.
+`.github/tests/classes_used.txt`.
 
 > **Por qué tanto cuidado.** `disabled_classes` no borra código C++: saca la clase de
 > ClassDB. Una escena que instancie una clase deshabilitada **no aborta** — Godot mete un
@@ -669,7 +669,7 @@ privado dan 2 vCPU / 7 GB y la VM no cabe). Avisa y sigue, sin tumbar el pipelin
 
 ### Barrido de escenas
 
-Aparte de los tiers, `tests/scene_sweep.gd` carga e **instancia** cada `.tscn`/`.tres` del
+Aparte de los tiers, `.github/tests/scene_sweep.gd` carga e **instancia** cada `.tscn`/`.tres` del
 proyecto. Existe porque el arranque solo abre la escena principal: una escena secundaria rota
 no se toca en toda la ejecución y el CI saldría verde.
 

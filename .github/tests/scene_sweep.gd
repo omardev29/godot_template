@@ -32,8 +32,10 @@ extends SceneTree
 # los que son herramientas y no cuelgan de ninguna escena.
 const EXT_RECURSO := ["tscn", "scn", "tres", "res"]
 
-# Esta misma carpeta: el barrido no se analiza a si mismo.
-const DIR_TESTS := "res://tests"
+# Carpetas que el barrido NO analiza:
+#   res://.github -> se salta sola (el bucle ignora todo lo que empieza por punto)
+#   res://_ci     -> los smoke tests; se ejecutan aparte, en su propio preset
+const DIRS_EXCLUIDOS := ["res://_ci"]
 
 var fallos := 0
 var visitados := 0
@@ -81,7 +83,7 @@ func _barrer(ruta: String) -> void:
 
 		if d.current_is_dir():
 			# Se saltan los ocultos (.godot, .git...) y esta propia carpeta.
-			if not nombre.begins_with(".") and completa != DIR_TESTS:
+			if not nombre.begins_with(".") and not (completa in DIRS_EXCLUIDOS):
 				_barrer(completa)
 		elif nombre.get_extension().to_lower() in EXT_RECURSO:
 			_analizar(completa)

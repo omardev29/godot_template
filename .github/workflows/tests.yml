@@ -1316,3 +1316,83 @@ jobs:
               sys.exit(1)
           print("✅ el frame ARM64 tiene contenido real")
           PY
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # TIER 2 — Smoke tests del MOTOR, dentro del binario de release real.
+  #
+  # El boot test demuestra que el binario abre. Esto demuestra que el motor FUNCIONA:
+  # ficheros, recursos, arbol de escena, senales y frames. Antes lo unico que lo
+  # sugeria era un printraw en scripts/player.gd -- userland del juego, que el pipeline
+  # no debe asumir: un proyecto real lo borra y el CI seguiria en verde.
+  #
+  # POR QUE UN PRESET APARTE Y NO --script
+  # Los templates de release IGNORAN --script (main.cpp:4318-4329, y
+  # SConstruct:272-279 pone disable_path_overrides=True para templates). No es un bug:
+  # es lo que impide ejecutar GDScript arbitrario dentro de un juego publicado, y
+  # desactivarlo habilitaria tambien --main-pack. Asi que el preset "Smoke" lleva
+  # custom_features="smoke", que activa el override run/main_scene.smoke de
+  # project.godot y hace que el binario arranque los tests como escena principal.
+  # ═══════════════════════════════════════════════════════════════════════════
+  smoke-engine:
+    name: Tier 2 — Smoke del motor
+    runs-on: ubuntu-24.04
+    container:
+      image: ${{ inputs.ci_image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Assert running inside CI image
+        run: |
+          test -f /etc/godot-ci-image || {
+            echo "::error::Este job NO corre dentro de la imagen de CI."; exit 1; }
+
+      - name: Download smoke build
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-smoke-${{ inputs.version }}
+          path: smoke
+          run-id: ${{ inputs.run_id }}
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: echo "::warning::El preset Smoke no se exporto en este run."
+
+      - name: Ejecutar los smoke tests
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -uo pipefail
+          BIN=$(find smoke -type f -name 'game-smoke.x86_64' | sed -n '1p')
+          [ -n "$BIN" ] || { echo "::error::No se encontro el binario de humo"; exit 1; }
+          chmod +x "$BIN"
+
+          # --quit-after es red de seguridad: el propio script llama a quit(), pero si
+          # algo lo dejara colgado esto lo corta. El timeout-minutes del job es la
+          # tercera capa.
+          "$BIN" --headless --quit-after 600 > salida.log 2>&1 && RC=0 || RC=$?
+          cat salida.log
+          echo "── exit: $RC ──"
+
+          # El resumen es obligatorio: si no aparece, el binario murio antes de
+          # terminar y un exit 0 no significaria nada.
+          RESUMEN=$(grep -aoE '[0-9]+ comprobaciones, [0-9]+ fallo' salida.log | sed -n '1p')
+          if [ -z "$RESUMEN" ]; then
+            echo "::error::El smoke test no llego a imprimir su resumen."
+            echo "::error::El binario murio antes de terminar; el exit $RC no es concluyente."
+            exit 1
+          fi
+          echo "$RESUMEN"
+
+          N=$(printf '%s' "$RESUMEN" | grep -oE '^[0-9]+')
+          [ "$N" -ge 20 ] || {
+            echo "::error::Solo se ejecutaron $N comprobaciones; se esperaban 20 o mas."
+            echo "::error::Alguna se salto en silencio."; exit 1; }
+
+          [ "$RC" -eq 0 ] || { echo "::error::Hubo fallos en el motor (exit $RC)."; exit 1; }
+          echo "✅ el motor responde: $RESUMEN"

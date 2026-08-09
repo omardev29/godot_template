@@ -96,14 +96,16 @@ RX_LLAMADA = re.compile(
 RX_LITERAL_PURO = re.compile(r'^"[^"]*"\s*(?:,.*)?$')
 
 # Fichero donde el proyecto declara las clases que resuelve dinamicamente.
-ALLOWLIST = "tests/classes_used.txt"
+ALLOWLIST = ".github/tests/classes_used.txt"
 
 # Carpetas que NO influyen en el perfil de compilacion.
 #   .godot -> cache del editor
-#   tests  -> lleva .gdignore, asi que NO viaja en el .pck (AGENT.md 9e.1): su codigo no
-#             puede romper el juego exportado. Ademas el barrido hace cargas dinamicas
-#             por definicion, y contarlas seria pedir una allowlist para el propio test.
-IGNORADAS = {".godot", "tests"}
+#   .github -> el editor salta CUALQUIER directorio que empiece por punto
+#              (editor_file_system.cpp:1179), asi que no viaja en el .pck: su codigo no
+#              puede romper el juego exportado. Ademas el barrido hace cargas dinamicas
+#              por definicion, y contarlas seria pedir una allowlist para el propio test.
+#   _ci     -> los smoke tests, que SI se exportan pero solo en el preset "Smoke".
+IGNORADAS = {".godot", ".github", "_ci"}
 
 
 def ignorado(f: Path, root: Path) -> bool:
