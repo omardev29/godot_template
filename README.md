@@ -324,13 +324,79 @@ base64 -w0 mi-clave.keystore    # esto es lo que va en ANDROID_KEYSTORE_BASE64
 **Guarda ese keystore fuera de aquí y no lo pierdas**: Play ata la app a su firma para
 siempre. Perderlo significa no poder actualizar nunca más.
 
-### Firma de iOS
+### iOS — de lo que produce el CI a la App Store
 
-El pipeline produce un **proyecto Xcode sin firmar**, no un `.ipa`. Es deliberado: firmar
-exige una cuenta de Apple Developer (99 USD/año) y un Mac.
+El pipeline genera un **proyecto Xcode sin firmar**, no un `.ipa`. No es una limitación que
+se pueda quitar: firmar exige una cuenta de Apple Developer (99 USD/año) y un Mac con Xcode.
+Apple no permite firmar desde ningún otro sitio.
 
-Para compilarlo: abrir el proyecto en Xcode, poner tu *team ID* real donde el pipeline dejó
-`CIPLACEHOLDER`, y compilar allí.
+Godot lo hace con `export_project_only=true`, y el CI inyecta un team ID
+**`CIPLACEHOLDER`** para que el export pueda completarse sin credenciales.
+
+#### Qué recibes en el artifact `game-ios-xcode`
+
+```
+game-ios/
+├── game-ios.xcodeproj/          ← esto es lo que se abre en Xcode
+├── game-ios/
+│   ├── game-ios.pck             ← el juego
+│   ├── dummy.cpp, main.m, ...
+│   └── Images.xcassets/
+└── ...
+```
+
+#### Pasos, cuando tengas la cuenta y el Mac
+
+**1. Consigue tu Team ID.** En [developer.apple.com/account](https://developer.apple.com/account)
+→ *Membership details*. Son 10 caracteres alfanuméricos, tipo `A1B2C3D4E5`.
+
+**2. Sustituye el placeholder.** Dos formas:
+
+*En Xcode (más simple):* abre `game-ios.xcodeproj`, ve a **Signing & Capabilities**, marca
+*Automatically manage signing* y elige tu equipo en el desplegable. Xcode reescribe el team
+ID solo.
+
+*O antes de exportar, para no repetirlo cada vez:* pon tu team ID en el preset y el CI dejará
+de inyectar el placeholder — el workflow solo lo pone **si el campo está vacío**:
+
+```ini
+# export_presets.cfg, en el preset de iOS
+application/app_store_team_id="A1B2C3D4E5"
+```
+
+**3. Registra el Bundle ID.** Tiene que coincidir **exactamente** con el del preset
+(`application/bundle_identifier`, hoy `com.omardev29.godottemplate`). Se crea en
+*Certificates, Identifiers & Profiles → Identifiers*.
+
+**4. Compila y archiva.** En Xcode: *Product → Archive*. Necesitas un dispositivo real o
+"Any iOS Device" como destino — con el simulador seleccionado la opción *Archive* está
+deshabilitada.
+
+**5. Sube.** Desde el Organizer que se abre tras el archivado: *Distribute App → App Store
+Connect*. O con `xcrun altool` desde la terminal si lo prefieres automatizado.
+
+#### Detalles que suelen morder
+
+| Síntoma | Causa |
+|---|---|
+| *"Signing for X requires a development team"* | Sigue el `CIPLACEHOLDER`. Paso 2 |
+| *"No profiles for 'com.x.y' were found"* | El Bundle ID no está registrado. Paso 3 |
+| *Archive* en gris | Tienes un simulador seleccionado. Cambia a "Any iOS Device" |
+| El juego arranca en negro | Falta el `.pck`. Comprueba que está en *Build Phases → Copy Bundle Resources* |
+
+#### Por qué no se puede automatizar en este pipeline
+
+Aunque tuvieras la cuenta, firmar en CI exigiría meter el certificado `.p12` y el
+*provisioning profile* como secretos, importarlos a un llavero temporal del runner y
+gestionar su caducidad. Es posible —`fastlane match` existe para eso— pero es un proyecto en
+sí mismo y **los certificados caducan cada año**, así que se rompería solo.
+
+Mientras el objetivo sea publicar de vez en cuando, archivar a mano desde Xcode es más fiable.
+
+#### Y lo mismo aplica a Firebase Test Lab
+
+`gcloud firebase test ios run` exige un `.ipa` **firmado**. Sin cuenta de Apple no hay `.ipa`,
+así que el job de test en dispositivo real solo cubre Android. No es un olvido.
 
 ### Firebase Test Lab (opcional)
 
@@ -456,7 +522,34 @@ El `.tpz` solo contiene `*_release.*`. Implica: nada de `--export-debug`, nada d
 remoto en un clic desde el editor. `export.yml` usa siempre `--export-release`, así que es
 coherente — pero conviene saberlo.
 
-### ℹ️ Android: APK **y** AAB
+### ℹ️ Android: hasta dónde llega tu juego
+
+Verificado en el source (`export_plugin.cpp:303-305`, `app/config.gradle:3-9`):
+
+| | Valor | Equivale a |
+|---|---|---|
+| **minSdk** | **24** | **Android 7.0 Nougat** (2016) |
+| **targetSdk** | **36** | **Android 16** |
+| compileSdk | 36 | — |
+
+**El juego corre desde Android 7.0 hasta la última versión**, en las **4 arquitecturas**
+(`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`). En la práctica, eso es todo el parque de
+dispositivos vivo: Android 7 salió en 2016 y por debajo queda menos del 1%.
+
+El preset deja `min_sdk` y `target_sdk` **vacíos** a propósito, para heredar los defaults de
+Godot. Así una subida de motor los actualiza sola en vez de quedarse anclada en un número
+escrito a mano.
+
+> **Si algún día pasas a Forward+ o Mobile**, el mínimo sube a **29** (Android 10):
+> `VULKAN_MIN_SDK_VERSION` en `export_plugin.cpp:304`. Es el precio de Vulkan. Con
+> `gl_compatibility` te quedas en 24.
+
+**Sobre el plazo de Google Play**: exige API 36 desde agosto de 2026 y Godot 4.7 ya trae
+`targetSdk: 36`. Cumple. La siguiente subida (previsiblemente API 37, agosto de 2027) es la
+que obligará a moverse — y como el preset usa `use_gradle_build=true` para el AAB, entonces
+bastará con tocar `target_sdk` sin recompilar el motor.
+
+### ℹ️ Los dos presets de Android
 
 Hay **dos** presets de Android y se exportan los dos:
 

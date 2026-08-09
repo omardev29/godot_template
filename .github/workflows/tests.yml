@@ -1227,3 +1227,90 @@ jobs:
           python3 -c "import json;d=json.load(open('/tmp/testlab.json'));print(json.dumps(d,indent=2)[:1500])" 2>/dev/null \
             || cat /tmp/testlab.json
           exit "${RC:-0}"
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # TIER 1 — Render real en Linux ARM64.
+  #
+  # Va SIN contenedor a propósito: la imagen de CI es amd64 y no sirve en un runner
+  # ARM (AGENT.md §1.3). Por eso aquí sí hay un apt-get, que es justo lo que el resto
+  # del pipeline evita. Es un compromiso consciente: la alternativa era publicar una
+  # segunda imagen arm64 (~2 GB) para un solo job.
+  #
+  # Es `continue-on-error` porque ese apt-get es una dependencia de red en el camino
+  # caliente: si el mirror falla, no debe tumbar un export que ya salió bien.
+  # ═══════════════════════════════════════════════════════════════════════════
+  render-test-arm64:
+    name: Tier 1 — Render real (Linux ARM64)
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: true
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Download ARM64 artifact
+        id: dl
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: game-linux-arm64-${{ inputs.version }}
+          path: game
+          run-id: ${{ inputs.run_id }}
+
+      - name: Skip if not exported
+        if: steps.dl.outcome == 'failure'
+        run: echo "::warning::Linux ARM64 no se exporto; nada que renderizar."
+
+      - name: Instalar display y rasterizador
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgl1-mesa-dri libglx-mesa0 python3-pil \
+            libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6 libxext6 \
+            libxrender1 libgl1 libglx0 libegl1 libasound2t64 libpulse0 libudev1
+
+      - name: Render frames
+        if: steps.dl.outcome == 'success'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          set -euo pipefail
+          BIN=$(find game -type f -name 'game-linux-arm64.arm64' | sed -n '1p')
+          [ -n "$BIN" ] || { echo "::error::No se encontro el binario ARM64"; exit 1; }
+          chmod +x "$BIN"
+
+          # Ruta ABSOLUTA: una relativa acaba en res://, que es de solo lectura
+          # (movie_writer_pngwav.cpp:66-68). Ver el job de x86_64.
+          OUT=/tmp/frames-arm64
+          rm -rf "$OUT"; mkdir -p "$OUT"
+          xvfb-run -a --server-args="-screen 0 1152x648x24" \
+            "$BIN" --write-movie "$OUT/frame.png" --quit-after 30 --verbose \
+            > /tmp/render-arm64.log 2>&1 || true
+          tail -15 /tmp/render-arm64.log | sed 's/^/  /'
+
+          N=$(find "$OUT" -name '*.png' | wc -l)
+          echo "PNGs generados: $N"
+          [ "$N" -gt 0 ] || { echo "::error::No se escribio ningun frame en ARM64."; exit 1; }
+
+      - name: Assert frames have real content
+        if: steps.dl.outcome == 'success'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, sys
+          from PIL import Image
+          fotos = sorted(glob.glob("/tmp/frames-arm64/*.png"))
+          if not fotos:
+              print("::error::No hay frames que analizar."); sys.exit(1)
+          img = Image.open(fotos[-1]).convert("RGB")
+          print(f"  {fotos[-1]}  {img.size[0]}x{img.size[1]}  ({len(fotos)} frames)")
+          colores = img.getcolors(maxcolors=4096)
+          print(f"  colores distintos: {'muchos' if colores is None else len(colores)}")
+          if colores is not None and len(colores) < 2:
+              print(f"::error::la imagen es de UN SOLO color {colores[0][1]}")
+              sys.exit(1)
+          print("✅ el frame ARM64 tiene contenido real")
+          PY
