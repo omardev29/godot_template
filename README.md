@@ -436,6 +436,51 @@ firmado. Sin cuenta de Apple no existe ese camino, ni aquí ni en local.
 
 ---
 
+## ¿Cuánto dura esto sin que nadie lo toque?
+
+El rastreo completo está en [`.github/DEPENDS.md`](.github/DEPENDS.md). Lo esencial:
+
+| Cuándo | Qué se rompe | Qué hacer |
+|---|---|---|
+| **~2027** | node20 muere; `msvc-dev-cmd` no tiene sucesor | Solo afecta a compilar el motor. Tres salidas, abajo |
+| **~2027** | GitHub retira `macos-15` | Cambiar la cadena en 5 sitios |
+| **Anual** | OpenBSD borra los paquetes de releases viejos | Subir `release:` de la VM. Un número |
+| **Ago 2027** | Play exigirá API 37 | `gradle_build/target_sdk="37"` en el preset |
+| **2028-29** | Play pedirá un `compileSdk` que 4.7 no soporta | **Aquí sí toca subir de motor** |
+| **2-4 años** | Xcode deja de aceptar el proyecto de 4.7 | Ídem: subir de motor |
+| **Indefinido** | Windows, Linux, macOS, Web, FreeBSD, OpenBSD | Nada |
+
+**Lo que caduca no es tu juego, es la infraestructura que lo construye.** Un binario de hoy
+seguirá ejecutándose en 2035; los juegos de Godot 3.x de 2018 aún funcionan.
+
+### Los dos puntos débiles
+
+**Android tiene fecha, pero se estira barato.** Hoy cubre de Android 7.0 (2016) a Android 16.
+Cuando Play suba el API objetivo, basta con cambiar `target_sdk` en el preset **porque el AAB
+usa `use_gradle_build=true`** — no hay que recompilar el motor. Con el APK precompilado sí
+habría que hacerlo, porque el `targetSdk` va horneado dentro. Ese margen se agota el día que
+Google pida un `compileSdk` que el `android_source.zip` de 4.7 no soporte.
+
+**iOS no depende de nosotros.** El pipeline exporta un proyecto Xcode sin firmar, así que el
+SDK lo pone tu Xcode y quedas aislado de las fechas de Apple. El riesgo es **fricción
+progresiva**: con los años Xcode dejará de aceptar sin quejas lo que genera 4.7. No es un muro
+con fecha, es desgaste — y cuando llegue, el arreglo no es parchear el proyecto, es subir de
+versión de Godot.
+
+**Todo lo demás es indefinido.** Ningún escritorio ni la web tienen mecanismo de caducidad.
+
+### Los YAML de GitHub Actions
+
+La sintaxis es de lo más estable de GitHub: `on:`, `jobs:`, `steps:` y `uses:` funcionan igual
+desde 2019 y **nunca ha habido un cambio incompatible**. Lo que se mueve es el runtime de las
+actions (~2-3 años) y las imágenes de runner (~2 años cada una), y las dos avisan con **meses**
+de antelación en el resumen de cada run.
+
+**Cadencia realista: una revisión al año, una o dos horas.** No hay que acordarse: los avisos
+de deprecación salen solos.
+
+---
+
 ## Deuda conocida: `msvc-dev-cmd` sigue en node20
 
 Todas las actions están fijadas por SHA y en versiones que declaran **node24**, salvo una:
