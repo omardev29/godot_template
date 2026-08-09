@@ -12,11 +12,6 @@ on:
         description: 'Repo con el engine custom (user/repo). Default: variable GODOT_CUSTOM_REPO'
         required: false
         type: string
-      build_profile_path:
-        description: 'Path to .gdbuild (relative to repo root), generated via Project > Tools > Engine Compilation Configuration Editor'
-        required: false
-        type: string
-        default: ''
 
 # Allowlist explicita a nivel de workflow: lo que no se declara queda en 'none'.
 # Sin esto, los 12 jobs heredan el default del REPO, que en repos creados hace tiempo
@@ -33,7 +28,6 @@ permissions:
 
 env:
   GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
-  BUILD_PROFILE: ${{ inputs.build_profile_path || '' }}
   # El NDK NO se fija aquí: se DERIVA de get_ndk_version() del propio source en el job
   # de Android (ver "Derive Android NDK version"). Así una subida de Godot no rompe el
   # workflow por una constante desactualizada.
@@ -115,8 +109,13 @@ jobs:
           Write-Host "Imagen de compilacion: $img"
         shell: pwsh
 
-  # Fail-fast: si se pasó un build_profile_path que no existe, mejor fallar aquí
-  # en segundos que dejar que 6 jobs de ~1h compilen el engine completo en silencio.
+  # Fail-fast: valida el build profile en segundos, antes de que 6 jobs de ~1h compilen
+  # el engine en silencio con un perfil incoherente.
+  #
+  # El perfil se DESCUBRE, no se configura. Antes era un input (`build_profile_path`) que
+  # había que mantener sincronizado con el repo a mano: si alguien renombraba el fichero,
+  # el workflow compilaba el engine completo sin avisar y el perfil dejaba de aplicarse
+  # en silencio. Que exista o no un .gdbuild es una propiedad del PROYECTO.
   resolve-gdbuild:
     name: Resolve build profile
     runs-on: ubuntu-24.04
@@ -124,21 +123,35 @@ jobs:
       - name: Checkout project repo
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-      - name: Check build profile
+      - name: Descubrir y validar el build profile
         shell: bash
-        env:
-          BP: ${{ env.BUILD_PROFILE }}
         run: |
           set -euo pipefail
-          if [ -z "$BP" ]; then
-            echo "No build profile specified — building full engine"
+
+          # -maxdepth 1: solo la raíz. Un .gdbuild dentro de addons/ o de una carpeta de
+          # ejemplos no es el del proyecto y cogerlo sería peor que no coger ninguno.
+          # `sort` fija el orden, que en find NO es determinista entre sistemas.
+          mapfile -t PERFILES < <(find . -maxdepth 1 -name '*.gdbuild' | sort)
+
+          if [ "${#PERFILES[@]}" -eq 0 ]; then
+            echo "Sin build profile en la raíz — se compilará el engine completo."
+            echo "Es el camino normal, no una excepción: un proyecto sin perfil es válido."
             exit 0
           fi
-          if [ ! -f "$BP" ]; then
-            echo "::error::build_profile_path='$BP' no existe en el repo."
-            echo "::error::Corrige la ruta o deja el input vacío para compilar el engine completo."
+
+          if [ "${#PERFILES[@]}" -gt 1 ]; then
+            echo "::error::Hay ${#PERFILES[@]} ficheros .gdbuild en la raíz del proyecto:"
+            for f in "${PERFILES[@]}"; do echo "::error::  $f"; done
+            echo "::error::Elegir uno por orden alfabético sería adivinar, y el perfil"
+            echo "::error::equivocado produce templates a los que les faltan clases sin"
+            echo "::error::que nada falle: Godot mete un placeholder vacío y el CI sale"
+            echo "::error::verde con la escena rota. Deja solo el que quieras usar."
             exit 1
           fi
+
+          BP="${PERFILES[0]}"
+          echo "Build profile descubierto: $BP"
+
           # La validacion va en un script aparte y NO inline por dos motivos:
           # 1) Un `python3 -c` multilinea dentro de un bloque escalar YAML (`run: |`)
           #    rompe el workflow entero, porque toda linea debe ir indentada.
@@ -425,11 +438,15 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile injected: ${BUILD_PROFILE}"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
+          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
           else
-            echo "No build profile specified — building full engine"
+            echo "Sin build profile — se compila el engine completo"
           fi
 
       # Toolchain oficial de la CI de Godot: GCC 15.2.0 contra glibc 2.34.
@@ -587,12 +604,14 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           Copy-Item -Force "project/custom.py" "godot/custom.py"
-          $bp = "$env:BUILD_PROFILE"
-          if (-not [string]::IsNullOrEmpty($bp) -and (Test-Path "project/$bp" -PathType Leaf)) {
-            Copy-Item -Force "project/$bp" "godot/profile.gdbuild"
-            Write-Host "Build profile injected: $bp"
+          # Autodescubrimiento (ver el equivalente bash). -File exige fichero: un
+          # directorio llamado x.gdbuild rompería SConstruct con PermissionError.
+          $bp = Get-ChildItem -Path "project" -Filter "*.gdbuild" -File | Sort-Object Name | Select-Object -First 1
+          if ($null -ne $bp) {
+            Copy-Item -Force $bp.FullName "godot/profile.gdbuild"
+            Write-Host "Build profile inyectado: $($bp.Name)"
           } else {
-            Write-Host "No build profile specified — building full engine"
+            Write-Host "Sin build profile — se compila el engine completo"
           }
         shell: pwsh
 
@@ -756,9 +775,15 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile injected"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
+          # resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
 
       # NO se usa misc/scripts/install_vulkan_sdk_macos.sh de Godot: ese script pide
@@ -960,9 +985,15 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile injected"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
+          # resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
 
       # El NDK viene horneado en la imagen, pero la version que Godot EXIGE se deriva
@@ -1077,9 +1108,15 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile injected"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
+          # resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
 
       # Homebrew es lento y a veces devuelve errores transitorios. Se fija la version
@@ -1302,9 +1339,15 @@ jobs:
       - name: Inject custom.py and .gdbuild
         run: |
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile injected"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
+          # resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
+          else
+            echo "Sin build profile — se compila el engine completo"
           fi
 
       # Emscripten viene horneado en la imagen: se elimina la action de terceros y la
@@ -1496,9 +1539,13 @@ jobs:
         run: |
           set -euo pipefail
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile inyectado: ${BUILD_PROFILE}"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
+          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
           else
             echo "Sin build profile — se compila el engine completo"
           fi
@@ -1634,9 +1681,13 @@ jobs:
         run: |
           set -euo pipefail
           cp project/custom.py godot/custom.py
-          if [ -n "${BUILD_PROFILE}" ] && [ -f "project/${BUILD_PROFILE}" ]; then
-            cp "project/${BUILD_PROFILE}" godot/profile.gdbuild
-            echo "Build profile inyectado: ${BUILD_PROFILE}"
+          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
+          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
+          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
+          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
+          if [ -n "$BP" ]; then
+            cp "$BP" godot/profile.gdbuild
+            echo "Build profile inyectado: $BP"
           else
             echo "Sin build profile — se compila el engine completo"
           fi

@@ -68,13 +68,58 @@ RX_EXTENDS = re.compile(r'^\s*extends\s+([A-Za-z_][A-Za-z0-9_]*)', re.MULTILINE)
 RX_NEW = re.compile(r'\b([A-Z][A-Za-z0-9_]*)\.new\s*\(')
 RX_HINT = re.compile(r':\s*([A-Z][A-Za-z0-9_]*)\s*[=\n]')
 
+# ── Instanciacion por NOMBRE, que es exactamente lo que ClassDB deja de resolver ──
+#
+# `disabled_classes` no borra codigo C++: saca la clase de ClassDB (ver cabecera). O sea
+# que lo que rompe es TODO lo que resuelve una clase por su nombre en tiempo de ejecucion.
+# Las formas literales se pueden detectar; las dinamicas NO, y hay que decirlo en vez de
+# fingir que se cubren.
+RX_CLASSDB_LIT = re.compile(r'ClassDB\.(?:instantiate|class_exists|can_instantiate)\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"')
+RX_AS_CAST = re.compile(r'\bas\s+([A-Z][A-Za-z0-9_]*)\b')
+# `Foo` en `is Foo` — el operador tambien exige que la clase exista
+RX_IS = re.compile(r'\bis\s+([A-Z][A-Za-z0-9_]*)\b')
+
+# Llamadas que resuelven algo por NOMBRE. Se captura el argumento y se decide en Python
+# si es un literal puro, porque con regex no se distingue bien:
+#
+#   load("res://x.tscn")        -> literal puro, resoluble estaticamente
+#   load("res://" + ruta)       -> EMPIEZA por comilla pero es dinamico
+#   load(variable)              -> dinamico
+#
+# Un lookahead del tipo (?!") daria por bueno el segundo caso, que es justo el idiom mas
+# comun de carga dinamica en GDScript. Se detecto probando el propio detector.
+RX_LLAMADA = re.compile(
+    r'(?:ClassDB\.(?:instantiate|class_exists|can_instantiate)|(?<![\w.])load|ResourceLoader\.load)'
+    r'\s*\(\s*([^)\n]*)'
+)
+# Argumento que es UNA sola cadena literal y nada mas (admite el 2o parametro de load()).
+RX_LITERAL_PURO = re.compile(r'^"[^"]*"\s*(?:,.*)?$')
+
+# Fichero donde el proyecto declara las clases que resuelve dinamicamente.
+ALLOWLIST = "tests/classes_used.txt"
+
+# Carpetas que NO influyen en el perfil de compilacion.
+#   .godot -> cache del editor
+#   tests  -> lleva .gdignore, asi que NO viaja en el .pck (AGENT.md 9e.1): su codigo no
+#             puede romper el juego exportado. Ademas el barrido hace cargas dinamicas
+#             por definicion, y contarlas seria pedir una allowlist para el propio test.
+IGNORADAS = {".godot", "tests"}
+
+
+def ignorado(f: Path, root: Path) -> bool:
+    try:
+        partes = f.relative_to(root).parts
+    except ValueError:
+        return False
+    return bool(partes) and partes[0] in IGNORADAS
+
 
 def clases_usadas(root: Path):
     """Clases que el proyecto referencia por NOMBRE (que es lo que exige ClassDB)."""
     usadas = {}
     for pat in ("*.tscn", "*.tres", "*.res"):
         for f in root.rglob(pat):
-            if ".godot" in f.parts:
+            if ignorado(f, root):
                 continue
             try:
                 txt = f.read_text(errors="replace")
@@ -83,16 +128,58 @@ def clases_usadas(root: Path):
             for c in RX_TYPE.findall(txt):
                 usadas.setdefault(c, set()).add(f)
     for f in root.rglob("*.gd"):
-        if ".godot" in f.parts:
+        if ignorado(f, root):
             continue
         try:
             txt = f.read_text(errors="replace")
         except OSError:
             continue
-        for rx in (RX_EXTENDS, RX_NEW, RX_HINT):
+        for rx in (RX_EXTENDS, RX_NEW, RX_HINT, RX_CLASSDB_LIT, RX_AS_CAST, RX_IS):
             for c in rx.findall(txt):
                 usadas.setdefault(c, set()).add(f)
     return usadas
+
+
+def usos_dinamicos(root: Path):
+    """Sitios donde el proyecto resuelve una clase o un recurso por un nombre CALCULADO.
+
+    Devuelve [(fichero, linea, fragmento), ...].
+
+    No se intenta resolverlos: no se puede sin ejecutar el programa. Un detector que
+    fingiera cubrirlos daria falsos negativos SILENCIOSOS, que es el peor fallo posible
+    aqui -- Godot no aborta ante una clase deshabilitada, mete un placeholder vacio
+    (packed_scene.cpp:335-350) y el CI sale verde con la escena rota.
+    """
+    hallazgos = []
+    for f in root.rglob("*.gd"):
+        if ignorado(f, root):
+            continue
+        try:
+            lineas = f.read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        for n, linea in enumerate(lineas, 1):
+            # Los comentarios no cuentan: un ejemplo en una explicacion no es codigo.
+            codigo = linea.split("#", 1)[0]
+            for m in RX_LLAMADA.finditer(codigo):
+                arg = m.group(1).strip()
+                if not RX_LITERAL_PURO.match(arg):
+                    hallazgos.append((f, n, linea.strip()[:70]))
+                    break
+    return hallazgos
+
+
+def leer_allowlist(root: Path):
+    """Clases que el proyecto declara resolver dinamicamente, una por linea."""
+    f = root / ALLOWLIST
+    if not f.is_file():
+        return None
+    clases = set()
+    for linea in f.read_text(errors="replace").splitlines():
+        linea = linea.split("#", 1)[0].strip()
+        if linea:
+            clases.add(linea)
+    return clases
 
 
 # Renderers que necesitan RenderingDevice. main/main.cpp:2485-2488:
@@ -238,7 +325,45 @@ def main(profile_path, project_root):
     else:
         print(f"  ✅ las {len(usadas)} clases referenciadas por el proyecto estan habilitadas")
 
-    # ── 3. Build options muertas ─────────────────────────────────────────────
+    # ── 3. Instanciacion dinamica: lo que el analisis estatico NO puede cubrir ──
+    dinamicos = usos_dinamicos(root)
+    allow = leer_allowlist(root)
+
+    if dinamicos:
+        print()
+        print(f"  {len(dinamicos)} uso(s) de resolucion DINAMICA (indecidibles estaticamente):")
+        for f, n, frag in dinamicos[:10]:
+            print(f"    {f.relative_to(root)}:{n}  {frag}")
+        if len(dinamicos) > 10:
+            print(f"    ... y {len(dinamicos) - 10} mas")
+
+        if allow is None:
+            print(f"::error::Hay resolucion dinamica de clases pero no existe '{ALLOWLIST}'.")
+            print("::error::Ahi no se puede saber que clase se instancia sin ejecutar el juego,")
+            print("::error::y si esa clase esta deshabilitada Godot NO aborta: mete un placeholder")
+            print("::error::vacio y el CI sale verde con la escena rota.")
+            print(f"::error::SOLUCION: crea '{ALLOWLIST}' con una clase por linea, listando las")
+            print("::error::que el proyecto resuelve en tiempo de ejecucion.")
+            fail = 1
+        else:
+            rotas = sorted(allow & disabled)
+            if rotas:
+                print(f"::error::La allowlist declara clases que el perfil DESHABILITA: {' '.join(rotas)}")
+                print("::error::Se resuelven por nombre en tiempo de ejecucion, asi que fallaran")
+                print("::error::en la maquina del jugador, no aqui.")
+                fail = 1
+            else:
+                print(f"  ✅ las {len(allow)} clases de la allowlist estan habilitadas")
+    else:
+        print()
+        print("  ✅ ninguna resolucion dinamica de clases: el analisis estatico es completo")
+        if allow:
+            rotas = sorted(allow & disabled)
+            if rotas:
+                print(f"::error::La allowlist declara clases deshabilitadas: {' '.join(rotas)}")
+                fail = 1
+
+    # ── 4. Build options muertas ─────────────────────────────────────────────
     muertas = sorted(set(dbo) & BUILD_OPTS_MUERTAS)
     if muertas:
         print(f"::warning::Claves de disabled_build_options que NO son opciones de SCons: {' '.join(muertas)}")
@@ -246,7 +371,7 @@ def main(profile_path, project_root):
         print("::warning::silencio (el SConstruct de Godot no valida variables desconocidas).")
         print("::warning::Es un aviso, no un fallo: no rompen nada, solo enganan.")
 
-    # ── 4. Renderer pedido vs. backends compilados ───────────────────────────
+    # ── 5. Renderer pedido vs. backends compilados ───────────────────────────
     print()
     print("══════ Renderer ══════")
     fail |= check_renderers(data, root)
