@@ -754,11 +754,15 @@ jobs:
             tier: 3
             artifact: game-freebsd
             bin: game-freebsd.x86_64
+            smoke: smoke-freebsd
+            smoke_bin: smoke-freebsd.x86_64
             vm: freebsd
           - name: OpenBSD
             tier: 3
             artifact: game-openbsd
             bin: game-openbsd.x86_64
+            smoke: smoke-openbsd
+            smoke_bin: smoke-openbsd.x86_64
             vm: openbsd
     steps:
       # Los runners publicos dan 4 vCPU / 16 GB; los PRIVADOS, 2 vCPU / 7 GB. QEMU no
@@ -792,6 +796,19 @@ jobs:
         with:
           name: ${{ matrix.artifact }}-${{ inputs.version }}
           path: game
+
+      # Si matrix.smoke viniera vacio, download-artifact intentaria bajar un artifact
+      # llamado "-manual-2026..." y fallaria con un mensaje que no dice nada del
+      # verdadero problema. Ademas este job es continue-on-error, asi que el run saldria
+      # VERDE con el smoke test sin ejecutar -- que es justo lo que paso la primera vez.
+      - name: Comprobar que la matriz trae el artifact de humo
+        shell: bash
+        run: |
+          [ -n "${{ matrix.smoke }}" ] || {
+            echo "::error::La leg '${{ matrix.name }}' no define 'smoke' en la matriz."
+            echo "::error::Sin eso el smoke test no se ejecutaria y el job saldria verde."
+            exit 1; }
+          echo "artifact de humo esperado: ${{ matrix.smoke }}"
 
       # Se baja junto al del juego para que UNA sola VM pruebe las dos cosas:
       # arrancar la VM de BSD bajo QEMU cuesta varios minutos y hacerlo dos veces
