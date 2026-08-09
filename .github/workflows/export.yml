@@ -112,6 +112,7 @@ jobs:
           REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
           VER_IN: ${{ inputs.godot_version || vars.GODOT_VERSION || '4.7-stable' }}
           PRESETS_IN: ${{ inputs.export_presets || 'all' }}
+          ANDROID_PKG: ${{ vars.ANDROID_PACKAGE }}
         run: |
           $ErrorActionPreference = 'Stop'
           $repo = $env:REPO_IN
@@ -168,6 +169,21 @@ jobs:
           $sel = $env:PRESETS_IN
           if ($sel.Trim().ToLower() -eq 'all') {
             $m = $all
+            # El AAB solo sirve para Google Play, y Play RECHAZA com.example.*, que es el
+            # placeholder que trae Godot. Sin ANDROID_PACKAGE el bundle no vale para nada.
+            #
+            # Con 'all' se OMITE en vez de fallar: si no, un repo recien clonado saldria en
+            # rojo hasta configurar Play, y esto es una plantilla. El resto de piezas
+            # opcionales (itch, Firebase, Play) ya se saltan con aviso; esta va igual.
+            #
+            # Pedirlo EXPLICITAMENTE (export_presets: "Android AAB") si falla: ahi lo has
+            # pedido tu, y devolver un bundle invalido en silencio seria peor.
+            if ([string]::IsNullOrWhiteSpace($env:ANDROID_PKG)) {
+              $m = @($all | Where-Object { $_.preset -ne 'Android AAB' })
+              Write-Host "::warning::Se omite 'Android AAB': falta la variable ANDROID_PACKAGE."
+              Write-Host "::warning::Google Play rechaza el placeholder com.example.*, asi que el"
+              Write-Host "::warning::bundle no serviria. El APK de Android SI se exporta."
+            }
           } else {
             $wanted = @($sel.Split(',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
             $m = @($all | Where-Object { $wanted -contains $_.preset.ToLower() })
