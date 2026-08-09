@@ -96,6 +96,21 @@ module_svg_enabled="yes"
 module_webp_enabled="yes"
 module_godot_physics_2d_enabled="yes"
 
+# OBLIGATORIO en Windows (y en cualquier plataforma que enlace ANGLE), aunque el
+# juego no use texturas ASTC. Windows usa ANGLE para OpenGL, y la libANGLE
+# PRECOMPILADA trae un AstcDecompressor que referencia astcenc_config_init,
+# astcenc_context_alloc, astcenc_decompress_image... Sin este modulo esos simbolos
+# no existen y lld-link aborta el enlazado del template:
+#     lld-link: error: undefined symbol: astcenc_config_init
+#     >>> referenced by libANGLE.windows.x86_64.lib(AstcDecompressor...)
+#
+# Es una dependencia de ENLACE que NO declara ningun config.py, asi que no la
+# detecta nada hasta que el linker falla, a los ~8 minutos de compilacion.
+#
+# No engorda apenas: en templates el modulo se compila en modo decompress-only
+# (modules/astcenc/SCsub:46-49 define ASTCENC_DECOMPRESS_ONLY cuando no es editor).
+module_astcenc_enabled="yes"
+
 # These next few options were introduced in Godot 4.5!
 disable_navigation_2d="yes"
 disable_navigation_3d="yes"
