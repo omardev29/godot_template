@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="gdx pruebas"
+run/main_scene="res://juego.tscn"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/prueba/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
