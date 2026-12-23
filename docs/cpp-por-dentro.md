@@ -17,7 +17,7 @@ equivoca produce errores incomprensibles. Así que gdt no lo intenta: apunta nom
 cpp/moneda.hpp ──► gdt ──► gdt/gen/src/moneda.hpp   tu código, casi igual
                       └──► gdt/gen/bind/moneda.hpp.cpp   el boilerplate de esa cabecera
                       └──► gdt/gen/register.cpp     la entrada de la librería
-                      └──► gdt/gen/common.hpp       los #include de Godot que usas
+                      └──► gdt/gen/common.hpp       los #include de Godot que usas (salvo auto_includes = false)
                                     │
                           CMake + compilador + godot-cpp
                                     ▼
@@ -28,7 +28,7 @@ cpp/moneda.hpp ──► gdt ──► gdt/gen/src/moneda.hpp   tu código, casi
 para que un `class` dentro de un comentario no confunda.
 
 **2. Encontrar las clases.** Busca `class X : public Y {`. Si `Y` está en la lista de clases de Godot, o
-es otra clase tuya que ya lo está, le interesa. **Las demás y los `struct` pasan intactos.**
+es otra clase tuya que ya lo está, le interesa. **Lo demás pasa intacto.**
 
 **3. Apuntar los miembros públicos.** De cada declaración saca el nombre, los nombres de los parámetros,
 los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de las funciones.
@@ -41,6 +41,7 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 | `{ emit_signal(...); }` en las `[[Signal]]` | Que llamarlas las emita |
 | Constructor y destructor, si hay `_create` o `_destroy` | Que se llamen |
 | `#pragma once` y `#line` al principio | Que los errores señalen tu archivo y tu línea |
+| `#include "gdt_class.hpp"` | Solo define `GDT_CLASS`: no trae nada de Godot |
 
 **5. Compilar.** `gdt build` llama a CMake. Solo se recompila lo que ha cambiado.
 
@@ -65,7 +66,7 @@ void Partida::_bind_methods() {
 	GDT_SIGNAL(Partida, ganada, { })
 	GDT_PROPERTY(Partida, puntos, "cpp/partida.hpp:3", true, { PROPERTY_HINT_RANGE, "0, 100", ... })
 }
-void register_Partida() { GDREGISTER_RUNTIME_CLASS(Partida) }
+void register_Partida() { gdt::internal::register_class<Partida, false>(); }
 void create_Partida() { gdt::internal::global_create<Partida>(); }
 ```
 
@@ -94,12 +95,12 @@ Puedes abrir el de verdad en `gdt/gen/`. No lo edites: se rehace en cada compila
 | `_bind_methods()` | `bind/` |
 | `ADD_SIGNAL` y `emit_signal` | De `[[Signal]]` |
 | `register_types.cpp` y la función de entrada | `register.cpp` |
-| Los `#include` de cada clase de Godot | `common.hpp`, con las que aparecen en tu código |
+| Los `#include` de cada clase de Godot | `common.hpp`, con las que aparecen en tu código. Con `auto_includes = false`, los pones tú |
 | El `.gdextension` | `gdt/game.gdextension` |
 
 ## Cómo decide el compilador
 
-`GDT_METHOD(Enemigo, mover, ...)` se convierte en algo así (`tools/gdt/gdt.hpp`):
+`GDT_METHOD(Enemigo, mover, ...)` se convierte en algo así (`tools/gdt/gdt_bind.hpp`):
 
 ```cpp
 if constexpr (requires { &T::mover; }) {          // ¿existe, y no está sobrecargado?
@@ -159,9 +160,9 @@ con soporte para cargarlo.
 
 ## Límites
 
-- **Macros que generan miembros:** gdt lee el texto antes de que se expandan. Ese miembro no se expone,
-  y si la macro no acaba en `;`, tampoco el siguiente.
+- **Macros que generan miembros:** gdt lee el texto antes de que se expandan. Ese miembro no se expone.
 - **Clases dentro de clases, o plantillas de clases,** no se registran.
-- **Un `[[Setter]]` o `[[Getter]]` mal escrito** no falla al compilar: Godot lo dice al arrancar.
+- **`#if` que parten una llave** (dos cabeceras de clase para un mismo cuerpo): los miembros se leen de la
+  primera rama. En los demás `#if` se miran todas, y el compilador descarta lo que no exista.
 - godot-cpp se compila para la API de **Godot 4.7**. Funciona en versiones posteriores de Godot 4, pero
   no en anteriores.

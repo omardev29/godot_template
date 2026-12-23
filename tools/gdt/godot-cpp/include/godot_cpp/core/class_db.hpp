@@ -153,7 +153,7 @@ public:
 	template <typename T>
 	static void register_class(bool p_virtual = false);
 	template <typename T>
-	static void register_abstract_class();
+	static void register_abstract_class(bool p_runtime = false);
 	template <typename T>
 	static void register_internal_class();
 	template <typename T>
@@ -315,8 +315,8 @@ void ClassDB::register_class(bool p_virtual) {
 }
 
 template <typename T>
-void ClassDB::register_abstract_class() {
-	ClassDB::_register_class<T, true>();
+void ClassDB::register_abstract_class(bool p_runtime) {
+	ClassDB::_register_class<T, true>(false, true, p_runtime);
 }
 
 template <typename T>

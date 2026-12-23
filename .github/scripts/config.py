@@ -52,7 +52,7 @@ DEFECTO = {
     "godot": dict(version="4.7-stable", engine_repo=""),
     "build": dict(perfil="2d", modulos=[], quitar_modulos=[], gdbuild="", clases_dinamicas=[], optimizar="speed", lto="full", opciones={}),
     "export": dict(plataformas=["windows", "linux", "web"], upx="linux"),
-    "cpp": dict(activo=False, carpeta="cpp", estandar=20, definiciones=[], includes=[]),
+    "cpp": dict(activo=False, carpeta="cpp", estandar=20, definiciones=[], includes=[], auto_includes=True),
     "windows": dict(icono="", empresa="", copyright=""),
     "macos": dict(bundle_id="", icono=""),
     "ios": dict(bundle_id="", team_id=""),
@@ -68,7 +68,7 @@ VALORES = {
     ("build", "optimizar"): ["speed", "size"],
     ("build", "lto"): ["full", "thin", "none"],
     ("export", "upx"): ["linux", "todo", "no"],
-    ("cpp", "estandar"): [17, 20, 23],
+    ("cpp", "estandar"): [20, 23],
     ("deploy", "play"): ["", "internal", "alpha", "beta", "production"],
 }
 LIBRES = {("build", "opciones"), ("presets",)}      # tablas con claves arbitrarias

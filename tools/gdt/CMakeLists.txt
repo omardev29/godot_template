@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/comun.cmake)
 
 set(GEN ${GDT_JUEGO}/gdt/gen)
 set(BIN ${GDT_JUEGO}/gdt/bin)
-file(GLOB_RECURSE FUENTES CONFIGURE_DEPENDS ${GEN}/bind/*.cpp ${GEN}/src/*.cpp ${GEN}/src/*.cc ${GEN}/src/*.c)
+file(GLOB_RECURSE FUENTES CONFIGURE_DEPENDS ${GEN}/bind/*.cpp ${GEN}/src/*.cpp ${GEN}/src/*.cc ${GEN}/src/*.cxx ${GEN}/src/*.c)
 
 if(GDT_OBJETIVO STREQUAL "web")
     # Para Emscripten un módulo lateral es un "ejecutable".
@@ -19,9 +19,11 @@ else()
 endif()
 
 target_include_directories(game PRIVATE ${GEN} ${GEN}/src ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/include ${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/gen/include ${GDT_INCS})
+    ${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/include ${CMAKE_CURRENT_SOURCE_DIR}/godot-cpp/gen/include ${GDT_INCS} ${GDT_FUENTES})
 target_compile_definitions(game PRIVATE ${GDT_DEFS})
-target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GEN}/common.hpp>)
+if(GDT_AUTO) # [cpp] auto_includes: delante de cada fichero del juego
+    target_precompile_headers(game PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${GEN}/common.hpp>)
+endif()
 
 if(MSVC)
     target_link_libraries(game PRIVATE ${GDT_CPP}/godot-cpp.lib)

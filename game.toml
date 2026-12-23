@@ -45,9 +45,10 @@ upx = "linux"           # "linux" | "todo" (incluye Windows: dispara antivirus) 
 [cpp]
 activo   = true
 carpeta  = "cpp"        # dónde están tus .hpp / .cpp
-estandar = 20           # 17 | 20 | 23
+estandar = 20           # 20 | 23
 definiciones = []       # ["MI_FLAG", "NIVEL=3"]
 includes     = []       # carpetas extra, relativas a la raíz del juego
+auto_includes = true    # false = gdt no incluye nada: los #include de Godot los escribes tú
 
 # ─── Datos por plataforma ───────────────────────────────────────────────────────────
 # Pisan lo que diga export_presets.cfg. "" = se deja lo que haya en el preset.

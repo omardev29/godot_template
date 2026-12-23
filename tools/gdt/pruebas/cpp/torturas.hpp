@@ -42,7 +42,7 @@ public:
 	Node2D *objetivo = nullptr;
 	[[Signal]] void golpeado(int dano, Node *quien);
 	[[Signal]] void muerto();
-#if 0
+#ifdef NUNCA
 	int no_existe = 3;
 	void tampoco() {}
 #endif

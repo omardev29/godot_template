@@ -19,9 +19,14 @@ PY
 printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\n' > game.toml
 "$GDT" build
 grep -v '^#' gdt/not_exposed.txt
+
+# El de includes explícitos, sin los automáticos: tiene que bastarse solo.
+mkdir -p solo/cpp; cp cpp/explicito.hpp solo/cpp/; touch solo/.gdignore
+printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\nauto_includes = false\n' > solo/game.toml
+(cd solo && "$GDT" build)
 [ $# -gt 1 ] || exit 0
 
 GODOT=$(realpath "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
 timeout 60 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null
 timeout 30 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
-[ "$(grep -c '✅' salida.txt)" -ge 13 ] && ! grep -qE '❌|ERROR' salida.txt
+[ "$(grep -c '✅' salida.txt)" -ge 21 ] && ! grep -qE '❌|ERROR' salida.txt

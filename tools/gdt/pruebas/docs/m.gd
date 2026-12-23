@@ -25,4 +25,15 @@ func _ready():
 	await get_tree().process_frame; await get_tree().process_frame
 	ok(not is_instance_valid(mi), "el misil nota que su objetivo ya no existe")
 	var ma = ClassDB.instantiate("Mapa"); ma.generar(1); ok(ma.casilla(0, 0) in [0, 1], ".cpp aparte"); ma.free()
+	var tx = ClassDB.instantiate("Textos")
+	ok(tx.bien() == "año" and tx.tambien() == "año" and tx.mal() == "aÃ±o", "textos con acentos")
+	ok(tx.ficha("Ana", 3, 7.25) in ["Ana (nv. 3): 7.3", "Ana (nv. 3): 7.2"] and tx.contar("uno dos tres cuatro") == 2, "vformat y split: " + tx.ficha("Ana", 3, 7.25))
+	ok(tx.a_numero("12") == 12 and tx.a_numero(3.0) == 3 and tx.resumen([1, 2, 6]) == {"cuantas": 3, "media": 3.0}, "Variant, Array y Dictionary"); tx.free()
+	var pa = ClassDB.instantiate("Patrulla"); add_child(pa); var de := []
+	pa.derrotado.connect(func(x): de.append(x)); pa.recibir(4); pa.recibir(6)
+	ok(not ClassDB.can_instantiate("Enemigo") and de == [pa] and pa is Enemigo, "clase abstracta y sus variantes")
+	var c = ClassDB.instantiate("Cofre"); c.espera = 0.05; add_child(c); c.abrir(); await c.vacio; ok(c.abierto, "timer y tween encadenados")
+	var b = ClassDB.instantiate("Barra"); b.valor = 7; ok(b.valor == 1.0, "setter que limita"); b.free()
+	ok(Contador.total == 0 and ClassDB.can_instantiate("Pulso"), "el ejemplo con includes explicitos")
+	var av = ClassDB.instantiate("Avisos"); ok(av.has_method("trampa") and av.curar(self, 1), "avisos"); av.free()
 	get_tree().quit()

@@ -1,2 +1,3 @@
 tools/gdt/godot-cpp/** linguist-vendored
 *.sh text eol=lf
+tools/gdt/pruebas/cpp/crlf.hpp -text

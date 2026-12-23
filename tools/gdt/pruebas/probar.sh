@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Prueba gdt de punta a punta en este PC.  Uso: probar.sh <gdt> <editor-de-godot>
+# Prueba gdt de punta a punta en este PC.  Uso: probar.sh <gdt> <editor-de-godot> [parte]
+# Partes: errores, juego, includes. Sin ella, todas; son independientes y pueden ir a la vez.
 set -euo pipefail
+PARTE=${3:-todas}
+if [ "$PARTE" = todas ]; then for p in errores juego includes; do "$0" "$1" "$2" "$p"; done; exit; fi
 GDT=$(realpath "$1"); GODOT=$(realpath "$2"); AQUI=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp -r "$AQUI/." "$T"; cd "$T"
 
+if [ "$PARTE" = errores ]; then
 echo "══ Errores claros ══"
 error() { # $1=C++  $2=texto que debe salir, con fichero y línea
 	mv cpp "$T/guardado"; mkdir cpp; printf '%b' "$1" > cpp/mal.hpp
@@ -17,6 +21,14 @@ error 'class A : public godot::Node {\npublic:\n\tint f() { return nada; }\n};\n
 error '#include <map>\nclass A : public godot::Node {\npublic:\n\t[[Range(0, 1)]] std::map<int, int> x;\n};\n' "error: static assertion failed: gdt: 'x' has gdt attributes, but Godot cannot use its type"
 error 'class A : public godot::Node {\n' "falta el cierre de '{'"
 
+error 'class A : godot::Node {};\n' "tiene que heredar con public"
+error 'class A : public godot::Node {\npublic:\n\t[[Setter(poner)]] int x = 0;\nprivate:\n\tvoid poner(int) {}\n};\n' "tiene que ser un método público"
+error 'class A : public godot::Node {\npublic:\n\t[[Setter(no_esta)]] int x = 0;\n};\n' "there is no public method 'no_esta'"
+error 'class A : public godot::Node {\npublic:\n\t[[Range]] int x = 0;\n};\n' "le falta el valor"
+error 'class A : public godot::Node {\npublic:\n\t[[Signal]] int x();\n};\n' "tiene que devolver void"
+fi
+
+if [ "$PARTE" = juego ]; then
 echo "══ Lo que no se expone ══"
 "$GDT" build
 lista() { grep -qE "$1" gdt/not_exposed.txt && echo "  ✅ $2" || { echo "  ❌ $2"; cat gdt/not_exposed.txt; exit 1; }; }
@@ -37,6 +49,7 @@ timeout 120 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null || 
 export GDT_RECARGA="cd '$T' && sed -i 's/return 1; }/return 2; }/; s/int expuesto = 5;/int expuesto = 5, nuevo = 9;/; s/int valor = 3;/int valor = 3, otro = 8;/' cpp/recarga.hpp && '$GDT' build"
 timeout 120 "$GODOT" --headless --editor --path . 2>&1 </dev/null | grep -aE '✅|❌|──|comprobaciones|ERROR|SCRIPT' | tee salida.txt || true
 grep -q ', 0 fallo' salida.txt
+if grep -q '^ERROR' salida.txt; then echo "  ❌ errores en el editor"; exit 1; fi
 
 echo "══ El juego, sin editor ══"
 timeout 60 "$GODOT" --headless --path . 2>&1 </dev/null | tee salida.txt | grep -aE '✅|❌|OK|FALLO|^ERROR|SCRIPT|leaked' || true
@@ -50,5 +63,35 @@ echo "// cambio" >> cpp/my_class.hpp
 if grep -q 'bind/my_class.hpp' salida.txt && ! grep -qE 'bind/(torturas|recarga|sin_using)' salida.txt; then
 	echo "  ✅ tocar una clase no recompila las demás"
 else echo "  ❌ recompila de más"; cat salida.txt; exit 1; fi
-if grep -rn 'using namespace godot' "$(dirname "$GDT")"/gdt.hpp gdt/gen/register.cpp gdt/gen/common.hpp; then echo "  ❌ using impuesto"; exit 1; fi
+if grep -rn 'using namespace godot' "$(dirname "$GDT")"/gdt*.hpp gdt/gen/register.cpp gdt/gen/common.hpp; then echo "  ❌ using impuesto"; exit 1; fi
 echo "  ✅ gdt no impone ningún using namespace godot"
+fi
+
+if [ "$PARTE" = includes ]; then
+echo "══ auto_includes = false ══"
+rm -rf cpp; mkdir cpp
+sed -i 's/^activo = true/activo = true\nauto_includes = false/' game.toml
+printf 'class A : public godot::Node {};\n' > cpp/a.hpp
+if "$GDT" build > salida.txt 2>&1; then echo "  ❌ debía faltar un include"; exit 1; fi
+grep -q 'cpp/a.hpp:1' salida.txt || { cat salida.txt; exit 1; }
+echo "  ✅ sin tus #include no compila, y señala tu línea"
+cat > cpp/a.hpp <<'CPP'
+#include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/classes/timer.hpp>
+#include "gdt.hpp"
+class [[Global]] A : public godot::Node {
+public:
+	[[Range(0, 5)]] int x = 1;
+	[[Signal]] void s(int v);
+	godot::Timer *t = nullptr;
+};
+class B : public godot::Node {
+public:
+	int leer() { return gdt::global<A>()->x; }
+};
+CPP
+printf '#include "a.hpp"\n#include <godot_cpp/variant/utility_functions.hpp>\nvoid nada() { godot::UtilityFunctions::print(1); }\n' > cpp/b.cpp
+"$GDT" build > salida.txt 2>&1 || { cat salida.txt; exit 1; }
+[ ! -e gdt/gen/common.hpp ] && ! grep -q -- '-include' cpp/compile_flags.txt || { echo "  ❌ gdt mete algo"; exit 1; }
+echo "  ✅ con ellos sí, y gdt no mete nada"
+fi
