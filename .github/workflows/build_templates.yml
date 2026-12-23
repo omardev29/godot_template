@@ -223,7 +223,7 @@ jobs:
           }
           check_plat linuxbsd use_llvm linker x11 wayland
           check_plat windows  use_llvm d3d12
-          check_plat android  generate_android_binaries swappy
+          check_plat android  swappy
           check_plat ios      generate_bundle
 
           echo "=== 3. Nombres canónicos de export template ==="
@@ -1032,20 +1032,19 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           # Las 4 ABIs que soporta Godot (platform/android/detect.py: supported_arches).
-          # El preset las activa todas, así que el APK cubre cualquier dispositivo.
+          # game.toml elige luego cuáles van en cada APK.
           for arch in arm64 arm32 x86_64 x86_32; do
             echo "=== Construyendo android release arch=$arch ==="
-            extra=""
-            # generate_android_binaries=yes en la ÚLTIMA arch empaqueta el APK vía gradle
-            # con los .so de todas las arquitecturas ya compiladas.
-            [ "$arch" = "x86_32" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto="$LTO" $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
-            # Los objetos de una arquitectura no sirven para la siguiente, y los de las cuatro
-            # con LTO llenan el disco: gradle fallaba con "Could not add file to ZIP".
+              arch=$arch lto="$LTO" $BP $SWAPPY_FLAG num_jobs=$(nproc) 2>&1
+            # Los objetos de una arquitectura no sirven para la siguiente, y llenan el disco:
+            # gradle fallaba con "Could not add file to ZIP".
             find bin/obj -name "*.$arch.*" -delete
             df -h . | sed -n 2p
           done
+          # Es lo que hace generate_android_binaries=yes, pero con el disco ya libre y sin
+          # tragarse el error: SCons ignora el codigo de salida de gradle.
+          ( cd platform/android/java && ./gradlew generateGodotTemplates --quiet )
           echo "=== APKs generados ==="
           # bin/ entero, no solo *.apk: zipGradleBuild (build.gradle:56-65) deja aqui
           # android_source.zip como finalizedBy de generateGodotTemplates. Con el glob
