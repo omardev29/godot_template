@@ -5,6 +5,7 @@
 | `gdt new mi-juego` | Un juego nuevo con todo montado |
 | `gdt watch` | Recompila el C++ al guardar. Vuelve a la ventana de Godot y **recarga sola** |
 | `gdt build` | Lo compila una vez, para este PC |
+| `gdt analyze` | [Busca fallos](cpp.md#buscar-fallos-con-gdt-analyze) en tu C++ con clang-tidy y cppcheck, si los tienes |
 | `gdt build web release` | Para [otra plataforma](cpp.md#otras-plataformas-y-exportar): `web`, `android`, `ios`, `windows-x86_64`... |
 | `gdt update` | Pone los workflows del juego a la última versión |
 | `gdt eject` | Los copia dentro del juego, para personalizarlos |
@@ -64,7 +65,7 @@ o dos segundos. El autocompletado de clangd funciona sin configurar nada tras el
 - `gdt_class.hpp` y `gdt_bind.hpp` — solo para el código generado. El segundo decide qué se expone
 - `comun.cmake` — flags que deben coincidir con el template (`deprecated=no`, hilos en Web)
 - `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.7, con un cambio de tres líneas que aplica el script de abajo
-- `pruebas/probar.sh <gdt> <editor> [errores|juego|includes]` — prueba el C++ contra un editor de verdad.
+- `pruebas/probar.sh <gdt> <editor> [errores|juego|includes|analisis]` — prueba el C++ contra un editor de verdad.
   `pruebas/cpp/rarezas.hpp` guarda el C++ que alguna vez falló: añade ahí cada caso nuevo
 - `pruebas/versiones.sh <gdt>` — prueba `new`, `update` y `eject`
 - `pruebas/docs.sh <gdt> [editor]` — compila los ejemplos de esta documentación, y los ejecuta

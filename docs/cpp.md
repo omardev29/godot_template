@@ -20,6 +20,7 @@ Escribes una clase en `cpp/`, guardas, y aparece en Godot como un nodo más. Sin
 - [Por qué es así](#por-qué-es-así): textos, memoria, constructores y otras rarezas, explicadas
 - [Recetas](#recetas): estados, guardar en JSON, reciclar nodos, hilos, cargar en segundo plano, rutas...
 - [Que vaya rápido](#que-vaya-rápido) · [Cuando Godot se cierra de golpe](#cuando-godot-se-cierra-de-golpe) · [Consejos](#consejos)
+- [Buscar fallos con `gdt analyze`](#buscar-fallos-con-gdt-analyze)
 - [Todos los atributos](#todos-los-atributos)
 - [Errores típicos](#errores-típicos)
 - [Webgrafía](#webgrafía)
@@ -317,7 +318,7 @@ public:
 	Color color = Color(1, 0.5, 0);
 	[[File("*.json")]] String tabla;
 
-	// Con código al leer o escribir: usa métodos públicos tuyos.
+	// Con código al leer o escribir: usa tus métodos.
 	[[Getter(get_nivel), Setter(set_nivel)]] int nivel = 1;
 	int get_nivel() const { return nivel; }
 	void set_nivel(int n) {
@@ -335,7 +336,7 @@ private:
 
 Con `[[Setter]]`, asignar el campo **desde Godot** (el inspector, una escena, GDScript) pasa por tu
 método. Desde C++, `nivel = 5` lo cambia directamente: llama a `set_nivel(5)` si quieres el efecto. El
-método puede ser heredado, tuyo o de Godot: `[[Setter(set_z_index)]]`.
+método puede ser privado, o heredado de Godot: `[[Setter(set_z_index)]]`.
 
 `[[Group("X")]]` afecta a todas las propiedades que van después, no solo a la siguiente.
 
@@ -1299,7 +1300,7 @@ using namespace godot;
 class Cargador : public Node {
 public:
 	[[Signal]] void progreso(double de_0_a_1);
-	[[Signal]] void cargada(Ref<PackedScene> escena);
+	[[Signal]] void cargada(const Ref<PackedScene> &escena);
 
 	void _ready() override { set_process(false); }
 
@@ -1515,8 +1516,36 @@ de otra forma, y gdt aún no lo hace.
 **Si no puedes abrir el editor** porque tu código se cierra al cargar, arregla el fallo y vuelve a compilar; o
 renombra `gdt/bin` un momento: Godot abre sin tus clases. **No guardes** las escenas que las usan mientras tanto.
 
+## Buscar fallos con `gdt analyze`
+
+El compilador dice si tu código **se puede** compilar, no si está bien. `gdt analyze` lo lee buscando fallos de
+los que no se ven hasta que el juego se cierra: divisiones por cero, punteros nulos, variables sin inicializar,
+arrays que se salen, copias innecesarias...
+
+```
+$ gdt analyze
+cpp/tienda.hpp:12:41: warning: Division by zero [clang-analyzer-core.DivideZero]
+cpp/tienda.hpp:20:27: warning: the parameter 'nombre' is copied for each invocation but only used as a const reference
+```
+
+Usa dos programas, que ven cosas distintas. **Son opcionales**: con uno basta, y el resto de gdt no los necesita.
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| **clang-tidy** (el más completo) | `apt install clang-tidy` | `brew install llvm` | Viene con LLVM: `winget install LLVM.LLVM` |
+| **cppcheck** (instantáneo) | `apt install cppcheck` | `brew install cppcheck` | `winget install Cppcheck.Cppcheck` |
+
+- Solo mira `cpp/`. Tarda unos segundos por archivo, y va con todos los núcleos.
+- **No todo aviso es un fallo.** Para callar uno, pon `// NOLINT` al final de la línea (clang-tidy) o
+  `// cppcheck-suppress nombreDelAviso` en la de encima.
+- Para elegir las reglas, crea un `.clang-tidy` en la raíz del juego: si existe, manda. Trae
+  [cientos](https://clang.llvm.org/extra/clang-tidy/checks/list.html).
+- cppcheck no entiende los nombres con acentos (`int daño`): se salta el archivo y lo dice.
+- Termina con código 1 si hay avisos, por si quieres ponerlo en un script.
+
 ## Consejos
 
+- **Pasa `gdt analyze` de vez en cuando**, sobre todo antes de publicar.
 - **Empieza en GDScript y pasa a C++ lo que lo merezca.** Una clase de C++ se usa igual que una de GDScript, así
   que el cambio no se nota desde fuera.
 - **Pon `override` siempre.** `void _ready(int)` sin él compila y no se ejecuta nunca.
@@ -1547,7 +1576,7 @@ renombra `gdt/bin` un momento: Godot abre sin tus clases. **No guardes** las esc
 | `[[File("*.json")]]`, `[[Dir]]` | Elegir un archivo o una carpeta |
 | `[[Multiline]]`, `[[Password]]` | Tipo de texto |
 | `[[Group("X")]]`, `[[Subgroup("X")]]` | Agrupa las propiedades desde ahí |
-| `[[Getter(f)]]`, `[[Setter(f)]]` | Usa ese método público, tuyo o heredado |
+| `[[Getter(f)]]`, `[[Setter(f)]]` | Usa ese método, tuyo o heredado. Puede ser privado |
 | `[[Storage]]` | Se guarda, no se ve. También en privados |
 
 | En un método | |
@@ -1568,7 +1597,7 @@ constructor normal, sin parámetros, pero no los dos a la vez.
 `gdt build` y dice qué se ha quedado fuera y por qué:
 
 ```
-cpp/enemigo.hpp:24  Enemigo::mover   it is overloaded, and in Godot a name has one method
+cpp/enemigo.hpp:24  Enemigo::mover   it is overloaded (in Godot a name has one method), or an #if removes it
 cpp/enemigo.hpp:31  Enemigo::tabla   its type is not one Godot understands
 ```
 

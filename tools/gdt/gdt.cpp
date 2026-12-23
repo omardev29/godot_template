@@ -3,6 +3,7 @@
 //   gdt new <carpeta>                      crea un juego
 //   gdt build [objetivo] [debug|release]   compila el C++ (por defecto: este PC, debug)
 //   gdt watch                              recompila al guardar; el editor recarga solo
+//   gdt analyze                            pasa cppcheck y clang-tidy a tu C++, si los tienes
 //   gdt update [rama|commit]               pone los workflows del juego a la última versión
 //   gdt eject                              copia los workflows dentro, para personalizarlos
 //   gdt gen                                solo transpila
@@ -12,11 +13,16 @@
 // REGLA DE DISEÑO DEL TRANSPILADOR: el C++ del juego llega TAL CUAL al compilador. gdt solo mira las clases
 // que heredan de una de Godot, y ahí hace dos cosas: insertar GDT_CLASS(...) tras la '{' y
 // poner cuerpo a las [[Signal]]. Los nombres de los miembros públicos van a register.cpp,
-// y es el compilador quien decide cuáles se pueden exponer (ver gdt.hpp). Ante la duda, no
+// y es el compilador quien decide cuáles se pueden exponer (ver gdt_bind.hpp). Ante la duda, no
 // tocar: un miembro sin exponer se ve enseguida; un C++ mal reescrito, no.
+//
+// Y ESTÁ CONGELADO: cada línea de más es un sitio donde fallar. Un arreglo que lo haga crecer tiene
+// que valer la pena; si se puede resolver con plantillas en gdt_bind.hpp, mejor ahí. Los tres
+// apartados (Lexer, Clases, Miembros) no llegan a 600 líneas: que siga así.
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +34,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -36,12 +43,12 @@ namespace fs = std::filesystem;
 using std::string;
 using std::vector;
 
-struct Error {
-	string msg;
+struct Error : std::runtime_error {
+	using std::runtime_error::runtime_error;
 };
 
 static string leer(const fs::path &p) {
-	std::ifstream f(p, std::ios::binary);
+	std::ifstream const f(p, std::ios::binary);
 	if (!f) {
 		throw Error{ "no se puede leer " + p.string() };
 	}
@@ -127,7 +134,7 @@ struct Fuente {
 		vector<Directiva> dirs;
 		bool inicio = true; // ¿solo espacios desde el principio de la línea?
 		while (i < n) {
-			char c = txt[i];
+			char const c = txt[i];
 			if (c == '\n') {
 				inicio = true;
 				avanzar(i + 1);
@@ -144,7 +151,7 @@ struct Fuente {
 				continue;
 			}
 			if (!txt.compare(i, 2, "/*")) {
-				size_t e = txt.find("*/", i + 2);
+				size_t const e = txt.find("*/", i + 2);
 				avanzar(e == string::npos ? n : e + 2);
 				continue;
 			}
@@ -171,14 +178,14 @@ struct Fuente {
 				tok(fin_cadena(i));
 			} else if (palabra(c)) {
 				size_t e = i;
-				bool num = isdigit((unsigned char)c);
+				bool const num = isdigit((unsigned char)c);
 				while (e < n && (palabra(txt[e]) || (num && (txt[e] == '.' || (txt[e] == '\'' && e + 1 < n && palabra(txt[e + 1])))))) {
 					e++;
 				}
 				const string pre = txt.substr(i, e - i);
 				if (e < n && txt[e] == '"' && (pre == "R" || pre == "LR" || pre == "uR" || pre == "UR" || pre == "u8R")) { // R"delim( ... )delim"
-					size_t p = txt.find('(', e);
-					size_t f = p == string::npos ? p : txt.find(")" + txt.substr(e + 1, p - e - 1) + "\"", p);
+					size_t const p = txt.find('(', e);
+					size_t const f = p == string::npos ? p : txt.find(")" + txt.substr(e + 1, p - e - 1) + "\"", p);
 					tok(f == string::npos ? n : f + (p - e - 1) + 2);
 				} else {
 					tok(e);
@@ -199,11 +206,11 @@ struct Fuente {
 		vector<Grupo> pila;
 		vector<bool> fuera(t.size() + 1, false);
 		for (auto &d : dirs) {
-			if (d.nombre.rfind("if", 0) == 0) {
+			if (d.nombre.starts_with("if")) {
 				pila.push_back({ { d.tok }, d.nombre == "if" && d.resto == "0" });
 			} else if (pila.empty()) {
 				continue;
-			} else if (d.nombre.rfind("el", 0) == 0) {
+			} else if (d.nombre.starts_with("el")) {
 				pila.back().cortes.push_back(d.tok);
 			} else if (d.nombre == "endif") {
 				Grupo g = pila.back();
@@ -239,8 +246,8 @@ struct Fuente {
 
 	// Vale con cualquier índice: fuera de rango no es nada.
 	bool es(size_t i, const char *s) const { return i < t.size() && t[i].s == s; }
-	bool es(size_t i, const std::set<string> &l) const { return i < t.size() && l.count(t[i].s); }
-	bool ident(size_t i) const { return i < t.size() && t[i].ident() && !RESERVADAS.count(t[i].s); }
+	bool es(size_t i, const std::set<string> &l) const { return i < t.size() && l.contains(t[i].s); }
+	bool ident(size_t i) const { return i < t.size() && t[i].ident() && !RESERVADAS.contains(t[i].s); }
 	bool acceso(size_t i) const { return (es(i, "public") || es(i, "private") || es(i, "protected")) && es(i + 1, ":"); }
 
 	// i está en un abridor; devuelve su cierre, o t.size() si no lo tiene.
@@ -314,23 +321,23 @@ static string comillas(const string &s) {
 static Attrs atributos(const Fuente &F, size_t &i) {
 	Attrs r;
 	while (F.es(i, "[[")) {
-		size_t fin = F.cierre(i);
+		size_t const fin = F.cierre(i);
 		for (size_t k = i + 1; k + 1 < fin; k++) {
 			if (!F.t[k].ident() || F.es(k + 1, "::") || F.es(k - 1, "::")) {
 				continue;
 			}
 			string n = F.t[k].s, arg;
-			size_t aqui = k;
+			size_t const aqui = k;
 			if (F.es(k + 1, "(")) {
-				size_t c = F.cierre(k + 1);
+				size_t const c = F.cierre(k + 1);
 				arg = F.trozo(k + 2, c);
 				k = c;
 			}
-			if (ATRIBUTOS.count(n)) {
+			if (ATRIBUTOS.contains(n)) {
 				r[n] = arg;
 			} else if (isupper((unsigned char)n[0])) { // los estándar van en minúscula
 				string l;
-				for (auto &a : ATRIBUTOS) {
+				for (const auto &a : ATRIBUTOS) {
 					l += (l.empty() ? "" : ", ") + a;
 				}
 				F.error(aqui, "no existe el atributo [[" + n + "]]. Los de gdt son: " + l);
@@ -355,7 +362,7 @@ static void buscar(const Fuente &F, size_t f, size_t i, size_t fin, const string
 				}
 			}
 			if (F.es(k, "{")) {
-				size_t c = F.cierre(k);
+				size_t const c = F.cierre(k);
 				buscar(F, f, k + 1, c, n.empty() ? ns : ns + n + "::", out, tipos);
 				i = c + 1;
 				continue;
@@ -367,7 +374,7 @@ static void buscar(const Fuente &F, size_t f, size_t i, size_t fin, const string
 		}
 		if ((F.es(i, "class") || F.es(i, "struct")) && !(i && (F.es(i - 1, "enum") || F.es(i - 1, ">") || F.es(i - 1, "friend") || F.es(i - 1, "<") || F.es(i - 1, ",")))) {
 			size_t k = i + 1;
-			Attrs at = atributos(F, k);
+			Attrs const at = atributos(F, k);
 			size_t nom = 0;
 			while (k < fin && F.t[k].ident()) { // class EXPORT(x) alignas(16) Nombre final
 				if (F.es(k + 1, "(")) {
@@ -398,7 +405,7 @@ static void buscar(const Fuente &F, size_t f, size_t i, size_t fin, const string
 				if (F.es(ll, "{") && e > b) {
 					Clase c;
 					c.f = f, c.nombre = F.t[nom].s, c.ns = ns, c.base = F.t[e - 1].s, c.base_txt = F.trozo(b, e);
-					c.llave = ll, c.fin = F.cierre(ll), c.tool = at.count("Tool"), c.global = at.count("Global");
+					c.llave = ll, c.fin = F.cierre(ll), c.tool = at.contains("Tool"), c.global = at.contains("Global");
 					c.es_struct = F.es(i, "struct"), c.publica = pub;
 					for (size_t q = ll; q < c.fin; q++) {
 						c.manual |= F.es(q, "GDCLASS");
@@ -418,8 +425,8 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 	static const std::map<string, string> HINTS = { { "Items", "ENUM" }, { "Flags", "FLAGS" }, { "Range", "RANGE" }, { "File", "FILE" },
 		{ "Dir", "DIR" }, { "Multiline", "MULTILINE_TEXT" }, { "Password", "PASSWORD" } };
 	string hint = "PROPERTY_HINT_NONE", txt = "\"\"";
-	for (auto &[a, h] : HINTS) {
-		if (at.count(a)) {
+	for (const auto &[a, h] : HINTS) {
+		if (at.contains(a)) {
 			if (hint != "PROPERTY_HINT_NONE") {
 				F.error(i, "una propiedad solo admite uno de estos: Items, Flags, Range, File, Dir, Multiline, Password");
 			}
@@ -427,12 +434,12 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 		}
 	}
 	for (const char *a : { "Items", "Flags", "Range", "Group", "Subgroup", "Getter", "Setter" }) {
-		if (at.count(a) && at[a].empty()) {
+		if (at.contains(a) && at[a].empty()) {
 			F.error(i, string("a [[") + a + "]] le falta el valor entre paréntesis");
 		}
 	}
-	auto nombre = [&](const char *a) { return at.count(a) ? comillas(at[a]) : string("nullptr"); };
-	return "{ ::godot::" + hint + ", " + txt + ", ::godot::PROPERTY_USAGE_" + (at.count("Storage") ? "STORAGE" : "DEFAULT") + ", " +
+	auto nombre = [&](const char *a) { return at.contains(a) ? comillas(at[a]) : string("nullptr"); };
+	return "{ ::godot::" + hint + ", " + txt + ", ::godot::PROPERTY_USAGE_" + (at.contains("Storage") ? "STORAGE" : "DEFAULT") + ", " +
 			nombre("Setter") + ", " + nombre("Getter") + " }";
 }
 
@@ -483,7 +490,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 		const string donde = "\"" + utf8(F.ruta) + ":" + std::to_string(F.t[k].linea) + "\""; // para gdt/not_exposed.txt
 		const string pos = "#line " + std::to_string(F.t[k].linea) + " \"" + ruta_abs + "\"\n"; // y para los errores
 		Attrs at = atributos(F, k);
-		const bool plantilla = F.es(k, "template"), amiga = F.es(k, "friend"), oculto = at.count("Hidden");
+		const bool plantilla = F.es(k, "template"), amiga = F.es(k, "friend"), oculto = at.contains("Hidden");
 		if (plantilla) {
 			k = F.sig(k + 1);
 		}
@@ -540,7 +547,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 
 			vector<string> args, defs;
 			parametros(F, p, cpar, args, defs);
-			if (at.count("Signal")) {
+			if (at.contains("Signal")) {
 				if (!F.es(p - 2, "void")) {
 					F.error(p - 1, "la señal '" + N + "' tiene que devolver void");
 				}
@@ -570,13 +577,13 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				nombres += " \"" + (args[i].empty() ? "arg" + std::to_string(i) : args[i]) + "\",";
 			}
 			nombres += " }";
-			if (at.count("Signal")) {
+			if (at.contains("Signal")) {
 				o << pos << "\tGDT_SIGNAL(" << C << ", " << N << ", " << nombres << ")\n";
 			} else if (plantilla) {
 				o << pos << "\tGDT_NOTE(" << C << ", " << N << ", " << donde << ", \"it is a template\")\n";
 			} else {
 				o << pos << "\tGDT_METHOD(" << C << ", " << N << ", " << donde << ", " << nombres;
-				for (auto &v : defs) {
+				for (const auto &v : defs) {
 					o << ", " << v;
 				}
 				o << ")\n";
@@ -585,7 +592,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 		}
 
 		// Campo(s): "T a = 1, b{2}, c[3];" El nombre es lo que precede al primer corte de cada uno.
-		if (at.count("Signal")) {
+		if (at.contains("Signal")) {
 			F.error(ini, "[[Signal]] va en un método: [[Signal]] void nombre(int valor);");
 		}
 		vector<string> campos;
@@ -610,16 +617,16 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 			continue;
 		}
 		for (const char *a : { "Getter", "Setter" }) {
-			if (const string v = at.count(a) ? at[a] : ""; !v.empty()) {
+			if (const string v = at.contains(a) ? at[a] : ""; !v.empty()) {
 				props << pos << "\tGDT_ACCESSOR(" << C << ", " << (v[0] == '"' ? v.substr(1, v.size() - 2) : v) << ")\n";
 			}
 		}
 		for (const char *g : { "Group", "Subgroup" }) {
-			if (at.count(g)) {
+			if (at.contains(g)) {
 				props << "\t::gdt::internal::section(get_class_static(), " << (g[0] == 'S' ? "true" : "false") << ", " << comillas(at[g]) << ");\n";
 			}
 		}
-		for (auto &n : campos) {
+		for (const auto &n : campos) {
 			if (n[0] != '_' || marcado) { // como los métodos: _x es cosa tuya
 				props << pos << "\tGDT_PROPERTY(" << C << ", " << n << ", " << donde << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
 			}
@@ -674,7 +681,7 @@ static Config leer_config(const fs::path &juego) {
 			seccion = l;
 			continue;
 		}
-		size_t ig = l.find('=');
+		size_t const ig = l.find('=');
 		if (seccion != "[cpp]" || ig == string::npos) {
 			continue;
 		}
@@ -685,7 +692,7 @@ static Config leer_config(const fs::path &juego) {
 		vector<string> cadenas;
 		for (size_t i = 0; i < v.size(); i++) {
 			if (v[i] == '"' || v[i] == '\'') {
-				size_t e = v.find(v[i], i + 1);
+				size_t const e = v.find(v[i], i + 1);
 				if (e == string::npos) {
 					break;
 				}
@@ -707,6 +714,11 @@ static Config leer_config(const fs::path &juego) {
 			c.includes = cadenas;
 		}
 	}
+	const fs::path p = fs::path(c.carpeta).lexically_normal(); // "./cpp/" es "cpp"
+	c.carpeta = utf8(p.has_filename() ? p : p.parent_path());
+	if (c.carpeta.empty() || c.carpeta == "." || c.carpeta == "gdt" || c.carpeta.starts_with("..") || p.is_absolute()) {
+		throw Error{ "[cpp] carpeta tiene que ser una carpeta dentro del juego, como \"cpp\"" };
+	}
 	return c;
 }
 
@@ -723,7 +735,7 @@ static bool ext(const fs::path &p, std::initializer_list<const char *> l) {
 
 static vector<fs::path> fuentes(const fs::path &dir) {
 	vector<fs::path> v;
-	for (auto &e : fs::recursive_directory_iterator(dir)) {
+	for (const auto &e : fs::recursive_directory_iterator(dir)) {
 		if (e.is_regular_file() && ext(e.path(), { ".hpp", ".h", ".hh", ".hxx", ".cpp", ".cc", ".cxx", ".c", ".inl", ".inc", ".ipp", ".tpp" })) {
 			v.push_back(e.path());
 		}
@@ -808,21 +820,21 @@ static void generar(const fs::path &juego, const Config &cfg) {
 	std::map<string, size_t> mias;
 	auto de_godot_es = [&](const Clase &c) {
 		if (c.base_txt == c.base) { // sin calificar: si el juego tiene un tipo con ese nombre, es el suyo
-			return de_godot.count(c.base) && !tipos.count(c.base);
+			return de_godot.contains(c.base) && !tipos.contains(c.base);
 		}
-		return de_godot.count(c.base) && (c.base_txt == "godot::" + c.base || c.base_txt == "::godot::" + c.base);
+		return de_godot.contains(c.base) && (c.base_txt == "godot::" + c.base || c.base_txt == "::godot::" + c.base);
 	};
 	for (bool cambio = true; cambio;) {
 		cambio = false;
 		for (auto &c : cand) {
-			if (!c.nombre.empty() && (de_godot_es(c) || mias.count(c.base))) {
+			if (!c.nombre.empty() && (de_godot_es(c) || mias.contains(c.base))) {
 				if (c.fin >= F[c.f].t.size()) {
 					F[c.f].error(c.llave, "falta el cierre de '{'");
 				}
 				if (!c.publica) {
 					F[c.f].error(c.llave, "'" + c.nombre + "' tiene que heredar con public: class " + c.nombre + " : public " + c.base_txt);
 				}
-				if (mias.count(c.nombre) || de_godot.count(c.nombre)) {
+				if (mias.contains(c.nombre) || de_godot.contains(c.nombre)) {
 					F[c.f].error(c.llave, "ya existe una clase '" + c.nombre + "': en Godot los nombres son globales");
 				}
 				mias[c.nombre] = c.f;
@@ -887,21 +899,21 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		string r;
 		size_t pos = 0;
 		auto &e = eds[i];
-		std::sort(e.begin(), e.end(), [](auto &a, auto &b) { return a.a < b.a; });
-		for (auto &x : e) {
+		std::sort(e.begin(), e.end(), [](const auto &a, const auto &b) { return a.a < b.a; });
+		for (const auto &x : e) {
 			r += F[i].txt.substr(pos, x.a - pos) + x.s;
 			pos = x.b;
 		}
 		r += F[i].txt.substr(pos);
 		// Los errores del compilador apuntan a tu fichero, no a esta copia.
-		string cab = "#line 1 \"" + utf8(juego / F[i].ruta) + "\"\n";
+		string const cab = "#line 1 \"" + utf8(juego / F[i].ruta) + "\"\n";
 		poner(gen / "src" / F[i].ruta.lexically_relative(cfg.carpeta), (e.empty() ? "" : "#pragma once\n#include \"gdt_class.hpp\"\n") + cab + r);
 	}
 
 	const string aviso = "// Generated by gdt. Do not edit: it is overwritten on every build.\n";
 	if (automatico) {
 		string inc = aviso + "// Included before every file of yours. Turn it off with [cpp] auto_includes = false.\n#pragma once\n";
-		for (auto &h : cabeceras) {
+		for (const auto &h : cabeceras) {
 			inc += "#include <godot_cpp/classes/" + h + ">\n";
 		}
 		poner(gen / "common.hpp", inc + "#include \"gdt.hpp\"\n#include \"gdt_bind.hpp\"\n");
@@ -966,20 +978,20 @@ protected:
 	}
 
 	// Autocompletado: clangd (VS Code, CLion, Zed...) lee esto sin configurar nada.
-	string cf = "-xc++\n-std=c++" + cfg.estandar + "\n-Wno-unknown-attributes\n";
-	for (auto &d : { casa / "godot-cpp/include", casa / "godot-cpp/gen/include", casa, gen }) {
+	string cf = "-xc++\n-std=c++" + cfg.estandar + "\n-Wno-unknown-attributes\n-DGDEXTENSION\n-DTHREADS_ENABLED\n-DDEBUG_ENABLED\n";
+	for (const auto &d : { casa / "godot-cpp/include", casa / "godot-cpp/gen/include", casa, gen }) {
 		cf += "-I" + utf8(fs::absolute(d)) + "\n";
 	}
-	for (auto &d : cfg.includes) {
+	for (const auto &d : cfg.includes) {
 		cf += "-I" + utf8(juego / d) + "\n";
 	}
-	for (auto &d : cfg.definiciones) {
+	for (const auto &d : cfg.definiciones) {
 		cf += "-D" + d + "\n";
 	}
 	escribir(dir / "compile_flags.txt", cf + (automatico ? "-include\ncommon.hpp\n" : ""));
 
 	for (auto &p : fuentes(gen)) { // restos de ficheros que ya no existen
-		if (!escritos.count(p.lexically_normal())) {
+		if (!escritos.contains(p.lexically_normal())) {
 			fs::remove(p);
 		}
 	}
@@ -988,23 +1000,65 @@ protected:
 }
 
 // ─── Compilación ─────────────────────────────────────────────────────────────
-static string q(const fs::path &p) { return "\"" + p.generic_string() + "\""; }
+static string ruta_cmd(const fs::path &p) { return "\"" + p.generic_string() + "\""; }
 
 static void ejecutar(const string &c) {
 	std::cout.flush();
 #ifdef _WIN32
 	int r = std::system(("\"" + c + "\"").c_str()); // cmd /c se come las comillas de fuera
 #else
-	int r = std::system(c.c_str());
+	int const r = std::system(c.c_str());
 #endif
 	if (r != 0) {
 		throw Error{ "falló: " + c };
 	}
 }
 
+#ifdef _WIN32
+#define GDT_NADA "NUL"
+#else
+#define GDT_NADA "/dev/null"
+#endif
+
+static bool existe(const string &programa) { return std::system((programa + " --version >" GDT_NADA " 2>&1").c_str()) == 0; }
+
 static string entorno(const char *n) {
 	const char *v = std::getenv(n);
 	return v ? v : "";
+}
+
+static string capturar(const string &c, int &codigo) {
+#ifdef _WIN32
+	FILE *p = _popen(("\"" + c + "\"").c_str(), "rb");
+#else
+	FILE *p = popen(c.c_str(), "r");
+#endif
+	if (!p) {
+		throw Error{ "no se pudo ejecutar: " + c };
+	}
+	string r;
+	std::array<char, 4096> b{};
+	for (size_t n; (n = fread(b.data(), 1, b.size(), p)) > 0;) {
+		r.append(b.data(), n);
+	}
+#ifdef _WIN32
+	codigo = _pclose(p);
+#else
+	codigo = pclose(p);
+#endif
+	while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) {
+		r.pop_back();
+	}
+	return r;
+}
+
+static string salida(const string &c) {
+	int codigo = 0;
+	string r = capturar(c, codigo);
+	if (codigo != 0) {
+		throw Error{ "falló: " + c };
+	}
+	return r;
 }
 
 static string este_pc() {
@@ -1029,11 +1083,11 @@ static string toolchain(const string &o) {
 		return entorno(v);
 	};
 	string r;
-	if (o.rfind("android-", 0) == 0) {
+	if (o.starts_with("android-")) {
 		string ndk = entorno("ANDROID_NDK_ROOT");
 		const string sdk = entorno("ANDROID_HOME").empty() ? entorno("ANDROID_SDK_ROOT") : entorno("ANDROID_HOME");
 		if (ndk.empty() && !sdk.empty() && fs::is_directory(fs::path(sdk) / "ndk")) {
-			for (auto &e : fs::directory_iterator(fs::path(sdk) / "ndk")) { // el más nuevo que haya
+			for (const auto &e : fs::directory_iterator(fs::path(sdk) / "ndk")) { // el más nuevo que haya
 				ndk = std::max(ndk, e.path().generic_string());
 			}
 		}
@@ -1045,17 +1099,17 @@ static string toolchain(const string &o) {
 		if (it == ABI.end()) {
 			throw Error{ "no conozco " + o };
 		}
-		r = " -DCMAKE_TOOLCHAIN_FILE=" + q(fs::path(ndk) / "build/cmake/android.toolchain.cmake") +
+		r = " -DCMAKE_TOOLCHAIN_FILE=" + ruta_cmd(fs::path(ndk) / "build/cmake/android.toolchain.cmake") +
 				" -DANDROID_ABI=" + it->second + " -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_static";
 	} else if (o == "web") {
-		r = " -DCMAKE_TOOLCHAIN_FILE=" + q(fs::path(necesita("EMSDK", "Emscripten")) / "upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake");
+		r = " -DCMAKE_TOOLCHAIN_FILE=" + ruta_cmd(fs::path(necesita("EMSDK", "Emscripten")) / "upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake");
 	} else if (o == "ios") {
 		r = " -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0";
 	} else if (o == "macos") {
 		r = " \"-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0";
-	} else if (o.rfind("windows-", 0) == 0 && este_pc().rfind("windows", 0) == 0) {
+	} else if (o.starts_with("windows-") && este_pc().starts_with("windows")) {
 		return " -A " + string(o == "windows-arm64" ? "ARM64" : "x64"); // Visual Studio, sin Ninja
-	} else if (o.rfind("windows-", 0) == 0) {
+	} else if (o.starts_with("windows-")) {
 		const string pre = (o == "windows-arm64" ? "aarch64" : "x86_64") + string("-w64-mingw32-");
 		r = " -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_CXX_COMPILER=" + pre + "g++ -DCMAKE_C_COMPILER=" + pre + "gcc -DCMAKE_RC_COMPILER=" + pre + "windres";
 	} else if (o == "linux-arm64" || o == "linux-x86_64") {
@@ -1069,13 +1123,7 @@ static string toolchain(const string &o) {
 		throw Error{ "no conozco el objetivo '" + o +
 			"'. Hay: linux-x86_64, linux-arm64, windows-x86_64, windows-arm64, macos, web, ios, android (o una sola: android-arm64, android-arm32, android-x86_64, android-x86_32)" };
 	}
-	static const bool ninja = std::system(
-#ifdef _WIN32
-									  "ninja --version >NUL 2>&1"
-#else
-									  "ninja --version >/dev/null 2>&1"
-#endif
-									  ) == 0;
+	static const bool ninja = existe("ninja");
 	return (ninja ? " -G Ninja" : "") + r;
 }
 
@@ -1121,18 +1169,14 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	const unsigned nj = std::max(1u, std::thread::hardware_concurrency());
 	auto cmake = [&](const fs::path &src, const fs::path &out, const string &extra) {
 		// La configuración se guarda: solo se repite si cambia algo.
-		const string orden = "cmake -S " + q(src) + " -B " + q(out) + base + extra + " -Wno-dev";
+		const string orden = "cmake -S " + ruta_cmd(src) + " -B " + ruta_cmd(out) + base + extra + " -Wno-dev";
 		const fs::path marca = out / "gdt-orden.txt";
 		if (!fs::exists(marca) || leer(marca) != orden) {
 			fs::remove_all(out);
-#ifdef _WIN32
-			ejecutar(orden + " >NUL");
-#else
-			ejecutar(orden + " >/dev/null");
-#endif
+			ejecutar(orden + " >" GDT_NADA);
 			escribir(marca, orden);
 		}
-		ejecutar("cmake --build " + q(out) + " --config Release --parallel " + std::to_string(nj) + (este_pc().rfind("windows", 0) ? "" : " -- -nologo -v:q"));
+		ejecutar("cmake --build " + ruta_cmd(out) + " --config Release --parallel " + std::to_string(nj) + (este_pc().rfind("windows", 0) ? "" : " -- -nologo -v:q"));
 	};
 
 	// godot-cpp se compila una vez por objetivo y lo comparten todos tus juegos.
@@ -1148,23 +1192,99 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	}
 
 	string defs, incs;
-	for (auto &d : cfg.definiciones) {
+	for (const auto &d : cfg.definiciones) {
 		defs += (defs.empty() ? "" : ";") + d;
 	}
-	for (auto &d : cfg.includes) {
+	for (const auto &d : cfg.includes) {
 		incs += (incs.empty() ? "" : ";") + (juego / d).generic_string();
 	}
 	cmake(casa, juego / "gdt" / "obj" / (obj + "-" + tipo),
-			" -DGDT_JUEGO=" + q(juego) + " -DGDT_FUENTES=" + q(juego / cfg.carpeta) + " -DGDT_CPP=" + q(cpp) + " -DGDT_STD=" + cfg.estandar + " -DGDT_AUTO=" + (cfg.auto_includes == "false" ? "OFF" : "ON") + " \"-DGDT_DEFS=" + defs + "\" \"-DGDT_INCS=" + incs + "\"");
+			" -DGDT_JUEGO=" + ruta_cmd(juego) + " -DGDT_FUENTES=" + ruta_cmd(juego / cfg.carpeta) + " -DGDT_CPP=" + ruta_cmd(cpp) + " -DGDT_STD=" + cfg.estandar + " -DGDT_AUTO=" + (cfg.auto_includes == "false" ? "OFF" : "ON") + " \"-DGDT_DEFS=" + defs + "\" \"-DGDT_INCS=" + incs + "\"");
 	escribir(juego / "gdt" / "obj" / ".gdignore", "");
 	if (tipo == "debug") {
-		for (auto &e : fs::directory_iterator(juego / "gdt/bin")) {
+		for (const auto &e : fs::directory_iterator(juego / "gdt/bin")) {
 			if (e.is_regular_file() && e.path().stem() == "game." + obj + ".debug" && !ext(e.path(), { ".pdb", ".lib", ".exp" })) {
 				no_expuestos(juego, e.path());
 			}
 		}
 	}
 	std::cout << "gdt: listo, " << obj << " " << tipo << "\n";
+}
+
+// Solo tu código. Devuelve si está limpio.
+static bool analizar(const fs::path &juego, const Config &cfg) {
+	const bool tidy = existe("clang-tidy"), cppcheck = existe("cppcheck");
+	if (!tidy && !cppcheck) {
+		throw Error{ "gdt analyze necesita clang-tidy o cppcheck, y no encuentro ninguno. Son opcionales: el resto de gdt no los usa" };
+	}
+	std::cout << (tidy ? "" : "gdt: no encuentro clang-tidy, sigo solo con cppcheck\n") << (cppcheck ? "" : "gdt: no encuentro cppcheck, sigo solo con clang-tidy\n");
+	generar(juego, cfg);
+
+	const fs::path gen = juego / "gdt/gen/src";
+	vector<fs::path> mios;
+	string lista;
+	for (const fs::path &p : fuentes(juego / cfg.carpeta)) {
+		if (ext(p, { ".hpp", ".h", ".hh", ".hxx", ".cpp", ".cc", ".cxx" })) {
+			mios.push_back(p.lexically_relative(juego / cfg.carpeta));
+			lista += utf8(p.lexically_relative(juego)) + "\n";
+		}
+	}
+	bool limpio = true;
+	if (cppcheck) {
+		escribir(juego / "gdt/gen/analyze.txt", lista);
+		int codigo = 0;
+		const string r = capturar("cppcheck --quiet --enable=warning,performance,portability --std=c++20 --language=c++ --inline-suppr --error-exitcode=1"
+								  " \"--template={file}:{line}:{column}: {severity}: {message} [cppcheck-{id}]\" --file-list=gdt/gen/analyze.txt 2>&1", codigo);
+		std::cout << r << (r.empty() ? "" : "\n");
+		limpio = r.empty() && codigo == 0;
+	}
+	if (tidy) {
+		// Tu .clang-tidy manda. Sin él: fallos de verdad y rendimiento, nada de estilo.
+		const string reglas = fs::exists(juego / ".clang-tidy") ? "" : " \"--checks=-*,bugprone-*,clang-analyzer-*,performance-*,-performance-enum-size,-bugprone-easily-swappable-parameters,"
+				"-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result\"";
+		vector<string> r(mios.size());
+		std::atomic<size_t> siguiente = 0;
+		auto trabajar = [&] {
+			for (size_t i; (i = siguiente++) < mios.size();) {
+				const fs::path copia = gen / mios[i];
+				int codigo = 0;
+				try {
+					string const s = capturar("clang-tidy --quiet -p " + ruta_cmd(juego / cfg.carpeta) + reglas + " " + ruta_cmd(copia) + " 2>" GDT_NADA, codigo);
+					// Mira la copia, que tiene el #line y lo que va antes: se traduce a tu fichero.
+					const string t = leer(copia);
+					const auto extra = std::count(t.begin(), t.begin() + std::ptrdiff_t(t.find("#line 1 ")), '\n') + 1;
+					const std::regex lugar(R"(^(.*):(\d+)(:\d+: \w+: .*)$)");
+					std::istringstream in(s);
+					for (string l; std::getline(in, l);) {
+						std::smatch m;
+						if (!std::regex_match(l, m, lugar)) {
+							continue; // el trozo de código: lleva los números de línea de la copia
+						}
+						const bool tuya = fs::path(m[1].str()).lexically_normal() == copia.lexically_normal();
+						r[i] += (tuya ? utf8(cfg.carpeta / mios[i]) + ":" + std::to_string(std::stol(m[2]) - extra) + m[3].str() : l) + "\n";
+					}
+				} catch (const std::exception &e) {
+					r[i] = string(e.what()) + "\n";
+				}
+				if (codigo != 0 && r[i].empty()) {
+					r[i] = "clang-tidy ha fallado con " + utf8(mios[i]) + "\n";
+				}
+			}
+		};
+		vector<std::thread> hilos(std::max(1U, std::thread::hardware_concurrency()));
+		for (auto &h : hilos) {
+			h = std::thread(trabajar);
+		}
+		for (auto &h : hilos) {
+			h.join();
+		}
+		for (const string &x : r) {
+			std::cout << x;
+			limpio = limpio && x.empty();
+		}
+	}
+	std::cout << (limpio ? "gdt: nada que objetar\n" : "gdt: hay avisos que mirar\n");
+	return limpio;
 }
 
 static void vigilar(const fs::path &juego) {
@@ -1191,19 +1311,19 @@ static void vigilar(const fs::path &juego) {
 	};
 	for (;; std::this_thread::sleep_for(std::chrono::milliseconds(200))) {
 		try {
-			string h = huella();
+			string const h = huella();
 			if (h == antes) {
 				continue;
 			}
 			antes = h;
 			ultimo.clear();
 			auto t0 = std::chrono::steady_clock::now();
-			Config c = leer_config(juego);
+			Config const c = leer_config(juego);
 			generar(juego, c);
 			compilar(juego, c, este_pc(), "debug");
 			std::cout << "gdt: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
 		} catch (const Error &e) {
-			avisar(e.msg); // se sigue vigilando: lo normal es estar a medias
+			avisar(e.what()); // se sigue vigilando: lo normal es estar a medias
 		} catch (const fs::filesystem_error &e) { // el editor de texto puede estar guardando
 			if (++fallos > 5) { // más de un segundo seguido: no es eso
 				avisar(string("gdt: ") + e.what());
@@ -1221,34 +1341,7 @@ static void vigilar(const fs::path &juego) {
 //   ejectado  los lleva copiados, y .github/gdt.lock dice de qué commit salieron
 static fs::path repo_gdt() { return casa.parent_path().parent_path(); }
 
-static string salida(const string &c) {
-#ifdef _WIN32
-	FILE *p = _popen(("\"" + c + "\"").c_str(), "rb");
-#else
-	FILE *p = popen(c.c_str(), "r");
-#endif
-	if (!p) {
-		throw Error{ "no se pudo ejecutar: " + c };
-	}
-	string r;
-	char b[4096];
-	for (size_t n; (n = fread(b, 1, sizeof b, p)) > 0;) {
-		r.append(b, n);
-	}
-#ifdef _WIN32
-	int e = _pclose(p);
-#else
-	int e = pclose(p);
-#endif
-	if (e != 0) {
-		throw Error{ "falló: " + c };
-	}
-	while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) {
-		r.pop_back();
-	}
-	return r;
-}
-static string git(const string &c) { return salida("git -C " + q(repo_gdt()) + " " + c); }
+static string git(const string &c) { return salida("git -C " + ruta_cmd(repo_gdt()) + " " + c); }
 
 // Va a una línea de comandos y a un .yml.
 static void validar_ref(const string &r) {
@@ -1270,11 +1363,11 @@ struct Version {
 	explicit Version(const string &sha) {
 		validar_ref(sha);
 		dir = fs::temp_directory_path() / ("gdt-" + sha.substr(0, 12) + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-		git("worktree add -q --detach " + q(dir) + " " + sha);
+		git("worktree add -q --detach " + ruta_cmd(dir) + " " + sha);
 	}
 	~Version() {
 		try {
-			git("worktree remove --force " + q(dir));
+			git("worktree remove --force " + ruta_cmd(dir));
 		} catch (const Error &) { // es temporal: que se quede no rompe nada
 		}
 	}
@@ -1287,9 +1380,9 @@ struct Version {
 			if (!fs::exists(dir / raiz)) {
 				continue;
 			}
-			for (auto &e : fs::recursive_directory_iterator(dir / raiz)) {
-				string p = e.path().lexically_relative(dir).generic_string();
-				if (e.is_regular_file() && p.rfind("tools/gdt/pruebas/", 0) != 0) {
+			for (const auto &e : fs::recursive_directory_iterator(dir / raiz)) {
+				string const p = e.path().lexically_relative(dir).generic_string();
+				if (e.is_regular_file() && !p.starts_with("tools/gdt/pruebas/")) {
 					r.insert(p);
 				}
 			}
@@ -1315,7 +1408,7 @@ static const std::regex USES(R"((uses:[ \t]*[\w.-]+/godot_template/\.github/work
 static vector<fs::path> workflows(const fs::path &juego) {
 	vector<fs::path> v;
 	if (fs::is_directory(juego / ".github/workflows")) {
-		for (auto &e : fs::directory_iterator(juego / ".github/workflows")) {
+		for (const auto &e : fs::directory_iterator(juego / ".github/workflows")) {
 			if (ext(e.path(), { ".yml", ".yaml" })) {
 				v.push_back(e.path());
 			}
@@ -1327,8 +1420,8 @@ static vector<fs::path> workflows(const fs::path &juego) {
 // Fija los `uses:` a un commit. Devuelve el que había antes; "" si no hay ninguno.
 static string fijar(const fs::path &juego, const string &sha) {
 	string antes;
-	for (auto &p : workflows(juego)) {
-		string t = leer(p);
+	for (const auto &p : workflows(juego)) {
+		string const t = leer(p);
 		std::smatch m;
 		if (std::regex_search(t, m, USES)) {
 			antes = m[2];
@@ -1414,7 +1507,7 @@ static void actualizar(const fs::path &juego, const string &ref) {
 	todos.merge(nueva.ficheros());
 	int cambiados = 0;
 	vector<string> tuyos;
-	for (auto &f : todos) {
+	for (const auto &f : todos) {
 		const fs::path v = vieja.dir / f, n = nueva.dir / f, m = juego / f;
 		if (iguales(v, n) || iguales(m, n)) {
 			continue; // aquí no ha cambiado, o ya lo tienes
@@ -1437,8 +1530,8 @@ static void actualizar(const fs::path &juego, const string &ref) {
 	novedades(antes, sha);
 	if (!tuyos.empty()) {
 		std::cout << "gdt: estos los has cambiado tú y también han cambiado aquí. NO los he tocado:\n";
-		for (auto &f : tuyos) {
-			std::cout << "  " << f << "\n     git -C " << q(repo_gdt()) << " diff " << antes.substr(0, 12) << " " << sha.substr(0, 12) << " -- " << f << "\n";
+		for (const auto &f : tuyos) {
+			std::cout << "  " << f << "\n     git -C " << ruta_cmd(repo_gdt()) << " diff " << antes.substr(0, 12) << " " << sha.substr(0, 12) << " -- " << f << "\n";
 		}
 	}
 	actualizar_herramienta(sha);
@@ -1462,9 +1555,9 @@ static void ejectar(const fs::path &juego) {
 		throw Error{ "este juego no usa los workflows de godot_template" };
 	}
 	sha = traer(sha); // la versión que ya usas, no la última: ejectar no cambia nada
-	Version v(sha);
+	Version const v(sha);
 	const auto fich = v.ficheros();
-	for (auto &f : fich) {
+	for (const auto &f : fich) {
 		const fs::path d = juego / f;
 		if (fs::exists(d) && !iguales(d, v.dir / f) && std::find(llaman.begin(), llaman.end(), d) == llaman.end()) {
 			throw Error{ "ya existe " + f + " y es distinto: muévelo antes de seguir. No he tocado nada" };
@@ -1473,7 +1566,7 @@ static void ejectar(const fs::path &juego) {
 	for (auto &p : llaman) {
 		fs::remove(p); // los sustituyen los completos
 	}
-	for (auto &f : fich) {
+	for (const auto &f : fich) {
 		copiar(v.dir / f, juego / f);
 	}
 	escribir_lock(juego, sha);
@@ -1530,15 +1623,17 @@ int main(int argc, char **argv) {
 			for (size_t i = 1; i < a.size(); i++) {
 				(a[i] == "debug" || a[i] == "release" ? tipo : obj) = a[i];
 			}
-			Config c = leer_config(juego);
+			Config const c = leer_config(juego);
 			generar(juego, c);
 			if (obj == "android") {
-				for (const char *a : { "arm64", "arm32", "x86_64", "x86_32" }) {
-					compilar(juego, c, string("android-") + a, tipo);
+				for (const char *abi : { "arm64", "arm32", "x86_64", "x86_32" }) {
+					compilar(juego, c, string("android-") + abi, tipo);
 				}
 			} else {
 				compilar(juego, c, obj, tipo);
 			}
+		} else if (orden == "analyze" && a.size() == 1) {
+			return analizar(juego, leer_config(juego)) ? 0 : 1;
 		} else if (orden == "watch") {
 			vigilar(juego);
 		} else if (orden == "new" && a.size() == 2) {
@@ -1552,12 +1647,13 @@ int main(int argc, char **argv) {
 						 "gdt build [objetivo] [debug|release]   compila el C++. Objetivos: web, android, ios, macos,\n"
 						 "                                       windows-x86_64, linux-arm64... Sin él, este PC\n"
 						 "gdt watch                              recompila al guardar\n"
+						 "gdt analyze                            busca fallos en tu C++ con cppcheck y clang-tidy\n"
 						 "gdt update [rama|commit]               actualiza los workflows del juego\n"
 						 "gdt eject                              los copia dentro, para personalizarlos\n";
 			return orden.empty() || orden == "help" || orden == "--help" ? 0 : 2;
 		}
 	} catch (const Error &e) {
-		std::cerr << e.msg << "\n";
+		std::cerr << e.what() << "\n";
 		return 1;
 	} catch (const std::exception &e) {
 		std::cerr << "gdt: " << e.what() << "\n";

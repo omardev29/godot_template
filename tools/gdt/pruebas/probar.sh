@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Prueba gdt de punta a punta en este PC.  Uso: probar.sh <gdt> <editor-de-godot> [parte]
-# Partes: errores, juego, includes. Sin ella, todas; son independientes y pueden ir a la vez.
+# Partes: errores, juego, includes, analisis. Sin ella, todas; son independientes y pueden ir a la vez.
 set -euo pipefail
 PARTE=${3:-todas}
-if [ "$PARTE" = todas ]; then for p in errores juego includes; do "$0" "$1" "$2" "$p"; done; exit; fi
+if [ "$PARTE" = todas ]; then for p in errores juego includes analisis; do "$0" "$1" "$2" "$p"; done; exit; fi
 GDT=$(realpath "$1"); GODOT=$(realpath "$2"); AQUI=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp -r "$AQUI/." "$T"; cd "$T"
@@ -92,6 +92,41 @@ public:
 CPP
 printf '#include "a.hpp"\n#include <godot_cpp/variant/utility_functions.hpp>\nvoid nada() { godot::UtilityFunctions::print(1); }\n' > cpp/b.cpp
 "$GDT" build > salida.txt 2>&1 || { cat salida.txt; exit 1; }
+for c in . .. ../fuera gdt; do
+	sed -i "s|^activo = true|activo = true\ncarpeta = \"$c\"|" game.toml
+	if "$GDT" gen > salida.txt 2>&1; then echo "  ❌ admite carpeta = $c"; exit 1; fi; sed -i '/^carpeta/d' game.toml
+done
+sed -i 's|^activo = true|activo = true\ncarpeta = "./cpp/"|' game.toml; "$GDT" gen > /dev/null
+[ -e gdt/gen/src/a.hpp ] && echo "  ✅ la carpeta de C++ no puede salirse del juego"
 [ ! -e gdt/gen/common.hpp ] && ! grep -q -- '-include' cpp/compile_flags.txt || { echo "  ❌ gdt mete algo"; exit 1; }
 echo "  ✅ con ellos sí, y gdt no mete nada"
+fi
+
+if [ "$PARTE" = analisis ]; then
+echo "══ gdt analyze ══"
+rm -rf cpp; mkdir cpp solo_tidy solo_cppcheck ninguno
+cat > cpp/a.hpp <<'CPP'
+using namespace godot;
+class A : public Node {
+public:
+	void _create() override {}
+	int cero(int a) { int c = 0; return a / c; }
+	void copia(String s) { UtilityFunctions::print(s); }
+	[[Signal]] void va(int bien);
+};
+CPP
+SH=$(command -v sh); ln -s "$SH" ninguno/sh; ln -s "$SH" solo_tidy/sh; ln -s "$SH" solo_cppcheck/sh
+T1=$(command -v clang-tidy || true); T2=$(command -v cppcheck || true)
+[ -z "$T1" ] || ln -s "$T1" solo_tidy/clang-tidy
+[ -z "$T2" ] || ln -s "$T2" solo_cppcheck/cppcheck
+prueba() { # $1=PATH  $2=código esperado; el resto, textos que deben salir
+	local c=0 p=$1 e=$2; shift 2; PATH="$p" "$GDT" analyze > salida.txt 2>&1 || c=$?
+	[ "$c" = "$e" ] || { echo "  ❌ código $c, no $e"; cat salida.txt; exit 1; }
+	for t in "$@"; do grep -qF -- "$t" salida.txt || { echo "  ❌ no dice: $t"; cat salida.txt; exit 1; }; echo "  ✅ $t"; done
+}
+prueba "$T/ninguno" 1 "no encuentro ninguno"
+[ -z "$T1" ] || prueba "$T/solo_tidy" 1 "no encuentro cppcheck" "cpp/a.hpp:5:40: warning: Division by zero" "cpp/a.hpp:6:20: warning: the parameter 's'"
+[ -z "$T2" ] || prueba "$T/solo_cppcheck" 1 "no encuentro clang-tidy" "cpp/a.hpp:5:40: error: Division by zero"
+printf 'using namespace godot;\nclass A : public Node {\npublic:\n\tint uno() { return 1; }\n\t[[Signal]] void va(int bien);\n};\n' > cpp/a.hpp
+prueba "$PATH" "$([ -n "$T1$T2" ] && echo 0 || echo 1)" "$([ -n "$T1$T2" ] && echo 'nada que objetar' || echo 'ninguno')"
 fi

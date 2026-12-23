@@ -162,7 +162,8 @@ con soporte para cargarlo.
 
 - **Macros que generan miembros:** gdt lee el texto antes de que se expandan. Ese miembro no se expone.
 - **Clases dentro de clases, o plantillas de clases,** no se registran.
-- **`#if` que parten una llave** (dos cabeceras de clase para un mismo cuerpo): los miembros se leen de la
-  primera rama. En los demás `#if` se miran todas, y el compilador descarta lo que no exista.
+- **`#if` que parten una llave** (dos cabeceras de clase para un mismo cuerpo): solo se mira la primera rama. En
+  los demás `#if` se miran todas, y el compilador descarta lo que no exista.
+- **Herencia múltiple:** la clase de Godot tiene que ser la primera.
 - godot-cpp se compila para la API de **Godot 4.7**. Funciona en versiones posteriores de Godot 4, pero
   no en anteriores.
