@@ -29,4 +29,4 @@ printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\nauto_includes = fals
 GODOT=$(realpath "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
 timeout 60 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null
 timeout 30 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
-[ "$(grep -c '✅' salida.txt)" -ge 21 ] && ! grep -qE '❌|ERROR' salida.txt
+[ "$(grep -c '✅' salida.txt)" -ge 29 ] && ! grep -qE '❌|ERROR' salida.txt

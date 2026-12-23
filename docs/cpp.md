@@ -17,8 +17,12 @@ Escribes una clase en `cpp/`, guardas, y aparece en Godot como un nodo más. Sin
 - [Archivos, módulos y tu propio C++](#archivos-módulos-y-tu-propio-c)
 - [Los `#include`](#los-include)
 - [Otras plataformas y exportar](#otras-plataformas-y-exportar): qué es automático y qué haces tú
+- [Por qué es así](#por-qué-es-así): textos, memoria, constructores y otras rarezas, explicadas
+- [Recetas](#recetas): estados, guardar en JSON, reciclar nodos, hilos, cargar en segundo plano, rutas...
+- [Que vaya rápido](#que-vaya-rápido) · [Cuando Godot se cierra de golpe](#cuando-godot-se-cierra-de-golpe) · [Consejos](#consejos)
 - [Todos los atributos](#todos-los-atributos)
 - [Errores típicos](#errores-típicos)
+- [Webgrafía](#webgrafía)
 
 Todos los ejemplos de esta página que empiezan por `// cpp/...` se compilan en las pruebas
 (`tools/gdt/pruebas/docs.sh`). Cómo funciona por dentro: [cpp-por-dentro.md](cpp-por-dentro.md).
@@ -970,6 +974,564 @@ pero tus clases no existen.
   `MACOS_ENABLED` o `IOS_ENABLED`. Para decidirlo al ejecutar, `OS::get_singleton()->has_feature("web")`.
 - **La API de Godot es la misma en todas.** Si solo usas eso y C++ estándar, no hay nada que adaptar.
 
+## Por qué es así
+
+Casi todas las sorpresas vienen de lo mismo: tu C++ y Godot son **dos programas distintos** dentro del mismo
+proceso. Godot está en el ejecutable, tu código en una librería, y se hablan a través de una lista de
+funciones en C, que es GDExtension. `Node2D` en tu código no es el `Node2D` de Godot, sino un envoltorio de
+godot-cpp que guarda un puntero al de verdad.
+
+### `U"año"`: los textos
+
+- **El lenguaje.** `"año"` es una lista de bytes, y C++ no dice en qué codificación están. Tu archivo está en
+  UTF-8, donde la `ñ` son **dos** bytes: `C3 B1`.
+- **El motor.** Cuando Godot recibe un `const char *` no puede saber qué es, y elige latin-1: un byte, una
+  letra. Es lo más rápido, porque no hay que descodificar. Pero esos dos bytes pasan a ser dos letras, `Ã` y `±`.
+- **La solución.** `U"año"` es una lista de `char32_t`: un número por letra, sin ambigüedad. Es justo como
+  guarda Godot los textos por dentro, así que además no hay nada que convertir.
+
+| | |
+|---|---|
+| Solo ASCII | `"hola"` |
+| Con acentos, `ñ`, `¿`, emojis | `U"¿Qué?"` |
+| Te llega de una librería en UTF-8 (`char *`, `std::string`) | `String::utf8(s.c_str())` |
+| De Godot a una librería | `texto.utf8().get_data()`, usado **en la misma línea** o guardando antes el `CharString` |
+
+Lo último tiene trampa: `const char *p = texto.utf8().get_data();` apunta a algo que se destruye al acabar la
+línea.
+
+Para textos que verá el jugador, mejor `tr("CLAVE")` y un archivo de traducción.
+
+### El constructor se ejecuta en el editor
+
+El inspector necesita saber qué valor trae cada propiedad para mostrar la flecha de «restablecer». La única
+forma es crear un objeto y mirarlo. Por eso **Godot llama a tu constructor (y a `_create`) también en el
+editor**, aunque la clase no sea `[[Tool]]`, y sin meter el objeto en ninguna escena.
+
+En el constructor, además, no hay nada: ni padre, ni hijos, ni los valores del inspector. Este es el orden:
+
+| | Qué hay ya |
+|---|---|
+| Constructor, `_create` | Nada. Solo da valores iniciales |
+| Setters | Godot aplica lo guardado en la escena, de una propiedad en una. Los hijos aún no están |
+| `_enter_tree` | Estás en el árbol. Se ejecuta primero en el padre |
+| `_ready` | Todo. Se ejecuta **primero en los hijos**, así que puedes usarlos |
+
+Un setter que use otros nodos tiene que comprobar `is_node_ready()`, y `_ready` volver a aplicarlo.
+
+### Nada de `String` globales
+
+```cpp
+String titulo = "Mi juego";      // fuera de una clase: Godot se cierra al arrancar
+static Ref<Texture2D> cache;     // aquí no falla, pero se destruye cuando Godot ya no está
+```
+
+- **El lenguaje.** C++ construye las variables globales **al cargar la librería**, antes de ejecutar nada.
+- **El motor.** Godot aún no le ha dado a tu librería la lista de funciones. Crear un `String` llama a una
+  dirección que todavía es cero.
+
+Vale para `String`, `StringName`, `Array`, `Dictionary`... No para `Vector2` o `Color`, que son solo números. Ponlos dentro de una clase, y para algo común a todo el juego usa `[[Global]]`. Los números y los
+`constexpr` globales no tienen ningún problema.
+
+### `memnew` en vez de `new`
+
+`new Node2D` reserva memoria y llama al constructor, pero nadie le cuenta a Godot que ese objeto existe.
+`memnew` hace las dos cosas. Lo mismo al revés con `memdelete`.
+
+| Qué | Se crea | Se libera |
+|---|---|---|
+| Un nodo | `memnew(Node2D)` | Con su padre, o `queue_free()` |
+| Un nodo que nunca metiste en el árbol | `memnew(Node2D)` | `memdelete(n)`. Si no, se queda ahí |
+| Un recurso o cualquier `RefCounted` | `Ref<X> r; r.instantiate();` | Solo |
+| Algo tuyo que no es de Godot | `std::unique_ptr`, `std::vector` | Solo |
+
+**`queue_free()` y no `memdelete` para los nodos en uso:** espera al final del frame. Si te borras mientras
+Godot está recorriendo tus señales o tus hijos, sigue por memoria que ya no existe.
+
+**Dos `Ref` que se apuntan entre sí no se liberan nunca:** cada uno mantiene vivo al otro. Haz que uno de los
+dos guarde el ID, como en el ejemplo del misil.
+
+### Copiar o compartir
+
+Depende del tipo, y **no es igual que en GDScript**:
+
+| Tipo | `b = a` en C++ | |
+|---|---|---|
+| `Array`, `Dictionary` | **Comparten**: cambiar `b` cambia `a` | `a.duplicate()` para separarlos |
+| `PackedInt32Array` y los demás `Packed` | **Copia** | En GDScript, comparten |
+| `String` | Copia | Barata: solo duplica al modificar una |
+| `Ref<T>`, `Nodo *` | El mismo objeto | |
+
+Que copiar un `String` o un `Packed` sea barato se debe a *copy-on-write*: las copias comparten la memoria
+hasta que alguien escribe. Aun así, pásalos por `const String &`: hasta contar una copia cuesta algo.
+
+### `get_x()` en vez de `x`
+
+`position` no es una variable de `Node2D`: es un nombre registrado en Godot que apunta a dos funciones. GDScript
+hace la traducción; C++ no tiene esa posibilidad, así que las llamas tú. Por eso mismo no puedes cambiar solo
+una parte: lo que devuelve `get_position()` es una copia.
+
+```cpp
+get_position().x = 5;            // no compila
+Vector2 p = get_position();      // así sí
+p.x = 5;
+set_position(p);
+```
+
+### Por qué no hay excepciones
+
+Godot se compila sin ellas, y una excepción que cruzara de tu librería al motor lo dejaría a medias. Además, en
+Web pesan mucho. gdt compila igual que godot-cpp, así que no uses `throw`. Usa `bool`, `Error`, `std::optional`, y
+`ERR_FAIL_*`.
+
+### `double` y `real_t`
+
+`delta` y los `float` del inspector son de 64 bits, pero `Vector2` guarda sus números en 32 para ocupar la
+mitad, que es también lo que quiere la gráfica. `Vector2(0.1, 0).x == 0.1` es **falso**: compara con
+`Math::is_equal_approx` o `a.is_equal_approx(b)`.
+
+### `callable_mp` en vez del nombre
+
+`Callable(this, "abrir")` busca el método por su nombre al ejecutarse: si lo escribes mal, falla entonces, y
+tiene que ser público. `callable_mp(this, &Cofre::abrir)` lo comprueba el compilador y vale para privados.
+
+## Recetas
+
+### Una máquina de estados
+
+Un `enum class`, un método para cambiar y un `switch`. Para la mayoría de personajes sobra con esto:
+
+```cpp
+// cpp/guardia.hpp
+using namespace godot;
+
+class Guardia : public CharacterBody2D {
+public:
+	enum class Estado { Quieto, Alerta, Persigue };
+
+	[[Range(0, 1000)]] double vista = 200;
+	[[Range(0, 500)]] double velocidad = 120;
+	Node2D *objetivo = nullptr;
+
+	[[Signal]] void estado_cambiado(int estado);
+	int estado_actual() const { return int(estado); }
+
+	void _physics_process(double delta) override {
+		tiempo += delta;
+		const bool lo_ve = objetivo && get_global_position().distance_to(objetivo->get_global_position()) < vista;
+
+		switch (estado) {
+			case Estado::Quieto:
+				if (lo_ve) {
+					cambiar(Estado::Alerta);
+				}
+				break;
+			case Estado::Alerta: // medio segundo de duda
+				if (!lo_ve) {
+					cambiar(Estado::Quieto);
+				} else if (tiempo > 0.5) {
+					cambiar(Estado::Persigue);
+				}
+				break;
+			case Estado::Persigue:
+				if (!lo_ve) {
+					cambiar(Estado::Quieto);
+					break;
+				}
+				set_velocity(get_global_position().direction_to(objetivo->get_global_position()) * velocidad);
+				move_and_slide();
+				break;
+		}
+	}
+
+private:
+	void cambiar(Estado nuevo) { // un solo sitio por el que pasan todos los cambios
+		estado = nuevo;
+		tiempo = 0;
+		estado_cambiado(int(nuevo));
+	}
+
+	Estado estado = Estado::Quieto;
+	double tiempo = 0;
+};
+```
+
+### Guardar la partida en JSON
+
+```cpp
+// cpp/guardado.hpp
+using namespace godot;
+
+class Guardado : public Node {
+public:
+	bool guardar(const String &ruta, const Dictionary &datos) {
+		Ref<FileAccess> f = FileAccess::open(ruta, FileAccess::WRITE);
+		ERR_FAIL_COND_V_MSG(f.is_null(), false, "No se puede escribir en " + ruta);
+		f->store_string(JSON::stringify(datos, "\t"));
+		return true;
+	}
+
+	Dictionary cargar(const String &ruta) {
+		if (!FileAccess::file_exists(ruta)) {
+			return Dictionary(); // la primera vez es normal
+		}
+		const Variant v = JSON::parse_string(FileAccess::get_file_as_string(ruta));
+		if (v.get_type() != Variant::DICTIONARY) { // el jugador puede haber tocado el archivo
+			UtilityFunctions::push_error("Partida estropeada: ", ruta);
+			return Dictionary();
+		}
+		return v;
+	}
+};
+```
+
+JSON solo tiene un tipo de número: **un `int` vuelve como `double`**. Convierte al leer: `int(d["oro"])`. Para
+guardar tipos de Godot tal cual, `f->store_var(datos)` y `f->get_var()`.
+
+### Reciclar nodos
+
+Crear y borrar cientos de balas por segundo cuesta. Guárdalas y reutilízalas:
+
+```cpp
+// cpp/reserva.hpp
+#include <vector>
+
+using namespace godot;
+
+class Reserva : public Node {
+public:
+	Ref<PackedScene> escena;
+
+	Node2D *sacar() {
+		Node2D *n = nullptr;
+		if (libres.empty()) {
+			ERR_FAIL_COND_V_MSG(escena.is_null(), nullptr, "Falta la escena de la reserva");
+			n = Object::cast_to<Node2D>(escena->instantiate());
+			ERR_FAIL_NULL_V_MSG(n, nullptr, "La escena tiene que ser un Node2D");
+			add_child(n);
+		} else {
+			n = libres.back();
+			libres.pop_back();
+		}
+		n->set_process_mode(PROCESS_MODE_INHERIT);
+		n->show();
+		return n;
+	}
+
+	void devolver(Node2D *n) { // en vez de queue_free()
+		ERR_FAIL_NULL(n);
+		n->hide();
+		n->set_process_mode(PROCESS_MODE_DISABLED); // ni _process, ni colisiones
+		libres.push_back(n);
+	}
+
+	int esperando() const { return int(libres.size()); }
+
+private:
+	std::vector<Node2D *> libres; // son hijos de este nodo: se liberan con el
+};
+```
+
+Mide antes: con unas decenas de nodos no se nota.
+
+### Un trabajo pesado en otro hilo
+
+```cpp
+// cpp/calculo.hpp
+#include <atomic>
+
+using namespace godot;
+
+class Calculo : public Node {
+public:
+	[[Signal]] void terminado(int64_t resultado);
+
+	void empezar(int hasta) {
+		ERR_FAIL_COND_MSG(tarea != -1, "Ya hay un calculo en marcha");
+		cancelar = false;
+		tarea = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &Calculo::trabajar).bind(hasta));
+	}
+
+	void _exit_tree() override { // no te vayas con un hilo usando tus datos
+		cancelar = true;
+		esperar();
+	}
+
+private:
+	void trabajar(int hasta) { // OTRO HILO: aqui no se toca ningun nodo
+		int64_t primos = 0;
+		for (int i = 2; i < hasta && !cancelar; i++) {
+			bool es = true;
+			for (int d = 2; d * d <= i && es; d++) {
+				es = i % d != 0;
+			}
+			primos += es;
+		}
+		callable_mp(this, &Calculo::entregar).call_deferred(primos); // y de vuelta al principal
+	}
+
+	void entregar(int64_t primos) {
+		esperar();
+		terminado(primos);
+	}
+	void esperar() {
+		if (tarea != -1) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(tarea);
+			tarea = -1;
+		}
+	}
+
+	int64_t tarea = -1;
+	std::atomic<bool> cancelar = false;
+};
+```
+
+**El árbol de escenas no admite varios hilos.** Dentro de `trabajar` usa solo tus datos, y entrega el resultado
+con `call_deferred`, que lo deja en la cola del hilo principal. En Web no hay hilos: la tarea se ejecuta en el
+principal, así que el código vale, pero el juego se para mientras dura.
+
+### Cargar una escena sin parones
+
+```cpp
+// cpp/cargador.hpp
+using namespace godot;
+
+class Cargador : public Node {
+public:
+	[[Signal]] void progreso(double de_0_a_1);
+	[[Signal]] void cargada(Ref<PackedScene> escena);
+
+	void _ready() override { set_process(false); }
+
+	void cargar(const String &p_ruta) {
+		const Error e = ResourceLoader::get_singleton()->load_threaded_request(p_ruta);
+		ERR_FAIL_COND_MSG(e != OK, "No se puede cargar " + p_ruta);
+		ruta = p_ruta;
+		set_process(true);
+	}
+
+	void _process(double) override {
+		ResourceLoader *rl = ResourceLoader::get_singleton();
+		Array hecho;
+		switch (rl->load_threaded_get_status(ruta, hecho)) {
+			case ResourceLoader::THREAD_LOAD_IN_PROGRESS:
+				progreso(hecho[0]);
+				break;
+			case ResourceLoader::THREAD_LOAD_LOADED:
+				set_process(false);
+				cargada(rl->load_threaded_get(ruta));
+				break;
+			default:
+				set_process(false);
+				UtilityFunctions::push_error("Ha fallado la carga de ", ruta);
+		}
+	}
+
+private:
+	String ruta;
+};
+```
+
+### Encontrar un camino en una cuadrícula
+
+```cpp
+// cpp/tablero.hpp
+using namespace godot;
+
+class Tablero : public Node2D {
+public:
+	Vector2i tamano = Vector2i(20, 20);
+
+	void _ready() override {
+		ruta.instantiate();
+		ruta->set_region(Rect2i(Vector2i(), tamano));
+		ruta->set_diagonal_mode(AStarGrid2D::DIAGONAL_MODE_NEVER);
+		ruta->update(); // obligatorio tras cambiar la region
+	}
+
+	void muro(const Vector2i &casilla, bool hay = true) {
+		ERR_FAIL_COND(!ruta->is_in_boundsv(casilla));
+		ruta->set_point_solid(casilla, hay);
+	}
+
+	TypedArray<Vector2i> camino(const Vector2i &a, const Vector2i &b) {
+		return ruta->get_id_path(a, b); // vacio si no se puede llegar
+	}
+
+private:
+	Ref<AStarGrid2D> ruta;
+};
+```
+
+### Miles de cosas en pantalla
+
+Mil nodos son mil objetos. Si solo hay que moverlos y dibujarlos, ten los datos en `std::vector` y usa **un
+nodo**:
+
+```cpp
+// cpp/enjambre.hpp
+#include <vector>
+
+using namespace godot;
+
+class Enjambre : public MultiMeshInstance2D {
+public:
+	[[Range(1, 50000)]] int cuantos = 5000;
+	double velocidad = 60;
+	Vector2 zona = Vector2(1152, 648);
+
+	void _ready() override {
+		Ref<QuadMesh> cuadro;
+		cuadro.instantiate();
+		cuadro->set_size(Vector2(4, 4));
+
+		Ref<MultiMesh> mm;
+		mm.instantiate();
+		mm->set_transform_format(MultiMesh::TRANSFORM_2D); // antes que el numero de copias
+		mm->set_mesh(cuadro);
+		mm->set_instance_count(cuantos);
+		set_multimesh(mm);
+
+		datos.resize(cuantos);
+		for (Bicho &b : datos) {
+			b.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * zona;
+			b.vel = Vector2::from_angle(UtilityFunctions::randf() * Math::TAU) * velocidad;
+		}
+	}
+
+	void _process(double delta) override {
+		PackedFloat32Array buffer; // 8 numeros por copia: las dos filas de su Transform2D
+		buffer.resize(int64_t(datos.size()) * 8);
+		float *w = buffer.ptrw();
+		for (Bicho &b : datos) {
+			b.pos += b.vel * delta;
+			b.pos.x = Math::fposmod(b.pos.x, zona.x);
+			b.pos.y = Math::fposmod(b.pos.y, zona.y);
+			const float fila[8] = { 1, 0, 0, b.pos.x, 0, 1, 0, b.pos.y };
+			memcpy(w, fila, sizeof(fila));
+			w += 8;
+		}
+		get_multimesh()->set_buffer(buffer); // una llamada a Godot, no cinco mil
+	}
+
+private:
+	struct Bicho {
+		Vector2 pos, vel;
+	};
+	std::vector<Bicho> datos;
+};
+```
+
+### Un inspector que se adapta
+
+`_validate_property` cambia cómo se ve una propiedad, y `_get_configuration_warnings` pone el triángulo amarillo
+en el árbol de escenas. Los dos los usa el editor, así que la clase tiene que ser `[[Tool]]`:
+
+```cpp
+// cpp/trampilla.hpp
+using namespace godot;
+
+class [[Tool]] Trampilla : public Node2D {
+public:
+	[[Setter(set_con_llave)]] bool con_llave = false;
+	String llave;
+
+	void set_con_llave(bool v) {
+		con_llave = v;
+		notify_property_list_changed(); // que el inspector se redibuje
+		update_configuration_warnings();
+	}
+
+	void _validate_property(PropertyInfo &p) const {
+		if (p.name == StringName("llave") && !con_llave) {
+			p.usage = PROPERTY_USAGE_NO_EDITOR; // se guarda, pero no se ve
+		}
+	}
+
+	PackedStringArray _get_configuration_warnings() const override {
+		PackedStringArray a;
+		if (con_llave && llave.is_empty()) {
+			a.append(U"Tiene cerradura, pero no dice qué llave la abre.");
+		}
+		return a;
+	}
+};
+```
+
+En una clase `[[Tool]]`, `_process` también corre en el editor. Sal al principio si no toca:
+`if (Engine::get_singleton()->is_editor_hint()) { return; }`
+
+## Que vaya rápido
+
+**Cada llamada a Godot cruza la frontera** entre tu librería y el motor. Es barato, pero no gratis, y el
+compilador no puede optimizar a través de ella. Tu C++ entre dos llamadas, en cambio, va a toda velocidad.
+Medido con 200.000 repeticiones en una compilación de debug:
+
+| | Milisegundos |
+|---|---|
+| Escribir en un `PackedFloat32Array` con `ptrw()` | 0,2 |
+| Lo mismo con `set(i, v)` | 1,1 |
+| `nodo->set_position(v)` | 5,2 |
+| `nodo->set("position", v)`, con un `StringName` ya creado | 8,5 |
+| `nodo->set("position", v)`, con el texto cada vez | 14,3 |
+
+De ahí salen casi todos los consejos:
+
+- **Pide una vez, calcula dentro, entrega una vez.** Lee la posición al principio, trabaja con variables tuyas y
+  escribe al final.
+- **Guarda en `_ready` lo que uses en cada frame:** `get_node`, los singletons, los recursos.
+- **Un bucle sobre un `Packed`, con `ptr()` para leer y `ptrw()` para escribir**, pedidos fuera del bucle.
+- **`std::vector` para tus datos internos.** `Array` guarda `Variant`, que comprueba el tipo en cada acceso.
+- **Apaga lo que no hace falta:** `set_process(false)`. Mil `_process` vacíos siguen siendo mil llamadas.
+- **Señales y `call()` para eventos**, no para algo que ocurra miles de veces por frame.
+- **Mide en release.** `gdt build` compila en debug sin optimizar (`-O0`), para que tarde poco. La CI publica
+  siempre la optimizada, que puede ir varias veces más rápido.
+
+Y el más importante: **mide antes de tocar nada**, con *Depurador → Perfilador* o con
+`Time::get_singleton()->get_ticks_usec()`. Lo lento casi nunca está donde uno cree.
+
+## Cuando Godot se cierra de golpe
+
+En C++ un error de memoria cierra el proceso entero. Las causas, de más a menos frecuente:
+
+1. **Un puntero nulo.** Un `get_node` con la ruta mal, un `Node2D *` del inspector sin asignar.
+2. **Un nodo que ya no existe.** Guarda su ID, no el puntero (ejemplo del misil).
+3. **Salirse de un array.** `std::vector` no avisa. Usa `ERR_FAIL_INDEX`.
+4. **Un `String` global**, si se cierra nada más abrir.
+5. **Un hilo** que toca nodos, o que sigue vivo cuando su objeto ya no está.
+
+Para saber la línea exacta, compila con símbolos y arranca desde un depurador:
+
+```bash
+rm -r gdt/obj                                  # solo la primera vez, para que coja la opción
+CXXFLAGS=-g gdt build
+gdb --args godot --path .                      # en macOS, lldb -- godot --path .
+```
+
+Escribe `run`, provoca el fallo, y luego `bt`. Las líneas son las de tus archivos de `cpp/`, no las de la copia
+de `gdt/gen/`. `-g` es de GCC y Clang; con Visual Studio los símbolos se piden
+de otra forma, y gdt aún no lo hace.
+
+**Si no puedes abrir el editor** porque tu código se cierra al cargar, arregla el fallo y vuelve a compilar; o
+renombra `gdt/bin` un momento: Godot abre sin tus clases. **No guardes** las escenas que las usan mientras tanto.
+
+## Consejos
+
+- **Empieza en GDScript y pasa a C++ lo que lo merezca.** Una clase de C++ se usa igual que una de GDScript, así
+  que el cambio no se nota desde fuera.
+- **Pon `override` siempre.** `void _ready(int)` sin él compila y no se ejecuta nunca.
+- **Pon `const` a los métodos que no cambian nada.** El compilador te avisa si te equivocas.
+- **Inicializa todo:** `int x = 0;`, `Node *n = nullptr;`. Un `int x;` no vale cero: vale lo que hubiera ahí.
+- **Público es lo que Godot ve.** Empieza en privado y saca solo lo que uses en el inspector o en GDScript.
+- **Nombra las señales en pasado** (`muerto`, `puerta_abierta`), como hace Godot.
+- **La documentación oficial de clases sirve tal cual.** Con F1 en el editor buscas el método, y en C++ se llama
+  igual.
+- **¿Dudas de un nombre o de un tipo?** Mira la cabecera en `tools/gdt/godot-cpp/gen/include/godot_cpp/classes/`.
+  Es la respuesta exacta, y clangd te lleva con *Ir a la definición*.
+- **Cuidado con los ejemplos de internet.** El código de *módulos* de Godot se parece, pero incluye `"core/..."` y
+  `"scene/..."`. En GDExtension es `<godot_cpp/...>`, y algunas funciones internas no existen.
+- **Los nombres viejos de Godot 3** (`GodotScript<>`, `register_method`, `Godot::print`) ya no valen.
+
 ## Todos los atributos
 
 | En la clase | |
@@ -1033,3 +1595,39 @@ ver [exportar](#otras-plataformas-y-exportar).
 **Excepciones.** Están desactivadas, como en Godot. Usa valores de retorno y las macros `ERR_FAIL_*`.
 
 **Nunca pongas claves en el código.** Los textos se leen en el binario, y los nombres expuestos también.
+
+## Webgrafía
+
+**Godot y C++**
+
+- [Documentación de godot-cpp](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/about_godot_cpp.html)
+  y su [ejemplo paso a paso](https://docs.godotengine.org/en/stable/tutorials/scripting/cpp/gdextension_cpp_example.html).
+  Sirve para ver todo lo que gdt hace por ti.
+- [Referencia de clases](https://docs.godotengine.org/en/stable/classes/index.html). La página que más vas a usar.
+- [Tipos básicos](https://docs.godotengine.org/en/stable/engine_details/architecture/core_types.html): `String`,
+  `Variant`, contenedores y memoria, contados desde dentro del motor.
+- [Macros y funciones comunes](https://docs.godotengine.org/en/stable/engine_details/architecture/common_engine_methods_and_macros.html):
+  `ERR_FAIL_*`, `vformat`, textos.
+- [La clase Object](https://docs.godotengine.org/en/stable/engine_details/architecture/object_class.html): señales,
+  propiedades y notificaciones.
+- [godot-cpp en GitHub](https://github.com/godotengine/godot-cpp). Su carpeta `test/` tiene un ejemplo de casi todo.
+
+**Rendimiento en Godot**
+
+- [Qué se puede usar desde otro hilo](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html)
+- [Servidores, para saltarse los nodos](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)
+- [MultiMesh](https://docs.godotengine.org/en/stable/tutorials/performance/using_multimesh.html)
+
+**C++**
+
+- [learncpp.com](https://www.learncpp.com/). El mejor sitio para aprenderlo desde cero.
+- [cppreference](https://en.cppreference.com/w/cpp). La referencia. Por ejemplo,
+  [los tipos de texto](https://en.cppreference.com/w/cpp/language/string_literal), con el `U""`.
+- [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines). Buenas prácticas, con el porqué.
+- [Compiler Explorer](https://godbolt.org/). Probar un trozo de C++ sin instalar nada.
+- [UTF-8 Everywhere](https://utf8everywhere.org/). Por qué los textos son un lío.
+
+**Diseño**
+
+- [Game Programming Patterns](https://gameprogrammingpatterns.com/). Estados, reservas de objetos, eventos... Gratis y
+  con ejemplos en C++.

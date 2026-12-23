@@ -36,4 +36,15 @@ func _ready():
 	var b = ClassDB.instantiate("Barra"); b.valor = 7; ok(b.valor == 1.0, "setter que limita"); b.free()
 	ok(Contador.total == 0 and ClassDB.can_instantiate("Pulso"), "el ejemplo con includes explicitos")
 	var av = ClassDB.instantiate("Avisos"); ok(av.has_method("trampa") and av.curar(self, 1), "avisos"); av.free()
+	var gu = ClassDB.instantiate("Guardia"); var pre := Node2D.new(); add_child(pre); gu.objetivo = pre; add_child(gu)
+	var es := []; gu.estado_cambiado.connect(func(x): es.append(x)); await get_tree().create_timer(0.8).timeout
+	ok(es == [1, 2] and gu.estado_actual() == 2, "maquina de estados"); gu.free()
+	var js = ClassDB.instantiate("Guardado"); js.guardar("user://p.json", {"oro": 5}); ok(int(js.cargar("user://p.json").oro) == 5 and js.cargar("user://nada") == {}, "JSON"); js.free()
+	var re = ClassDB.instantiate("Reserva"); re.escena = sc; add_child(re); var b1 = re.sacar(); re.devolver(b1); ok(re.esperando() == 1 and re.sacar() == b1, "reciclar nodos")
+	var ca = ClassDB.instantiate("Calculo"); add_child(ca); ca.empezar(1000); ok(await ca.terminado == 168, "trabajo en otro hilo")
+	var cg = ClassDB.instantiate("Cargador"); add_child(cg); cg.cargar("res://m.tscn"); ok(await cg.cargada is PackedScene, "carga en segundo plano")
+	var ta = ClassDB.instantiate("Tablero"); add_child(ta); ta.muro(Vector2i(1, 0)); ok(ta.camino(Vector2i.ZERO, Vector2i(2, 0)).size() == 5, "camino que rodea un muro")
+	var en = ClassDB.instantiate("Enjambre"); en.cuantos = 100; add_child(en); await get_tree().process_frame; ok(en.multimesh.instance_count == 100, "MultiMesh")
+	var tr = ClassDB.instantiate("Trampilla"); var uso = func(): return tr.get_property_list().filter(func(x): return x.name == "llave")[0].usage
+	var antes = uso.call(); tr.con_llave = true; ok(antes == PROPERTY_USAGE_NO_EDITOR and uso.call() == PROPERTY_USAGE_DEFAULT, "inspector que se adapta"); tr.free()
 	get_tree().quit()
