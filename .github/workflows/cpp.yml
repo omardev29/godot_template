@@ -156,7 +156,7 @@ jobs:
         with:
           name: cpp-${{ matrix.objetivo }}
           path: |
-            gdt/juego.gdextension
+            gdt/game.gdextension
             gdt/bin/
           retention-days: 1
           if-no-files-found: error

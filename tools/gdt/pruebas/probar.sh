@@ -14,12 +14,31 @@ error() { # $1=C++  $2=texto que debe salir, con fichero y línea
 }
 error 'class A : public Node {\npublic:\n\t[[Pasword]] String x;\n};\n' "cpp/mal.hpp:3: error: no existe el atributo [[Pasword]]"
 error 'class A : public Node {\npublic:\n\tint f() { return nada; }\n};\n' "cpp/mal.hpp:3:"
-error '#include <map>\nclass A : public Node {\npublic:\n\t[[Range(0, 1)]] std::map<int, int> x;\n};\n' "error: static assertion failed: gdt: 'x' lleva atributos de gdt, pero su tipo no se puede exponer"
+error '#include <map>\nclass A : public Node {\npublic:\n\t[[Range(0, 1)]] std::map<int, int> x;\n};\n' "error: static assertion failed: gdt: 'x' has gdt attributes, but Godot cannot use its type"
 error 'class A : public Node {\n' "falta el cierre de '{'"
 
-echo "══ En el editor ══"
+echo "══ Lo que no se expone ══"
 "$GDT" build
+lista() { grep -qE "$1" gdt/not_exposed.txt && echo "  ✅ $2" || { echo "  ❌ $2"; cat gdt/not_exposed.txt; exit 1; }; }
+lista 'torturas.hpp:[0-9]+ +juego::ia::Enemigo::solape .*overloaded' "sobrecarga, con fichero y línea"
+lista 'Enemigo::generico .*template' "plantilla"
+lista 'Enemigo::interno .*return type' "parámetro que Godot no entiende"
+lista 'Enemigo::tabla .*not one Godot' "campo que Godot no entiende"
+lista 'Enemigo::matriz .*C array' "array de C"
+lista 'Enemigo::fijo .*const' "constante"
+lista 'Enemigo::bits .*bit-field' "bit-field"
+lista 'Enemigo::no_existe .*#if' "quitado por un #if"
+if grep -qE '::(oculto|vida|doble|secreto|privado|velocidad|_physics_process)' gdt/not_exposed.txt; then echo "  ❌ sobra algo"; cat gdt/not_exposed.txt; exit 1; fi
+echo "  ✅ ni lo [[Hidden]], ni lo privado, ni lo que sí se expone"
+if grep -nE 'Generado|registro|CLASE|PROPIEDAD|METODO|SENAL' -r gdt/gen/register.cpp gdt/gen/common.hpp; then echo "  ❌ queda algo sin traducir"; exit 1; fi
+
+echo "══ En el editor ══"
 timeout 120 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null || { echo "  ❌ falla la primera importación"; exit 1; }
 export GDT_RECARGA="cd '$T' && sed -i 's/return 1; }/return 2; }/; s/int expuesto = 5;/int expuesto = 5, nuevo = 9;/; s/int valor = 3;/int valor = 3, otro = 8;/' cpp/recarga.hpp && '$GDT' build"
 timeout 120 "$GODOT" --headless --editor --path . 2>&1 </dev/null | grep -aE '✅|❌|──|comprobaciones|ERROR|SCRIPT' | tee salida.txt || true
 grep -q ', 0 fallo' salida.txt
+
+echo "══ El juego, sin editor ══"
+timeout 60 "$GODOT" --headless --path . 2>&1 </dev/null | tee salida.txt | grep -aE '✅|❌|OK|FALLO|^ERROR|SCRIPT|leaked' || true
+grep -q 'GDT EN JUEGO: OK' salida.txt
+if grep -qE '^ERROR|leaked' salida.txt; then echo "  ❌ errores al ejecutar o al cerrar"; exit 1; fi

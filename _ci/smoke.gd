@@ -213,7 +213,7 @@ func _bloque_arbol() -> void:
 # Si no carga, el juego arranca igual y sale con 0: los nodos en C++ se quedan en un
 # placeholder. Es el fallo mas caro de los que puede tener una extension.
 func _bloque_cpp() -> void:
-	var ext := "res://gdt/juego.gdextension"
+	var ext := "res://gdt/game.gdextension"
 	if not FileAccess.file_exists(ext):
 		return  # este juego no usa C++
 	print("── C++ (gdt) ──")

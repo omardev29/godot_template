@@ -197,7 +197,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p .godot
-          echo 'res://gdt/juego.gdextension' >> .godot/extension_list.cfg
+          echo 'res://gdt/game.gdextension' >> .godot/extension_list.cfg
 
       # Este paso y los siguientes estan en bash, no en pwsh, a proposito: los jobs
       # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB

@@ -10,12 +10,13 @@
 // Se ejecuta en la raíz del juego. Compilarlo:  c++ -std=c++20 -O2 gdt.cpp -o gdt
 //
 // REGLA DE DISEÑO DEL TRANSPILADOR: el C++ del juego llega TAL CUAL al compilador. gdt solo mira las clases
-// que heredan de una de Godot, y ahí hace dos cosas: insertar GDT_CLASE(...) tras la '{' y
-// poner cuerpo a las [[Signal]]. Los nombres de los miembros públicos van a registro.cpp,
+// que heredan de una de Godot, y ahí hace dos cosas: insertar GDT_CLASS(...) tras la '{' y
+// poner cuerpo a las [[Signal]]. Los nombres de los miembros públicos van a register.cpp,
 // y es el compilador quien decide cuáles se pueden exponer (ver gdt.hpp). Ante la duda, no
 // tocar: un miembro sin exponer se ve enseguida; un C++ mal reescrito, no.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -182,12 +183,12 @@ struct Clase {
 	size_t f; // índice de fichero
 	string nombre, ns, base, base_txt;
 	size_t llave, fin;
-	bool tool = false, manual = false; // manual: ya trae su GDCLASS
+	bool tool = false, global = false, manual = false; // manual: ya trae su GDCLASS
 	string completo() const { return ns + nombre; }
 };
 
 using Attrs = std::map<string, string>;
-static const std::set<string> ATRIBUTOS = { "Signal", "Tool", "Getter", "Setter", "Storage", "Hidden", "Group", "Subgroup", "Category",
+static const std::set<string> ATRIBUTOS = { "Signal", "Tool", "Global", "Getter", "Setter", "Storage", "Hidden", "Group", "Subgroup", "Category",
 	"Items", "Flags", "Range", "File", "Dir", "Multiline", "Password" };
 static const std::set<string> RESERVADAS = { "alignas", "alignof", "asm", "auto", "bool", "char", "char8_t", "char16_t", "char32_t", "class",
 	"concept", "const", "consteval", "constexpr", "constinit", "decltype", "default", "delete", "double", "enum", "explicit", "extern", "false",
@@ -274,7 +275,7 @@ static void buscar(const Fuente &F, size_t f, size_t i, size_t fin, const string
 				if (F.es(ll, "{") && e > b) {
 					Clase c;
 					c.f = f, c.nombre = F.t[nom].s, c.ns = ns, c.base = F.t[e - 1].s, c.base_txt = F.trozo(b, e);
-					c.llave = ll, c.fin = F.cierre(ll), c.tool = at.count("Tool");
+					c.llave = ll, c.fin = F.cierre(ll), c.tool = at.count("Tool"), c.global = at.count("Global");
 					for (size_t q = ll; q < c.fin; q++) {
 						c.manual |= F.es(q, "GDCLASS");
 					}
@@ -309,6 +310,18 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, const string &ruta_abs) {
 	std::ostringstream o;
 	const string C = c.completo();
+	const string fich = F.ruta.generic_string();
+	string donde; // "cpp/x.hpp:12", para gdt/not_exposed.txt
+	// Cuántas veces sale cada nombre seguido de '(' al nivel de la clase: más de una, sobrecarga.
+	std::map<string, int> veces;
+	for (size_t i = c.llave + 1; i < c.fin; i++) {
+		if (F.es(i, "{")) {
+			i = F.cierre(i);
+		} else if (F.es(i, "(")) {
+			veces[F.t[i - 1].s]++;
+			i = F.cierre(i);
+		}
+	}
 	bool publico = false, crear = false, destruir = false, ctor = false;
 	size_t k = c.llave + 1;
 	auto fin_decl = [&](size_t i) { // tras una declaración que no interesa
@@ -319,12 +332,13 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 		}
 		return i + 1;
 	};
-	string pos; // para que un error de registro.cpp señale la línea de tu .hpp
+	string pos; // para que un error de register.cpp señale la línea de tu .hpp
 	while (k < c.fin) {
 		if (F.es(k, ";")) {
 			k++;
 			continue;
 		}
+		donde = "\"" + fich + ":" + std::to_string(F.t[k].linea) + "\"";
 		pos = "#line " + std::to_string(F.t[k].linea) + " \"" + ruta_abs + "\"\n";
 		if ((F.es(k, "public") || F.es(k, "private") || F.es(k, "protected")) && F.es(k + 1, ":")) {
 			publico = F.es(k, "public");
@@ -456,7 +470,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 					size_t a = cuerpo ? cuerpo : e;
 					b += string(std::count(F.txt.begin() + F.t[a].a, F.txt.begin() + F.t[e].b, '\n'), '\n');
 					ed.push_back({ F.t[a].a, F.t[e].b, b });
-					o << pos << "\tGDT_SENAL(" << C << ", " << N << ", " << nombres << ")\n";
+					o << pos << "\tGDT_SIGNAL(" << C << ", " << N << ", " << nombres << ")\n";
 				} else if (N == "_create" || N == "_destroy") {
 					(N == "_create" ? crear : destruir) = true;
 					// No son virtuales de Godot. Se admite el "override" por comodidad.
@@ -465,8 +479,11 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 							ed.push_back({ F.t[q].a, F.t[q].b, string(8, ' ') });
 						}
 					}
-				} else if (publico && N[0] != '_' && !plantilla && !at.count("Hidden")) {
-					o << pos << "\tGDT_METODO(" << C << ", " << N << ", " << nombres;
+				} else if (publico && N[0] != '_' && plantilla && !at.count("Hidden")) {
+					o << pos << "\tGDT_NOTE(" << C << ", " << N << ", " << donde << ", \"it is a template\")\n";
+				} else if (publico && N[0] != '_' && !at.count("Hidden")) {
+					o << pos << "\tGDT_METHOD(" << C << ", " << N << ", " << donde << ", "
+					  << (veces[N] > 1 ? "\"it is overloaded, and in Godot a name has one method\"" : "\"an #if removes it\"") << ", " << nombres;
 					for (auto &v : defs) {
 						o << ", " << v;
 					}
@@ -514,7 +531,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				}
 			}
 			for (auto &n : campos) {
-				o << pos << "\tGDT_PROPIEDAD(" << C << ", " << n << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
+				o << pos << "\tGDT_PROPERTY(" << C << ", " << n << ", " << donde << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
 			}
 		}
 		k = e + 1;
@@ -523,7 +540,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 	if ((crear || destruir) && ctor) {
 		F.error(c.llave, "la clase '" + c.nombre + "' tiene constructor o destructor propios: usa esos en vez de _create/_destroy");
 	}
-	string ins = " GDT_CLASE(" + c.nombre + ", " + c.base_txt + ")";
+	string ins = " GDT_CLASS(" + c.nombre + ", " + c.base_txt + ")";
 	if (crear || destruir) {
 		ins += " public:" + (crear ? " " + c.nombre + "() { _create(); }" : string()) + (destruir ? " ~" + c.nombre + "() { _destroy(); }" : string()) +
 				" private:";
@@ -626,33 +643,33 @@ static vector<fs::path> fuentes(const fs::path &dir) {
 }
 
 static const char *EXTENSION = R"([configuration]
-entry_symbol = "gdt_entrada"
+entry_symbol = "gdt_entry"
 compatibility_minimum = "4.7"
 reloadable = true
 
 [libraries]
-linux.debug.x86_64 = "bin/juego.linux-x86_64.debug.so"
-linux.release.x86_64 = "bin/juego.linux-x86_64.release.so"
-linux.debug.arm64 = "bin/juego.linux-arm64.debug.so"
-linux.release.arm64 = "bin/juego.linux-arm64.release.so"
-windows.debug.x86_64 = "bin/juego.windows-x86_64.debug.dll"
-windows.release.x86_64 = "bin/juego.windows-x86_64.release.dll"
-windows.debug.arm64 = "bin/juego.windows-arm64.debug.dll"
-windows.release.arm64 = "bin/juego.windows-arm64.release.dll"
-macos.debug = "bin/juego.macos.debug.dylib"
-macos.release = "bin/juego.macos.release.dylib"
-web.debug.wasm32 = "bin/juego.web.debug.wasm"
-web.release.wasm32 = "bin/juego.web.release.wasm"
-android.debug.arm64 = "bin/juego.android-arm64.debug.so"
-android.release.arm64 = "bin/juego.android-arm64.release.so"
-android.debug.arm32 = "bin/juego.android-arm32.debug.so"
-android.release.arm32 = "bin/juego.android-arm32.release.so"
-android.debug.x86_64 = "bin/juego.android-x86_64.debug.so"
-android.release.x86_64 = "bin/juego.android-x86_64.release.so"
-android.debug.x86_32 = "bin/juego.android-x86_32.debug.so"
-android.release.x86_32 = "bin/juego.android-x86_32.release.so"
-ios.debug = "bin/juego.ios.debug.xcframework"
-ios.release = "bin/juego.ios.release.xcframework"
+linux.debug.x86_64 = "bin/game.linux-x86_64.debug.so"
+linux.release.x86_64 = "bin/game.linux-x86_64.release.so"
+linux.debug.arm64 = "bin/game.linux-arm64.debug.so"
+linux.release.arm64 = "bin/game.linux-arm64.release.so"
+windows.debug.x86_64 = "bin/game.windows-x86_64.debug.dll"
+windows.release.x86_64 = "bin/game.windows-x86_64.release.dll"
+windows.debug.arm64 = "bin/game.windows-arm64.debug.dll"
+windows.release.arm64 = "bin/game.windows-arm64.release.dll"
+macos.debug = "bin/game.macos.debug.dylib"
+macos.release = "bin/game.macos.release.dylib"
+web.debug.wasm32 = "bin/game.web.debug.wasm"
+web.release.wasm32 = "bin/game.web.release.wasm"
+android.debug.arm64 = "bin/game.android-arm64.debug.so"
+android.release.arm64 = "bin/game.android-arm64.release.so"
+android.debug.arm32 = "bin/game.android-arm32.debug.so"
+android.release.arm32 = "bin/game.android-arm32.release.so"
+android.debug.x86_64 = "bin/game.android-x86_64.debug.so"
+android.release.x86_64 = "bin/game.android-x86_64.release.so"
+android.debug.x86_32 = "bin/game.android-x86_32.debug.so"
+android.release.x86_32 = "bin/game.android-x86_32.release.so"
+ios.debug = "bin/game.ios.debug.xcframework"
+ios.release = "bin/game.ios.release.xcframework"
 )";
 
 static void generar(const fs::path &juego, const Config &cfg) {
@@ -699,7 +716,8 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		}
 	}
 
-	string bind, reg;
+	string bind, reg, crea, entra, libera;
+	int globales = 0;
 	std::set<string> cabeceras, incluir;
 	std::map<size_t, vector<Edicion>> eds;
 	for (auto &c : clases) {
@@ -713,6 +731,13 @@ static void generar(const fs::path &juego, const Config &cfg) {
 			bind += procesar(F[c.f], c, eds[c.f], (juego / F[c.f].ruta).generic_string()) + "\n";
 		}
 		reg += string("\t\t") + (c.tool ? "GDREGISTER_CLASS(" : "GDREGISTER_RUNTIME_CLASS(") + c.completo() + ")\n";
+		if (c.global) {
+			const string g = "<" + c.completo() + ">(";
+			crea += "\t\t::gdt::internal::global_create" + g + ");\n";
+			entra += "\t\t\t::gdt::internal::global_enter_tree" + g + "root);\n";
+			globales++;
+			libera = "\t\t::gdt::internal::global_free" + g + ");\n" + libera; // al revés: el primero vive más
+		}
 		incluir.insert(F[c.f].ruta.lexically_relative(cfg.carpeta).generic_string());
 	}
 
@@ -741,30 +766,55 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		poner(gen / "src" / F[i].ruta.lexically_relative(cfg.carpeta), (e.empty() ? "" : "#pragma once\n") + cab + r);
 	}
 
-	string inc = "// Generado por gdt.\n#pragma once\n#include <godot_cpp/classes/node.hpp>\n";
+	string inc = "// Generated by gdt. Do not edit: it is overwritten on every build.\n#pragma once\n#include <godot_cpp/classes/node.hpp>\n";
 	for (auto &h : cabeceras) {
 		inc += "#include <godot_cpp/classes/" + h + ">\n";
 	}
-	poner(gen / "comun.hpp", inc + "#include \"gdt.hpp\"\n");
+	poner(gen / "common.hpp", inc + "#include \"gdt.hpp\"\n");
 
-	string r = "// Generado por gdt.\n#include \"comun.hpp\"\n#include <godot_cpp/godot.hpp>\n";
+	if (globales) {
+		bind += R"(// Puts the [[Global]] nodes in the tree before the main scene. See globals_autoload().
+class GDTGlobals : public Node {
+	GDCLASS(GDTGlobals, Node)
+	static void _bind_methods() {}
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_PARENTED) { // when it enters the tree, /root is already busy
+			Node *root = get_parent();
+)" + entra + R"(		} else if (p_what == NOTIFICATION_READY) {
+			queue_free();
+		}
+	}
+};
+
+)";
+		reg += "\t\tGDREGISTER_RUNTIME_CLASS(GDTGlobals)\n";
+		crea += "\t\t::gdt::internal::globals_autoload(\"res://gdt/globals.tscn\");\n";
+				poner(sal / "globals.tscn", "[gd_scene format=3]\n\n[node name=\"GDTGlobals\" type=\"GDTGlobals\"]\n");
+	} else {
+		fs::remove(sal / "globals.tscn");
+	}
+
+	string r = "// Generated by gdt. Do not edit: it is overwritten on every build.\n#include \"common.hpp\"\n#include <godot_cpp/godot.hpp>\n";
 	for (auto &h : incluir) {
 		r += "#include \"src/" + h + "\"\n";
 	}
-	r += "\n" + bind + R"(extern "C" GDExtensionBool GDE_EXPORT gdt_entrada(GDExtensionInterfaceGetProcAddress p_get, GDExtensionClassLibraryPtr p_lib, GDExtensionInitialization *r_ini) {
-	::godot::GDExtensionBinding::InitObject o(p_get, p_lib, r_ini);
-	o.register_initializer([](::godot::ModuleInitializationLevel p_nivel) {
-		if (p_nivel != ::godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
+	r += "\n" + bind + R"(extern "C" GDExtensionBool GDE_EXPORT gdt_entry(GDExtensionInterfaceGetProcAddress p_get_proc, GDExtensionClassLibraryPtr p_library, GDExtensionInitialization *r_init) {
+	::godot::GDExtensionBinding::InitObject init(p_get_proc, p_library, r_init);
+	init.register_initializer([](::godot::ModuleInitializationLevel p_level) {
+		if (p_level != ::godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
 			return;
 		}
-)" + reg + R"(	});
-	o.register_terminator([](::godot::ModuleInitializationLevel) {});
-	o.set_minimum_library_initialization_level(::godot::MODULE_INITIALIZATION_LEVEL_SCENE);
-	return o.init();
+)" + reg + crea + R"(	});
+	init.register_terminator([](::godot::ModuleInitializationLevel) {});
+)" + (globales ? "\tinit.register_shutdown_callback([]() {\n" + libera + "\t});\n" : string()) +
+			R"(	init.set_minimum_library_initialization_level(::godot::MODULE_INITIALIZATION_LEVEL_SCENE);
+	return init.init();
 }
 )";
-	poner(gen / "registro.cpp", r);
-	poner(sal / "juego.gdextension", EXTENSION);
+	poner(gen / "register.cpp", r);
+	poner(sal / "game.gdextension", EXTENSION);
 	poner(sal / ".gitignore", "*\n");
 	poner(gen / ".gdignore", "");
 
@@ -772,8 +822,8 @@ static void generar(const fs::path &juego, const Config &cfg) {
 	// (4.7, visto con --import). Si ya está en su lista, no.
 	const fs::path lista = juego / ".godot/extension_list.cfg";
 	string l = fs::exists(lista) ? leer(lista) : "";
-	if (l.find("res://gdt/juego.gdextension") == string::npos) {
-		escribir(lista, l + (l.empty() || l.back() == '\n' ? "" : "\n") + "res://gdt/juego.gdextension\n");
+	if (l.find("res://gdt/game.gdextension") == string::npos) {
+		escribir(lista, l + (l.empty() || l.back() == '\n' ? "" : "\n") + "res://gdt/game.gdextension\n");
 	}
 
 	// Autocompletado: clangd (VS Code, CLion, Zed...) lee esto sin configurar nada.
@@ -787,7 +837,7 @@ static void generar(const fs::path &juego, const Config &cfg) {
 	for (auto &d : cfg.definiciones) {
 		cf += "-D" + d + "\n";
 	}
-	escribir(dir / "compile_flags.txt", cf + "-include\ncomun.hpp\n");
+	escribir(dir / "compile_flags.txt", cf + "-include\ncommon.hpp\n");
 
 	for (auto &p : fuentes(gen)) { // restos de ficheros que ya no existen
 		if (!escritos.count(p.lexically_normal())) {
@@ -880,6 +930,40 @@ static string toolchain(const string &o) {
 	return (ninja ? " -G Ninja" : "") + r;
 }
 
+// Los miembros públicos que el compilador no ha podido exponer. Los deja escritos dentro de la
+// librería de debug (GDT_NOTE en gdt.hpp): es la única forma igual en todos los compiladores.
+static void no_expuestos(const fs::path &juego, const fs::path &libreria) {
+	const string lib = leer(libreria), marca = "GDT_NOTE|";
+	size_t ancho = 0;
+	vector<std::array<string, 3>> v;
+	for (size_t i = lib.find(marca); i != string::npos; i = lib.find(marca, i + 1)) {
+		const string n = lib.substr(i + marca.size(), lib.find('\0', i) - i - marca.size());
+		const size_t a = n.find('|'), b = n.find('|', a + 1);
+		if (a == string::npos || b == string::npos) {
+			continue;
+		}
+		v.push_back({ n.substr(0, a), n.substr(a + 1, b - a - 1), n.substr(b + 1) });
+	}
+	auto clave = [](const string &d) { // "cpp/x.hpp:12" -> por número, no por texto
+		const size_t p = d.rfind(':');
+		return std::make_pair(d.substr(0, p), std::atoi(d.c_str() + p + 1));
+	};
+	std::sort(v.begin(), v.end(), [&](auto &x, auto &y) { return std::make_pair(clave(x[0]), x[1]) < std::make_pair(clave(y[0]), y[1]); });
+	v.erase(std::unique(v.begin(), v.end()), v.end());
+	for (auto &n : v) {
+		ancho = std::max(ancho, n[0].size() + n[1].size());
+	}
+	string t = "# Public members that Godot cannot see. They work normally in C++.\n"
+			   "# If it is on purpose, mark it [[Hidden]] and it will leave this list.\n\n";
+	for (auto &n : v) {
+		t += n[0] + "  " + n[1] + string(ancho - n[0].size() - n[1].size(), ' ') + "  " + n[2] + "\n";
+	}
+	escribir(juego / "gdt/not_exposed.txt", t + (v.empty() ? "None: everything public is exposed.\n" : ""));
+	if (!v.empty()) {
+		std::cout << "gdt: " << v.size() << (v.size() == 1 ? " miembro público" : " miembros públicos") << " sin exponer a Godot: gdt/not_exposed.txt\n";
+	}
+}
+
 static void compilar(const fs::path &juego, const Config &cfg, const string &obj, const string &tipo) {
 	if (tipo != "debug" && tipo != "release") {
 		throw Error{ "el tipo es debug o release, no '" + tipo + "'" };
@@ -921,6 +1005,13 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	cmake(casa, juego / "gdt" / "obj" / (obj + "-" + tipo),
 			" -DGDT_JUEGO=" + q(juego) + " -DGDT_CPP=" + q(cpp) + " -DGDT_STD=" + cfg.estandar + " \"-DGDT_DEFS=" + defs + "\" \"-DGDT_INCS=" + incs + "\"");
 	escribir(juego / "gdt" / "obj" / ".gdignore", "");
+	if (tipo == "debug") {
+		for (auto &e : fs::directory_iterator(juego / "gdt/bin")) {
+			if (e.is_regular_file() && e.path().stem() == "game." + obj + ".debug" && !ext(e.path(), { ".pdb", ".lib", ".exp" })) {
+				no_expuestos(juego, e.path());
+			}
+		}
+	}
 	std::cout << "gdt: listo, " << obj << " " << tipo << "\n";
 }
 

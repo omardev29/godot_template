@@ -17,3 +17,19 @@ public:
 	int valor = 3;
 	void _ready() { UtilityFunctions::printerr("ERROR: una clase sin [[Tool]] se ha ejecutado en el editor"); }
 };
+class [[Global]] Partida : public Node {
+public:
+	int puntos = 7;
+	void sumar(int n) { puntos += n; }
+	int pasos = 0;
+	bool lista = false;
+	void _ready() { lista = true; }
+	void _process(double) { pasos++; }
+};
+// Se crea despues de Partida y la usa desde C++.
+class [[Global]] Sonido : public Node {
+public:
+	int visto = 0;
+	void _ready() { visto = gdt::global<Partida>()->lista ? gdt::global<Partida>()->puntos : -1; }
+	static int desde_cpp() { gdt::global<Partida>()->sumar(1); return gdt::global<Partida>()->puntos; }
+};

@@ -362,20 +362,20 @@ jobs:
               [ -d "artifacts/$1-$V" ] || { skip "$1 — no exportado en este run"; return; }
               [ -n "$(find_in "$1-$V" "$2")" ] && ok "$1: $2" || bad "$1: falta $2"
             }
-            lib game-linux 'juego.linux-x86_64.release.so'
-            lib game-linux-arm64 'juego.linux-arm64.release.so'
-            lib game-windows 'juego.windows-x86_64.release.dll'
-            lib game-windows-arm64 'juego.windows-arm64.release.dll'
-            lib game-web 'juego.web.release.wasm'
+            lib game-linux 'game.linux-x86_64.release.so'
+            lib game-linux-arm64 'game.linux-arm64.release.so'
+            lib game-windows 'game.windows-x86_64.release.dll'
+            lib game-windows-arm64 'game.windows-arm64.release.dll'
+            lib game-web 'game.web.release.wasm'
             lib game-ios-xcode '*.a'
             if [ -f /tmp/apk.txt ]; then
               for abi in $ABIS; do
-                grep -qE "lib/$abi/.*juego\.android" /tmp/apk.txt && ok "APK: libreria C++ $abi" || bad "APK: falta la libreria C++ de $abi"
+                grep -qE "lib/$abi/.*game\.android" /tmp/apk.txt && ok "APK: libreria C++ $abi" || bad "APK: falta la libreria C++ de $abi"
               done
             fi
             if Z=$(find_in "game-macos-$V" '*.zip') && [ -n "$Z" ]; then
               unzip -l "$Z" > /tmp/mac.txt
-              grep -q 'juego\.macos\.release' /tmp/mac.txt && ok "macOS: libreria C++" || bad "macOS: falta la libreria C++"
+              grep -q 'game\.macos\.release' /tmp/mac.txt && ok "macOS: libreria C++" || bad "macOS: falta la libreria C++"
             fi
           fi
 

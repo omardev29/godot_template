@@ -64,7 +64,7 @@ func _ready() -> void:
 	var salida := []
 	ok(OS.execute("bash", ["-c", OS.get_environment("GDT_RECARGA")], salida, true) == 0, "recompila en %d ms" % (Time.get_ticks_msec() - t))
 	t = Time.get_ticks_msec()
-	ok(GDExtensionManager.reload_extension("res://gdt/juego.gdextension") == OK, "recarga en %d ms" % (Time.get_ticks_msec() - t))
+	ok(GDExtensionManager.reload_extension("res://gdt/game.gdextension") == OK, "recarga en %d ms" % (Time.get_ticks_msec() - t))
 	ok(r.valor() == 2, "el código nuevo está en el nodo que ya existía")
 	ok(r.expuesto == 50 and r.guardado == 60, "conserva lo expuesto y lo [[Storage]]")
 	ok(r.get_interno() == 0, "lo privado se reinicia")
@@ -74,5 +74,8 @@ func _ready() -> void:
 	var ps := PackedScene.new()
 	ps.pack(normal)
 	ok(ps.instantiate().valor == 33, "y se guarda en la escena")
+	ok(Engine.has_singleton("Partida") and Engine.get_singleton("Partida").puntos == 7, "[[Global]]: sobrevive a la recarga")
+	ok(Partida.puntos == 7, "y GDScript la sigue viendo por su nombre")
+	ok(not Partida.is_inside_tree(), "pero no se ejecuta dentro del editor")
 	print("%d comprobaciones, %d fallo(s)" % [total, fallos])
 	get_tree().quit(1 if fallos else 0)
