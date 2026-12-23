@@ -20,6 +20,6 @@ error 'class A : public Node {\n' "falta el cierre de '{'"
 echo "══ En el editor ══"
 "$GDX" build
 timeout 120 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null || { echo "  ❌ falla la primera importación"; exit 1; }
-export GDX_RECARGA="cd '$T' && sed -i 's/return 1; }/return 2; }/; s/int expuesto = 5;/int expuesto = 5, nuevo = 9;/' cpp/recarga.hpp && '$GDX' build"
+export GDX_RECARGA="cd '$T' && sed -i 's/return 1; }/return 2; }/; s/int expuesto = 5;/int expuesto = 5, nuevo = 9;/; s/int valor = 3;/int valor = 3, otro = 8;/' cpp/recarga.hpp && '$GDX' build"
 timeout 120 "$GODOT" --headless --editor --path . 2>&1 </dev/null | grep -aE '✅|❌|──|comprobaciones|ERROR|SCRIPT' | tee salida.txt || true
 grep -q ', 0 fallo' salida.txt

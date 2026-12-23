@@ -54,6 +54,11 @@ func _ready() -> void:
 	r.expuesto = 50
 	r.guardado = 60
 	r.set_interno(70)
+	# El caso normal: una clase sin [[Tool]] en una escena abierta. En el editor es un sustituto.
+	var normal = ClassDB.instantiate("Normal")
+	add_child(normal)
+	normal.valor = 33
+	normal.position = Vector2(4, 5)
 	ok(r.valor() == 1 and r.get_creado() == 1, "antes")
 	var t := Time.get_ticks_msec()
 	var salida := []
@@ -64,5 +69,10 @@ func _ready() -> void:
 	ok(r.expuesto == 50 and r.guardado == 60, "conserva lo expuesto y lo [[Storage]]")
 	ok(r.get_interno() == 0, "lo privado se reinicia")
 	ok(r.get("nuevo") == 9, "propiedad nueva")
+	ok(normal.valor == 33 and normal.position == Vector2(4, 5), "una clase sin [[Tool]] conserva lo puesto en el inspector")
+	ok(normal.get("otro") == 8 and props(normal).has("otro"), "y enseña la propiedad nueva")
+	var ps := PackedScene.new()
+	ps.pack(normal)
+	ok(ps.instantiate().valor == 33, "y se guarda en la escena")
 	print("%d comprobaciones, %d fallo(s)" % [total, fallos])
 	get_tree().quit(1 if fallos else 0)

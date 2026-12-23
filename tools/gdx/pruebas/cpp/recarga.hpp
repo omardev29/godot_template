@@ -12,3 +12,8 @@ public:
 private:
 	int creado = 0, interno = 0;
 };
+class Normal : public Node2D {
+public:
+	int valor = 3;
+	void _ready() { UtilityFunctions::printerr("ERROR: una clase sin [[Tool]] se ha ejecutado en el editor"); }
+};
