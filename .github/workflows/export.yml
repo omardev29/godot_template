@@ -102,13 +102,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ steps.cfg.outputs.templates_tag }}
+          FICHEROS: ${{ steps.cfg.outputs.templates_ficheros }}
         run: |
           set -euo pipefail
-          gh api "repos/$REPO/releases/tags/$TAG" --silent 2>/dev/null || {
+          CONTIENE=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .body 2>/dev/null) || {
             echo "::error::No hay templates para la configuracion actual de game.toml ($TAG)."
             echo "::error::Lanza 'Build Export Templates' y repite el export. Pasa la primera"
             echo "::error::vez y cada vez que cambias [godot], [build] o activas [cpp]."
             exit 1; }
+          for f in $FICHEROS; do
+            grep -qwF -- "$f" <<< "$CONTIENE" || {
+              echo "::error::$TAG existe, pero le falta $f."
+              echo "::error::Lanza 'Build Export Templates' con esa plataforma en 'solo'."
+              exit 1; }
+          done
           echo "✅ $TAG"
 
   # C++ del juego: una libreria por plataforma, mas la de debug para el editor que exporta.

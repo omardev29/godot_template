@@ -30,7 +30,8 @@ gdx build          # compila el C++; luego ábrelo con el editor de godot_custom
 Crea el repositorio en GitHub, súbelo, y configura lo de abajo. Después:
 
 1. **Actions → Build Export Templates.** La primera vez, y cada vez que cambies `[godot]`,
-   `[build]` o actives `[cpp]`. Con todas las plataformas tarda unos 50 minutos.
+   `[build]` o actives `[cpp]`. Con todas las plataformas tarda alrededor de
+   hora y media. Si falla una, repite solo esa con `solo`; las demás ya quedan publicadas.
 2. **`git tag v0.1.0 && git push origin v0.1.0`**, o *Actions → Export Game*. Unos minutos más.
 
 Si te saltas el paso 1, el export falla en segundos y te lo dice.

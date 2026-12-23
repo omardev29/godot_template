@@ -469,7 +469,7 @@ def salidas(cfg, proj, proyecto):
     pedidas = [p.strip().lower() for p in os.environ.get("SOLO", "").split(",") if p.strip()]
     for p in pedidas:
         if p not in ids:
-            raise ErrorConfig(f"Has pedido exportar '{p}', que no está en [export] plataformas: {', '.join(ids)}.")
+            raise ErrorConfig(f"Has pedido '{p}', que no está en [export] plataformas: {', '.join(ids)}.")
     ids = [p for p in ids if p in pedidas] or ids
 
     legs = []
@@ -484,7 +484,7 @@ def salidas(cfg, proj, proyecto):
             legs.append(leg | dict(name=d["preset"] + " (humo)", smoke=True,
                                    artifact_name=d["art"].replace("game-", "smoke-"),
                                    output=d["salida"].replace("game-", "smoke-")))
-    jobs = {PLATAFORMAS[p]["job"] for p in cfg["export"]["plataformas"]}
+    jobs = {PLATAFORMAS[p]["job"] for p in ids}
     fich = [("web_dlink_nothreads_release.zip" if p == "web" and web_dlink(cfg) else PLATAFORMAS[p]["fichero"])
             for p in ids]
     h = hash_config(cfg, proj, proyecto)

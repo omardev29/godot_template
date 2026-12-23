@@ -3,10 +3,17 @@
 name: Build Export Templates
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: 'Solo estas plataformas (ej: android). Se suman a las ya compiladas'
+        type: string
+        default: ''
 jobs:
   templates:
     uses: omardev29/godot_template/.github/workflows/build_templates.yml@main
     permissions:
       contents: write
       packages: read
+    with:
+      solo: ${{ inputs.solo }}
     secrets: inherit

@@ -1,10 +1,22 @@
 name: Build Export Templates (Godot Secure + Custom.py)
 
-# Sin inputs a propósito: qué se compila lo dice game.toml. Se lanza a mano, o desde otro
-# repositorio con `uses:` (ver plantilla/.github/workflows/).
+# Qué se compila lo dice game.toml. `solo` sirve para añadir una plataforma o repetir la que
+# falló: se suma a los templates ya publicados de esa misma configuración.
 on:
   workflow_dispatch:
+    inputs:
+      solo:
+        description: 'Compilar solo estas plataformas de game.toml (ej: android,macos). Vacio = todas'
+        required: false
+        type: string
+        default: ''
   workflow_call:
+    inputs:
+      solo:
+        description: 'Compilar solo estas plataformas de game.toml (ej: android,macos). Vacio = todas'
+        required: false
+        type: string
+        default: ''
 
 # Allowlist explicita a nivel de workflow: lo que no se declara queda en 'none'.
 # Sin esto, los 12 jobs heredan el default del REPO, que en repos creados hace tiempo
@@ -81,6 +93,8 @@ jobs:
       - name: Validar y resolver game.toml
         id: cfg
         shell: bash
+        env:
+          SOLO: ${{ inputs.solo }}
         run: |
           set -euo pipefail
           python3 .gdci/.github/scripts/config.py validar
@@ -1015,6 +1029,10 @@ jobs:
             [ "$arch" = "x86_32" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
               arch=$arch lto="$LTO" $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
+            # Los objetos de una arquitectura no sirven para la siguiente, y los de las cuatro
+            # con LTO llenan el disco: gradle fallaba con "Could not add file to ZIP".
+            find bin/obj -name "*.$arch.*" -delete
+            df -h . | sed -n 2p
           done
           echo "=== APKs generados ==="
           # bin/ entero, no solo *.apk: zipGradleBuild (build.gradle:56-65) deja aqui
@@ -1468,13 +1486,9 @@ jobs:
 
   create-release:
     name: Publish Templates Release
-    # Los jobs de plataformas que game.toml no pide se saltan, y un `needs` saltado saltaría
-    # también este. Pero si alguno FALLA no se publica nada: ni release parcial.
-    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.preflight.result == 'success' }}
-    env:
-      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
-      LTO: ${{ needs.resolve-config.outputs.lto }}
-      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    # Tambien si alguna plataforma falla: se publica lo que haya salido bien, y el ultimo paso
+    # deja el run en rojo. Asi se repite solo esa, y no horas de compilacion de las demas.
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     needs:
       - resolve-config
       - preflight
@@ -1488,14 +1502,27 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Templates ya publicados de esta configuracion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          mkdir -p previo
+          if gh release download "$TAG" --repo "$REPO" --pattern '*.tpz' --output previo.tpz 2>/dev/null; then
+            unzip -q previo.tpz -d previo && rm previo.tpz && ls previo/templates
+          else
+            echo "Ninguno: es la primera vez."
+          fi
+
       - name: Download all template artifacts
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          pattern: templates-*
 
       - name: Package templates into .tpz format
         shell: bash
-        env:
-          JOBS: ${{ needs.resolve-config.outputs.templates_jobs }}
-          FICHEROS: ${{ needs.resolve-config.outputs.templates_ficheros }}
         run: |
           set -euo pipefail
           # Layout oficial de los .tpz de Godot: carpeta templates/ en la raíz del
@@ -1503,18 +1530,14 @@ jobs:
           mkdir -p tpz/templates
 
           echo "=== Binarios/zips disponibles ==="
-          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" -o -name "secure_fingerprint.txt" \) ! -path "./tpz/*" | sort
+          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" -o -name "secure_fingerprint.txt" \) ! -path "./tpz/*" ! -path "./previo/*" | sort
 
           echo "=== Verificación fingerprint Godot Secure (mismo árbol en TODOS los jobs) ==="
           # Cada job de plataforma sube el fingerprint del tarball desde el que
           # compiló. Si build_engine.yml se re-ejecutó a mitad de este run, algún
           # job habrá descargado OTRO árbol (magic headers distintos) → abortar.
-          esperados=$(jq length <<< "$JOBS")
-          nfp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" | wc -l)
-          if [ "$nfp" -ne "$esperados" ]; then
-            echo "::error::Se esperaban $esperados secure_fingerprint.txt (uno por job: $JOBS) y hay $nfp."
-            exit 1
-          fi
+          nfp=$(find templates-* -type f -name "secure_fingerprint.txt" 2>/dev/null | wc -l)
+          [ "$nfp" -gt 0 ] || { echo "::error::No ha salido bien ninguna plataforma."; exit 1; }
           # OJO: NO usar `-exec cat {} +`. cat concatena sin separador, asi que si
           # SECURE_FINGERPRINT.txt no termina en salto de linea los N ficheros se
           # pegan en UNA linea, sort -u devuelve 1 y la comprobacion pasa aunque los
@@ -1523,7 +1546,7 @@ jobs:
           # Leyendo fichero a fichero y normalizando espacios, eso no puede pasar.
           uniq_fp=$(while IFS= read -r fp; do
                       tr -d '[:space:]' < "$fp"; echo
-                    done < <(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*") | sort -u)
+                    done < <(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" ! -path "./previo/*") | sort -u)
           if [ -z "$uniq_fp" ] || [ "$(echo "$uniq_fp" | wc -l)" -ne 1 ]; then
             echo "::error::Fingerprints de Godot Secure inconsistentes entre plataformas:"
             echo "$uniq_fp"
@@ -1533,11 +1556,20 @@ jobs:
           fi
           echo "Fingerprint único en los $nfp jobs: $uniq_fp"
 
+          # Se parte de lo ya publicado, salvo que venga de OTRO editor (otras claves).
+          if [ -f previo/templates/secure_fingerprint.txt ]; then
+            if [ "$(tr -d '[:space:]' < previo/templates/secure_fingerprint.txt)" = "$uniq_fp" ]; then
+              cp previo/templates/* tpz/templates/
+            else
+              echo "::warning::El editor es nuevo: se descartan los templates anteriores."
+            fi
+          fi
+
           # Copia el primer match de find a un nombre canónico del .tpz
           cp_first() {
             local dest="$1"; shift
             local src
-            src=$(find . -type f "$@" ! -path "./tpz/*" -print -quit)
+            src=$(find . -type f "$@" ! -path "./tpz/*" ! -path "./previo/*" -print -quit)
             if [ -n "$src" ]; then
               cp "$src" "$dest"
               echo "  OK  $(basename "$dest")  <=  $src"
@@ -1571,22 +1603,10 @@ jobs:
           echo "=== Archivos en tpz/templates/ ==="
           ls -la tpz/templates/
 
-          echo "=== Verificación estricta: todo lo que pide game.toml ==="
-          missing=0
-          for f in $FICHEROS secure_fingerprint.txt; do
-            if [ -f "tpz/templates/$f" ]; then
-              echo "  OK    $f"
-            else
-              echo "  FALTA $f"; missing=1
-            fi
-          done
-          if [ "$missing" -ne 0 ]; then
-            echo "::error::Faltan templates (ver FALTA arriba). No se publica un release parcial."
-            exit 1
-          fi
-
           echo "${GODOT_VERSION//-/.}" > tpz/templates/version.txt
           ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
+          # export.yml lee esta lista del cuerpo del release para saber si falta algo.
+          echo "CONTIENE=$(cd tpz/templates && echo *)" >> "$GITHUB_ENV"
 
       - name: Create Templates Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228  # v3.0.2
@@ -1599,10 +1619,24 @@ jobs:
             Export templates con Godot Secure, compilados según `game.toml`
             (configuración `${{ needs.resolve-config.outputs.config_hash }}`).
 
-            Contiene: `${{ needs.resolve-config.outputs.templates_ficheros }}`
+            Contiene: ${{ env.CONTIENE }}
 
             Linux usa el toolchain buildroot oficial de Godot (glibc 2.34): Ubuntu 22.04+,
             Debian 12+, RHEL 9+. `export.yml` comprueba con `secure_fingerprint.txt` que
             salen del mismo árbol que el editor.
           files: Godot_${{ needs.resolve-config.outputs.godot_version }}_export_templates.tpz
           draft: false
+
+      - name: ¿Ha faltado algo?
+        shell: bash
+        env:
+          FICHEROS: ${{ needs.resolve-config.outputs.templates_ficheros }}
+          FALLOS: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          falta=""
+          for f in $FICHEROS; do [ -f "tpz/templates/$f" ] || falta="$falta $f"; done
+          if [ -n "$falta" ] || [ "$FALLOS" = true ]; then
+            echo "::error::Alguna plataforma ha fallado.${falta:+ Faltan:$falta.} Lo demas SI esta publicado."
+            echo "::error::Repite solo esa con 'solo' (ej: android)."
+            exit 1
+          fi
