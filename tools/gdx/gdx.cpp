@@ -925,7 +925,7 @@ static void vigilar(const fs::path &juego) {
 		string h;
 		std::error_code ec;
 		auto anotar = [&](const fs::path &p) {
-			h += p.string() + std::to_string(fs::last_write_time(p, ec).time_since_epoch().count());
+			h += p.string() + std::to_string(static_cast<long long>(fs::last_write_time(p, ec).time_since_epoch().count()));
 		};
 		anotar(juego / "game.toml");
 		for (auto &p : fuentes(juego / leer_config(juego).carpeta)) {
