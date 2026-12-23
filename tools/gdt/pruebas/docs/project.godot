@@ -1,0 +1,8 @@
+config_version=5
+[application]
+config/name="d"
+run/main_scene="res://m.tscn"
+[autoload]
+Viejo="*res://viejo.gd"
+[rendering]
+renderer/rendering_method="gl_compatibility"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Compila todos los ejemplos de docs/*.md que empiezan por "// cpp/...", y con un editor
+# comprueba que hacen lo que dice la guía.  Uso: docs.sh <gdt> [editor-de-godot]
+set -euo pipefail
+GDT=$(realpath "$1"); RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T"
+python3 - "$RAIZ"/docs/*.md <<'PY'
+import re, sys
+from pathlib import Path
+n = 0
+for f in sys.argv[1:]:
+    for m in re.finditer(r"^```cpp\n// (cpp/\S+)\n(.*?)^```", Path(f).read_text(encoding="utf-8"), re.M | re.S):
+        p = Path(m[1]); p.parent.mkdir(parents=True, exist_ok=True)
+        if p.exists():
+            sys.exit(f"{f}: {p} está repetido")
+        p.write_text(m[2], encoding="utf-8"); n += 1
+print(f"{n} ejemplos")
+PY
+printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\n' > game.toml
+"$GDT" build
+grep -v '^#' gdt/not_exposed.txt
+[ $# -gt 1 ] || exit 0
+
+GODOT=$(realpath "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
+timeout 60 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null
+timeout 30 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
+[ "$(grep -c '✅' salida.txt)" -ge 13 ] && ! grep -qE '❌|ERROR' salida.txt

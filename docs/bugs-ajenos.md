@@ -1,4 +1,4 @@
-# ERRS.md — bugs de terceros que este pipeline parchea
+# Bugs de terceros que este pipeline parchea
 
 Registro de defectos que **no son de este proyecto** pero que rompen el build, y de los
 parches que aplicamos para sortearlos. Cada entrada dice de quién es el bug, dónde está,

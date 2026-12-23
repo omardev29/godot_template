@@ -41,7 +41,7 @@ lto       = "full"      # "full" | "thin" (compila antes) | "none"
 plataformas = ["windows", "windows-arm64", "linux", "linux-arm64", "macos", "web", "android", "ios"]
 upx = "linux"           # "linux" | "todo" (incluye Windows: dispara antivirus) | "no"
 
-# ─── C++ (ver tools/gdt/README.md) ──────────────────────────────────────────────────
+# ─── C++ (ver docs/cpp.md) ──────────────────────────────────────────────────
 [cpp]
 activo   = true
 carpeta  = "cpp"        # dónde están tus .hpp / .cpp

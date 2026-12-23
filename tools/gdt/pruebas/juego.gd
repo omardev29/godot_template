@@ -15,6 +15,8 @@ func _ready() -> void:
 	var e := $Enemigo
 	ok(e.get("vida") == 40 and e.get("estado") == 0 and e.doble(2) == 4, "la escena guarda sus propiedades")
 	ok($Recarga.valor() > 0 and $Recarga.get_creado() == 1, "_create")
+	$Recarga.doble = 4
+	ok($Recarga.doble == 8, "[[Setter]] declarado despues del campo")
 	ok(ClassDB.instantiate("Jefe").base() == 1, "herencia entre clases propias")
 	ok(_mc().playerName == "Untitled", "valores por defecto")
 	ok(Partida.lista and Partida.puntos == 7, "[[Global]] lista antes que la escena principal")

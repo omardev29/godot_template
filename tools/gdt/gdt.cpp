@@ -308,7 +308,7 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 }
 
 static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, const string &ruta_abs) {
-	std::ostringstream o;
+	std::ostringstream o, props; // las propiedades, al final: su [[Setter]] puede ir después del campo
 	const string C = c.completo();
 	const string fich = F.ruta.generic_string();
 	string donde; // "cpp/x.hpp:12", para gdt/not_exposed.txt
@@ -525,13 +525,13 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 			for (const char *g : { "Category", "Group", "Subgroup" }) {
 				if (at.count(g)) {
 					const string s = comillas(at[g]);
-					o << (string(g) == "Category" ? "\t::godot::ClassDB::add_property_category(get_class_static(), " + s + ");\n"
+					props << (string(g) == "Category" ? "\t::godot::ClassDB::add_property_category(get_class_static(), " + s + ");\n"
 												  : "\t::godot::ClassDB::add_property_" + string(g == string("Group") ? "group" : "subgroup") +
 										"(get_class_static(), " + s + ", \"\");\n");
 				}
 			}
 			for (auto &n : campos) {
-				o << pos << "\tGDT_PROPERTY(" << C << ", " << n << ", " << donde << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
+				props << pos << "\tGDT_PROPERTY(" << C << ", " << n << ", " << donde << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
 			}
 		}
 		k = e + 1;
@@ -546,7 +546,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				" private:";
 	}
 	ed.push_back({ F.t[c.llave].b, F.t[c.llave].b, ins });
-	return "void " + C + "::_bind_methods() {\n" + o.str() + "}\n";
+	return "void " + C + "::_bind_methods() {\n" + o.str() + props.str() + "}\n";
 }
 
 // ─── game.toml: solo la sección [cpp] ────────────────────────────────────────
@@ -1212,7 +1212,7 @@ static void actualizar_herramienta(const string &sha) {
 		return;
 	}
 	if (leer(casa / "gdt.cpp") != fuente) {
-		std::cout << "gdt: hay una versión nueva de gdt. Recompílala como cuando la instalaste (tools/gdt/README.md).\n";
+		std::cout << "gdt: hay una versión nueva de gdt. Recompílala como cuando la instalaste (docs/gdt.md).\n";
 	}
 }
 

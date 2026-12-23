@@ -278,4 +278,4 @@ gh api repos/actions/runner-images/issues --jq '.[] | select(.title|test("deprec
 
 - **Lo que hay dentro de las imágenes Docker**: está en `godot_ci_images/docker/*.Dockerfile`,
   todo con `ARG` de versión explícito.
-- **Los bugs de terceros que el pipeline parchea**: `ERRS.md`.
+- **Los bugs de terceros que el pipeline parchea**: `docs/bugs-ajenos.md`.

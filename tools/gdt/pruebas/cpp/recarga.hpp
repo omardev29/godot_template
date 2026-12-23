@@ -4,6 +4,8 @@ class [[Tool]] Recarga : public Node {
 public:
 	int valor() { return 1; }
 	int expuesto = 5;
+	[[Setter(set_doble)]] int doble = 1; // el metodo va despues, a proposito
+	void set_doble(int v) { doble = v * 2; }
 	[[Storage]] int guardado = 6;
 	void _create() override { creado = 1; }
 	int get_creado() const { return creado; }

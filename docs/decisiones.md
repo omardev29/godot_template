@@ -1,4 +1,4 @@
-# WORKFLOW — Pipeline CI/CD Godot 4.7
+# Pipeline CI/CD Godot 4.7
 
 ## Arquitectura general
 
