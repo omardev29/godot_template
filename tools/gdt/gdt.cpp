@@ -1075,7 +1075,7 @@ static string fijar(const fs::path &juego, const string &sha) {
 		std::smatch m;
 		if (std::regex_search(t, m, USES)) {
 			antes = m[2];
-			escribir(p, std::regex_replace(t, USES, "$1" + sha + "  # " + git("log -1 --format=%cs " + sha)));
+			escribir(p, std::regex_replace(t, USES, "$01" + sha /* $1 + "24..." sería $12 */ + "  # " + git("log -1 --format=%cs " + sha)));
 		}
 	}
 	return antes;

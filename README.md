@@ -15,7 +15,9 @@ godot_template ── workflows, gdt, godot-cpp      (este repo: una sola copia 
    tu-juego ── game.toml ── uses: ────┘
 ```
 
-Los juegos **no copian** los workflows: los llaman. Un arreglo aquí llega a todos.
+Los juegos **llaman** a los workflows de aquí, fijados a un commit. `gdt update` los sube a la última
+versión cuando tú quieras, y `gdt eject` los copia dentro si un juego necesita cambiarlos. Los jobs, los
+logs y los exports son siempre del repositorio del juego.
 
 ---
 
@@ -23,7 +25,7 @@ Los juegos **no copian** los workflows: los llaman. Un arreglo aquí llega a tod
 
 ```bash
 c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o ~/.local/bin/gdt    # una vez en tu PC
-gdt nuevo ../mi-juego && cd ../mi-juego
+gdt new ../mi-juego && cd ../mi-juego
 gdt build          # compila el C++; luego ábrelo con el editor de godot_custom
 ```
 

@@ -95,7 +95,7 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
    - `platform=android target=template_release production=yes lto=full` (**arm64, arm32, x86_64, x86_32**; NDK **derivado de `get_ndk_version()`**; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
    - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **4.0.11**; **solo la variante nothreads**, ver sección 14)
-6. **Publica un Release** (`templates-{version}`) con un `.tpz` (layout oficial: carpeta `templates/` en la raíz del zip) conteniendo todos los templates + `secure_fingerprint.txt`. Antes de empaquetar verifica que las **8 plataformas** compilaron desde el **mismo** árbol parcheado (fingerprints idénticos)
+6. **Publica cada template** en el release `templates-{version}-{hash}` de `godot_custom` (privado), con su fingerprint: `publicar_templates.py`
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
@@ -404,7 +404,7 @@ Funciona con y sin `.gdbuild`, como debe ser.
 
 ### 12. Nombres canónicos de templates (lo que el export plugin espera en Godot 4.6/4.7)
 
-El `.tpz` debe contener estos nombres exactos o el export falla con "template not found":
+Los templates tienen que llamarse exactamente así o el export falla con "template not found":
 
 | Plataforma | Nombre canónico | Notas |
 |---|---|---|
@@ -418,12 +418,9 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 | Android | `android_release.apk` | |
 
 > El job `preflight` verifica estas fórmulas contra el source en cada run: si Godot cambia
-> alguna, el workflow falla en segundos en vez de publicar un `.tpz` que el editor rechaza.
+> alguna, el workflow falla en segundos en vez de publicar templates que el editor rechaza.
 
-El `.tpz` usa el **layout oficial** (todo bajo una carpeta `templates/` en la raíz
-del zip, como los tpz de godotengine.org, así también se puede instalar a mano desde
-el editor) e incluye además `templates/version.txt` y
-`templates/secure_fingerprint.txt` (la verificación editor ↔ templates de `export.yml`).
+Cada uno va en su `<nombre>.template.zip`, junto al fingerprint del árbol del que salió.
 
 ---
 
@@ -488,7 +485,7 @@ se usan dos:
 | `arm-godot-linux-gnueabihf` | **`arm32`** | ⬜ **Raspberry Pi de 32 bits** y SBCs |
 
 Añadirlos es repetir el bloque de build cambiando el prefijo, y el nombre de template
-(`linux_release.x86_32`, `linux_release.arm32`) ya es canónico → entra en el `.tpz` sin
+(`linux_release.x86_32`, `linux_release.arm32`) ya es canónico → entra sin
 inventar nada. **De todo lo que queda, `arm32` es lo único con usuarios reales medibles**
 (Raspberry Pi OS de 32 bits sigue siendo el default en modelos antiguos).
 
@@ -499,7 +496,7 @@ inventar nada. **De todo lo que queda, `arm32` es lo único con usuarios reales 
 Verificado que existe todo lo necesario:
 
 - `arch=rv64` es de primera clase en Godot (`architectures` lo incluye; alias `riscv`, `riscv64`)
-- El nombre de template sale **canónico**: `linux_release.rv64` → entra en el `.tpz` sin
+- El nombre de template sale **canónico**: `linux_release.rv64` → entra sin
   inventar nada
 - `gcc-riscv64-linux-gnu` y `g++-riscv64-linux-gnu` están en los repos de Ubuntu (verificado)
 - **Se puede TESTEAR**: `qemu-user-static` ejecuta binarios rv64 sobre x86 en modo usuario
@@ -573,9 +570,9 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 1. **Resuelve configuración** (`resolve-config`) — Determina `CUSTOM_REPO`, `GODOT_VERSION`,
    la versión del juego (del tag) y **genera la matriz dinámicamente** según `export_presets`
 2. **Descarga el editor custom** — Desde el release `engine-{version}` de `godot_custom`
-3. **Descarga los templates custom** — Desde el release `templates-{version}` del proyecto (o fallback a godot_custom) y los instala en `export_templates/{version}` con los nombres canónicos
+3. **Descarga los templates custom** — Desde el release `templates-{version}-{hash}` de `godot_custom` y los instala en `export_templates/{version}` con los nombres canónicos
 4. **Verifica el fingerprint de Godot Secure** — compara `godot-secure-fingerprint.txt`
-   (asset del release del engine) con `secure_fingerprint.txt` (del `.tpz`). Si no
+   (asset del release del engine) con `secure_fingerprint.txt` (del `.template.zip`). Si no
    coinciden, **falla antes de exportar**: editor y templates saldrían de árboles
    parcheados distintos y el juego no arrancaría
 5. **Configura el keystore Android** (solo preset Android) — con los secrets
@@ -665,7 +662,7 @@ Por eso la arquitectura es:
   parcheados y lo publica como `SECURE_FINGERPRINT.txt` (dentro del tarball) y
   `godot-secure-fingerprint.txt` (asset del release `engine-*`).
   `build_templates.yml` lo exige, comprueba que las 8 plataformas usaron el MISMO
-  árbol y lo incluye en el `.tpz`; `export.yml` compara editor vs templates y falla
+  árbol y lo incluye con cada template; `export.yml` compara editor vs templates y falla
   **antes de exportar** si difieren (p. ej. tras re-ejecutar `build_engine.yml` sin
   re-ejecutar `build_templates.yml`, que invalida los templates publicados).
 - Ambos workflows **verifican los marcadores reales** en vez del exit code:
