@@ -72,7 +72,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Lint workflows
@@ -99,23 +98,21 @@ jobs:
       - name: Comprobar que existen los templates de esta configuracion
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ steps.cfg.outputs.custom_repo }}
           TAG: ${{ steps.cfg.outputs.templates_tag }}
           FICHEROS: ${{ steps.cfg.outputs.templates_ficheros }}
         run: |
           set -euo pipefail
-          CONTIENE=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .body 2>/dev/null) || {
-            echo "::error::No hay templates para la configuracion actual de game.toml ($TAG)."
-            echo "::error::Lanza 'Build Export Templates' y repite el export. Pasa la primera"
-            echo "::error::vez y cada vez que cambias [godot], [build] o activas [cpp]."
-            exit 1; }
-          for f in $FICHEROS; do
-            grep -qwF -- "$f" <<< "$CONTIENE" || {
-              echo "::error::$TAG existe, pero le falta $f."
-              echo "::error::Lanza 'Build Export Templates' con esa plataforma en 'solo'."
-              exit 1; }
-          done
+          HAY=$(gh api "repos/$CUSTOM_REPO/releases/tags/$TAG" --jq '.assets[].name' 2>/dev/null || true)
+          falta=""
+          for f in $FICHEROS; do grep -qxF -- "$f.template.zip" <<< "$HAY" || falta="$falta $f"; done
+          if [ -n "$falta" ]; then
+            echo "::error::Faltan templates para la configuracion actual de game.toml ($TAG):$falta"
+            echo "::error::Lanza 'Build Export Templates' (con 'solo' si falta una plataforma) y repite."
+            echo "::error::Si ya lo hiciste, revisa que GODOT_CUSTOM_TOKEN existe y puede leer $CUSTOM_REPO."
+            exit 1
+          fi
           echo "✅ $TAG"
 
   # C++ del juego: una libreria por plataforma, mas la de debug para el editor que exporta.
@@ -183,7 +180,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Librerias de C++
@@ -251,175 +247,43 @@ jobs:
           echo "::error::Si usas un PAT, comprueba que tiene permiso de lectura sobre ese repo."
           exit 1
 
-      - name: Download export templates with Godot Secure
-        id: download_templates
-        continue-on-error: true
+      # Del repo privado, solo los de esta plataforma. Cada .zip trae el fingerprint del arbol
+      # del que salio: si no es el del editor, el juego exportado no arrancaria.
+      - name: Instalar los templates de esta plataforma
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          # ⚠️ El PAT sirve para godot_custom, NO para este repo.
-          #
-          # Los templates de ESTE repositorio se bajan con GITHUB_TOKEN, que siempre
-          # tiene lectura sobre su propio repo. Usar el PAT ahi funcionaba solo por
-          # accidente: mientras el repo fue PUBLICO, cualquier token leia su release.
-          # Al pasarlo a privado, el PAT (que esta pensado para godot_custom) dejo de
-          # tener acceso y los 11 exports fallaron a la vez con
-          #   "No se encontraron los export templates con Godot Secure"
-          # que apunta a build_templates.yml y NO a un problema de permisos.
-          OWN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OWN_REPO: ${{ github.repository }}
-          TPL_TAG: ${{ needs.resolve-config.outputs.templates_tag }}
-          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
-          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
-          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
           CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
           GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
-        run: |
-          ver="$GODOT_VER"                                          # e.g. 4.7-stable
-          ver_dir="${ver//-/.}"                                     # Godot espera 4.7.stable, no 4.7-stable
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            tpl_dir="$HOME/Library/Application Support/Godot/export_templates/$ver_dir"
-          else
-            tpl_dir="$HOME/.local/share/godot/export_templates/$ver_dir"
-          fi
-          mkdir -p "$tpl_dir"
-
-          src=""
-          if GH_TOKEN="$OWN_TOKEN" gh release download "$TPL_TAG" --repo "$OWN_REPO" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
-            src="tpl-release"; echo "Templates: $OWN_REPO $TPL_TAG"
-          fi
-
-          if [ -z "$src" ]; then
-            echo "status=missing" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          mkdir -p tpl-extracted
-          if ! unzip -o "$src"/*.tpz -d tpl-extracted; then
-            echo "WARNING: no se pudo extraer el .tpz"
-            echo "status=missing" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # El tpz contiene los nombres canónicos que espera Godot 4.7
-          # (linux_release.x86_64, windows_release_x86_64.exe, macos.zip, ios.zip,
-          # web_release.zip, web_nothreads_release.zip, android_release.apk)
-          # NO se usa `shopt -s globstar` + `**`: macOS trae bash 3.2 (de 2007, por el
-          # cambio de licencia a GPLv3) y globstar es de bash 4.0. En los runners de
-          # macOS el paso moria con
-          #   shopt: globstar: invalid shell option name
-          # y se llevaba por delante los exports de macOS y de iOS.
-          # `find` recorre igual de recursivo y funciona en los tres sistemas.
-          # El bucle lee de un `while read` alimentado por find para no depender de
-          # como el shell divide palabras si algun nombre llevara espacios.
-          find tpl-extracted -type f -print | while IFS= read -r f; do
-            case "$(basename "$f")" in
-              linux_release.x86_64)                cp "$f" "$tpl_dir/linux_release.x86_64" ;;
-              linux_release.arm64)                 cp "$f" "$tpl_dir/linux_release.arm64" ;;
-              windows_release_x86_64.exe)          cp "$f" "$tpl_dir/windows_release_x86_64.exe" ;;
-              windows_release_x86_64_console.exe)  cp "$f" "$tpl_dir/windows_release_x86_64_console.exe" ;;
-              windows_release_arm64.exe)           cp "$f" "$tpl_dir/windows_release_arm64.exe" ;;
-              windows_release_arm64_console.exe)   cp "$f" "$tpl_dir/windows_release_arm64_console.exe" ;;
-              web_release.zip)                     cp "$f" "$tpl_dir/web_release.zip" ;;
-              web_nothreads_release.zip)           cp "$f" "$tpl_dir/web_nothreads_release.zip" ;;
-              web_dlink_nothreads_release.zip)     cp "$f" "$tpl_dir/web_dlink_nothreads_release.zip" ;;
-              macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
-              ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
-              android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
-              # Necesario para el AAB: use_gradle_build=true exige instalar el build
-              # template en el proyecto, y esto es de donde sale
-              # (export_template_manager.cpp:484 lo lista como fichero esperado).
-              # Sin esta rama caia en *) y se ignoraba con un WARNING que nadie leia:
-              # estaba en el .tpz pero nunca llegaba al directorio de templates.
-              android_source.zip)                  cp "$f" "$tpl_dir/android_source.zip" ;;
-              secure_fingerprint.txt)              cp "$f" tpz_secure_fingerprint.txt ;;
-              version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
-              # ::warning:: y no un echo pelado: asi SALE EN LA INTERFAZ como anotacion
-              # del run. Con un WARNING de texto plano el aviso se queda enterrado entre
-              # miles de lineas de log -- y eso es justo lo que paso con android_source.zip,
-              # que llevaba dos runs avisando de que se estaba ignorando sin que nadie lo
-              # viera. Un fichero desconocido en el .tpz significa que el productor y el
-              # consumidor se han desincronizado.
-              *)                                   echo "::warning::El .tpz trae un fichero que este paso no sabe instalar: $(basename "$f"). Si hace falta, anade su rama al case." ;;
-            esac
-          done
-
-          # Verifica que realmente se instaló al menos un template
-          installed=$(ls -A "$tpl_dir" | grep -vx "version.txt" || true)
-          if [ -z "$installed" ]; then
-            echo "WARNING: el .tpz no contenía templates utilizables"
-            echo "status=missing" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Godot identifica los templates instalados por esta cadena de version.
-          echo "$ver_dir" > "$tpl_dir/version.txt"
-
-          # Lo necesita el paso "Install Android build template".
-          echo "GODOT_TPL_DIR=$tpl_dir" >> "$GITHUB_ENV"
-
-          echo "status=ok" >> "$GITHUB_OUTPUT"
-          echo "Templates instalados en $tpl_dir:"
-          ls -la "$tpl_dir"
-
-      - name: Fail if templates not found
-        if: steps.download_templates.outputs.status != 'ok'
-        shell: bash
-        run: |
-          echo "::error::No se encontraron los export templates con Godot Secure."
-          echo "::error::Dos causas posibles, y conviene descartarlas en este orden:"
-          echo "::error::  1) PERMISOS. Comprueba que existe el release 'templates-*' en"
-          echo "::error::     este repo: gh release list. Si esta ahi, es que el token no"
-          echo "::error::     puede leerlo -- pasa al hacer el repo PRIVADO si la descarga"
-          echo "::error::     usa el PAT de godot_custom en vez de GITHUB_TOKEN."
-          echo "::error::  2) NO EXISTE. Ejecuta build_templates.yml para compilarlos."
-          exit 1
-
-      # INVARIANTE CRÍTICA: los magic headers de Godot Secure son aleatorios por
-      # ejecución de build_engine.yml. Si se re-ejecutó build_engine sin re-ejecutar
-      # build_templates, editor y templates salen de árboles DISTINTOS y el juego
-      # exportado no arrancaría (y nada lo detectaría hasta runtime). Aquí se
-      # comparan los fingerprints de ambos releases y se falla ANTES de exportar.
-      - name: Verify Godot Secure fingerprint (editor vs templates)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
-          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
-          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
-          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+          FICHEROS: ${{ matrix.templates }}
         run: |
           set -euo pipefail
-          ver="$GODOT_VER"
-          repo="$CUSTOM_REPO"
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
+          V="${GODOT_VER//-/.}"            # Godot espera 4.7.stable, no 4.7-stable
+          DIR="$HOME/.local/share/godot/export_templates/$V"
+          [ "$RUNNER_OS" != macOS ] || DIR="$HOME/Library/Application Support/Godot/export_templates/$V"
+          mkdir -p "$DIR"
 
-          if ! gh release download "engine-$ver" --repo "$repo" \
-               --pattern "godot-secure-fingerprint.txt" --output engine_secure_fingerprint.txt 2>/dev/null; then
-            echo "::error::El release engine-$ver de $repo no tiene godot-secure-fingerprint.txt."
-            echo "::error::Es anterior al mecanismo de verificación: re-ejecuta build_engine.yml y después build_templates.yml."
-            exit 1
-          fi
-          if [ ! -f tpz_secure_fingerprint.txt ]; then
-            echo "::error::El .tpz de templates no contiene secure_fingerprint.txt (templates antiguos)."
-            echo "::error::Re-ejecuta build_templates.yml contra el engine actual."
-            exit 1
-          fi
+          retry gh release download "engine-$GODOT_VER" --repo "$CUSTOM_REPO" \
+            --pattern godot-secure-fingerprint.txt --output editor.fp --clobber
+          for f in $FICHEROS; do
+            retry gh release download "$TAG" --repo "$CUSTOM_REPO" \
+              --pattern "$f.template.zip" --output template.zip --clobber
+            unzip -q -o template.zip -d "$DIR"
+            E=$(tr -d '[:space:]' < editor.fp); T=$(tr -d '[:space:]' < "$DIR/secure_fingerprint.txt")
+            if [ "$E" != "$T" ]; then
+              echo "::error::$f no sale del mismo arbol que el editor: el juego NO arrancaria."
+              echo "::error::Causa tipica: se relanzo build_engine.yml. Vuelve a compilar los templates."
+              exit 1
+            fi
+          done
+          rm -f editor.fp template.zip
+          echo "$V" > "$DIR/version.txt"
+          # Lo necesita el paso "Install Android build template".
+          echo "GODOT_TPL_DIR=$DIR" >> "$GITHUB_ENV"
+          ls -la "$DIR"
 
-          efp=$(tr -d '[:space:]' < engine_secure_fingerprint.txt)
-          tfp=$(tr -d '[:space:]' < tpz_secure_fingerprint.txt)
-          if [ "$efp" != "$tfp" ]; then
-            echo "::error::Fingerprint del editor ($efp) != fingerprint de los templates ($tfp)."
-            echo "::error::Editor y templates provienen de árboles Godot Secure DISTINTOS: el juego exportado NO arrancaría."
-            echo "::error::Causa típica: se re-ejecutó build_engine.yml después de compilar los templates."
-            echo "::error::Solución: re-ejecuta build_templates.yml y vuelve a lanzar este export."
-            exit 1
-          fi
-          echo "Fingerprint OK: editor y templates provienen del mismo árbol parcheado ($efp)"
-
-      # Los runners ubuntu-24.04 traen Android SDK + Java preinstalados.
-      # El editor lee ANDROID_HOME/JAVA_HOME como defaults de
-      # export/android/android_sdk_path y export/android/java_sdk_path.
       - name: Verify Android SDK (Android only)
         # startsWith y no ==: hay DOS presets de Android (APK y AAB) y los dos
         # necesitan el SDK. Con `== 'Android'` la leg del AAB se saltaba este paso
@@ -514,7 +378,7 @@ jobs:
           SRC="${GODOT_TPL_DIR}/android_source.zip"
           if [ ! -f "$SRC" ]; then
             echo "::error::No existe $SRC en los export templates."
-            echo "::error::El .tpz se genero sin android_source.zip: hay que reconstruir"
+            echo "::error::Falta android_source.zip: hay que reconstruir"
             echo "::error::los templates con build_templates.yml antes de exportar AAB."
             exit 1
           fi
@@ -782,3 +646,23 @@ jobs:
       play: ${{ needs.resolve-config.outputs.play }}
       android_package: ${{ needs.resolve-config.outputs.android_package }}
     secrets: inherit
+
+  # En un repo publico los artifacts los descarga cualquiera con cuenta de GitHub, y los juegos
+  # llevan dentro el motor con las claves. En uno privado se quedan los dias de retencion.
+  limpiar:
+    name: Borrar los exports (repo publico)
+    needs: [resolve-config, export-game, test-exports, deploy-web, deploy]
+    if: always() && !github.event.repository.private
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Borrar artifacts de juegos
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | test("^(game|smoke)-")) | .id' |
+          while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" && echo "borrado $id"; done

@@ -453,7 +453,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       # continue-on-error + skip: la matriz tiene 4 legs cableados, pero export.yml
@@ -847,7 +846,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download web artifact

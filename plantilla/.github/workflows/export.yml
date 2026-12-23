@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-      actions: read
+      actions: write    # solo se usa si el repo es publico: borrar los exports al acabar
       pages: write
       id-token: write
     with:

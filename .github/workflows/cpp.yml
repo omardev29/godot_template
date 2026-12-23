@@ -36,7 +36,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Leer game.toml
@@ -76,7 +75,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: CMake y Ninja

@@ -1,7 +1,7 @@
 name: Build Export Templates (Godot Secure + Custom.py)
 
 # Qué se compila lo dice game.toml. `solo` sirve para añadir una plataforma o repetir la que
-# falló: se suma a los templates ya publicados de esa misma configuración.
+# falló: las demás ya publicadas se quedan como están.
 on:
   workflow_dispatch:
     inputs:
@@ -18,11 +18,7 @@ on:
         type: string
         default: ''
 
-# Allowlist explicita a nivel de workflow: lo que no se declara queda en 'none'.
-# Sin esto, los 12 jobs heredan el default del REPO, que en repos creados hace tiempo
-# suele ser "read and write" -> doce jobs de compilacion con permiso de escritura sobre
-# el contenido sin necesitarlo. Solo create-release necesita mas, y lo declara a nivel
-# de job (contents: write), que PISA a este de forma aditiva-por-job, no acumulativa.
+# Nadie escribe en ESTE repo: los templates van al privado, con GODOT_CUSTOM_TOKEN.
 permissions:
   contents: read
   # Imprescindible desde que el paquete GHCR es PRIVADO: los 3 jobs en contenedor
@@ -82,7 +78,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Lint workflows
@@ -100,6 +95,25 @@ jobs:
           python3 .gdci/.github/scripts/config.py validar
           python3 .gdci/.github/scripts/config.py salidas | tee -a "$GITHUB_OUTPUT"
           python3 .gdci/.github/scripts/config.py perfil
+
+      # Antes de compilar, y no despues: aqui se ve en segundos si el token puede escribir.
+      - name: Preparar el release en el repo privado
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ steps.cfg.outputs.custom_repo }}
+          TAG: ${{ steps.cfg.outputs.templates_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$CUSTOM_REPO" --jq .private)" != true ]; then
+            echo "::error::$CUSTOM_REPO no es privado, o el token no lo ve. Ahi van las claves de Godot Secure."
+            exit 1
+          fi
+          gh api "repos/$CUSTOM_REPO/releases/tags/$TAG" --silent 2>/dev/null \
+            || gh release create "$TAG" --repo "$CUSTOM_REPO" --latest=false --title "$TAG" \
+                 --notes "Export templates para esta configuracion de game.toml. Los publica godot_template." \
+            || { echo "::error::GODOT_CUSTOM_TOKEN necesita 'Contents: Read and write' sobre $CUSTOM_REPO."; exit 1; }
+          gh release upload "$TAG" --repo "$CUSTOM_REPO" --clobber game.toml
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
@@ -356,7 +370,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -503,15 +516,15 @@ jobs:
           fi
           echo "OK: los $NCHECKED binarios inspeccionados estan dentro de glibc $CEIL"
 
-      - name: Upload Linux Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-linux
-          path: |
-            godot/bin/godot.linuxbsd.template*
-            godot/bin/secure_fingerprint.txt
-            !godot/bin/*.debugsymbols
+      - name: Publicar en el repo privado del motor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot
 
   build-templates-windows:
     name: Windows Templates
@@ -537,7 +550,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -684,14 +696,15 @@ jobs:
             num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
-      - name: Upload Windows Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-windows
-          path: |
-            godot\bin\godot.windows.template*.exe
-            godot\bin\secure_fingerprint.txt
+      - name: Publicar en el repo privado del motor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot
 
   build-templates-macos:
     name: macOS Templates
@@ -718,7 +731,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -860,14 +872,15 @@ jobs:
           ls -la macos.zip
         shell: bash
 
-      - name: Upload macOS Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-macos
-          path: |
-            godot/macos.zip
-            godot/bin/secure_fingerprint.txt
+      - name: Publicar en el repo privado del motor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot
 
   build-templates-android:
     name: Android Templates
@@ -937,7 +950,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -1042,15 +1054,15 @@ jobs:
           test -f bin/android_source.zip \
             || { echo "::error::No se genero android_source.zip; sin el no hay AAB."; exit 1; }
 
-      - name: Upload Android Templates (APK + gradle source)
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-android
-          path: |
-            godot/bin/android_release.apk
-            godot/bin/android_source.zip
-            godot/bin/secure_fingerprint.txt
+      - name: Publicar en el repo privado del motor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot
 
   build-templates-ios:
     name: iOS Templates
@@ -1077,7 +1089,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -1242,14 +1253,15 @@ jobs:
           ls -la ios.zip
         shell: bash
 
-      - name: Upload iOS Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-ios
-          path: |
-            godot/ios.zip
-            godot/bin/secure_fingerprint.txt
+      - name: Publicar en el repo privado del motor
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          TAG: ${{ needs.resolve-config.outputs.templates_tag }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot
 
   build-templates-web:
     name: Web Templates (WASM)
@@ -1315,7 +1327,6 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
           persist-credentials: false
 
       - name: Download patched Godot source (engine release)
@@ -1475,168 +1486,12 @@ jobs:
             unzip -l "$z" | awk 'NR>3 && $4 != "" {printf "  %10.1f KB  %s\n", $1/1024, $4}' | sort -rn | head -8
           done
 
-      - name: Upload Web Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-web
-          path: |
-            godot/bin/godot.web.template_release.wasm32*.zip
-            godot/bin/secure_fingerprint.txt
-
-  create-release:
-    name: Publish Templates Release
-    # Tambien si alguna plataforma falla: se publica lo que haya salido bien, y el ultimo paso
-    # deja el run en rojo. Asi se repite solo esa, y no horas de compilacion de las demas.
-    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
-    needs:
-      - resolve-config
-      - preflight
-      - build-templates-linux
-      - build-templates-windows
-      - build-templates-macos
-      - build-templates-android
-      - build-templates-ios
-      - build-templates-web
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Templates ya publicados de esta configuracion
+      - name: Publicar en el repo privado del motor
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
+          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
-          mkdir -p previo
-          if gh release download "$TAG" --repo "$REPO" --pattern '*.tpz' --output previo.tpz 2>/dev/null; then
-            unzip -q previo.tpz -d previo && rm previo.tpz && ls previo/templates
-          else
-            echo "Ninguno: es la primera vez."
-          fi
-
-      - name: Download all template artifacts
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
-        with:
-          pattern: templates-*
-
-      - name: Package templates into .tpz format
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Layout oficial de los .tpz de Godot: carpeta templates/ en la raíz del
-          # zip (así el .tpz también se puede instalar a mano desde el editor).
-          mkdir -p tpz/templates
-
-          echo "=== Binarios/zips disponibles ==="
-          find . -type f \( -name "godot.*.template*" -o -name "macos.zip" -o -name "ios.zip" -o -name "*.apk" -o -name "secure_fingerprint.txt" \) ! -path "./tpz/*" ! -path "./previo/*" | sort
-
-          echo "=== Verificación fingerprint Godot Secure (mismo árbol en TODOS los jobs) ==="
-          # Cada job de plataforma sube el fingerprint del tarball desde el que
-          # compiló. Si build_engine.yml se re-ejecutó a mitad de este run, algún
-          # job habrá descargado OTRO árbol (magic headers distintos) → abortar.
-          nfp=$(find templates-* -type f -name "secure_fingerprint.txt" 2>/dev/null | wc -l)
-          [ "$nfp" -gt 0 ] || { echo "::error::No ha salido bien ninguna plataforma."; exit 1; }
-          # OJO: NO usar `-exec cat {} +`. cat concatena sin separador, asi que si
-          # SECURE_FINGERPRINT.txt no termina en salto de linea los N ficheros se
-          # pegan en UNA linea, sort -u devuelve 1 y la comprobacion pasa aunque los
-          # fingerprints sean DISTINTOS. Es un fallo en abierto en el chequeo que
-          # existe para impedir publicar templates incompatibles con el editor.
-          # Leyendo fichero a fichero y normalizando espacios, eso no puede pasar.
-          uniq_fp=$(while IFS= read -r fp; do
-                      tr -d '[:space:]' < "$fp"; echo
-                    done < <(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" ! -path "./previo/*") | sort -u)
-          if [ -z "$uniq_fp" ] || [ "$(echo "$uniq_fp" | wc -l)" -ne 1 ]; then
-            echo "::error::Fingerprints de Godot Secure inconsistentes entre plataformas:"
-            echo "$uniq_fp"
-            echo "::error::Algún job compiló desde OTRO árbol parcheado (¿se re-ejecutó build_engine.yml"
-            echo "::error::mientras corría este workflow?). Re-ejecuta este workflow completo."
-            exit 1
-          fi
-          echo "Fingerprint único en los $nfp jobs: $uniq_fp"
-
-          # Se parte de lo ya publicado, salvo que venga de OTRO editor (otras claves).
-          if [ -f previo/templates/secure_fingerprint.txt ]; then
-            if [ "$(tr -d '[:space:]' < previo/templates/secure_fingerprint.txt)" = "$uniq_fp" ]; then
-              cp previo/templates/* tpz/templates/
-            else
-              echo "::warning::El editor es nuevo: se descartan los templates anteriores."
-            fi
-          fi
-
-          # Copia el primer match de find a un nombre canónico del .tpz
-          cp_first() {
-            local dest="$1"; shift
-            local src
-            src=$(find . -type f "$@" ! -path "./tpz/*" ! -path "./previo/*" -print -quit)
-            if [ -n "$src" ]; then
-              cp "$src" "$dest"
-              echo "  OK  $(basename "$dest")  <=  $src"
-            else
-              echo "  MISS  $(basename "$dest")"
-            fi
-          }
-
-          echo "=== Renombrando a nombres canónicos ==="
-          # Con use_llvm los binarios llevan sufijo .llvm — el glob lo absorbe
-          cp_first tpz/templates/linux_release.x86_64                -name "godot.linuxbsd.template_release.x86_64*" ! -name "*.debugsymbols"
-          cp_first tpz/templates/linux_release.arm64                 -name "godot.linuxbsd.template_release.arm64*" ! -name "*.debugsymbols"
-          cp_first tpz/templates/windows_release_x86_64.exe          -name "godot.windows.template_release.x86_64*.exe" ! -name "*.console.*" ! -name "*.pdb"
-          cp_first tpz/templates/windows_release_x86_64_console.exe  -name "godot.windows.template_release.x86_64*.console.exe"
-          cp_first tpz/templates/windows_release_arm64.exe           -name "godot.windows.template_release.arm64*.exe" ! -name "*.console.*" ! -name "*.pdb"
-          cp_first tpz/templates/windows_release_arm64_console.exe   -name "godot.windows.template_release.arm64*.console.exe"
-          # Con glob, igual que el resto: el upload usa wasm32*.zip, asi que si Godot
-          # anadiera cualquier sufijo este copy fallaria en silencio y el run entero
-          # (~8 h de compilacion) moriria en la comprobacion `required` del final.
-          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32*.nothreads.zip" ! -name "*.dlink.*"
-          cp_first tpz/templates/web_dlink_nothreads_release.zip     -name "godot.web.template_release.wasm32*.nothreads*.zip" -name "*.dlink*"
-          cp_first tpz/templates/macos.zip                           -name "macos.zip"
-          cp_first tpz/templates/ios.zip                             -name "ios.zip"
-          cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
-          # Necesario para use_gradle_build=true, que a su vez exige el AAB
-          # (export_plugin.cpp:2116). export_template_manager.cpp:484 declara los tres
-          # ficheros que el editor espera encontrar para Android.
-          cp_first tpz/templates/android_source.zip                  -name "android_source.zip"
-          cp_first tpz/templates/secure_fingerprint.txt              -name "secure_fingerprint.txt"
-
-          echo "=== Archivos en tpz/templates/ ==="
-          ls -la tpz/templates/
-
-          echo "${GODOT_VERSION//-/.}" > tpz/templates/version.txt
-          ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
-          # export.yml lee esta lista del cuerpo del release para saber si falta algo.
-          echo "CONTIENE=$(cd tpz/templates && echo *)" >> "$GITHUB_ENV"
-
-      - name: Create Templates Release
-        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228  # v3.0.2
-        with:
-          # El hash identifica la configuración: cambiar game.toml no machaca los templates
-          # anteriores, y export.yml sabe exactamente cuáles necesita.
-          tag_name: ${{ needs.resolve-config.outputs.templates_tag }}
-          name: "Templates ${{ needs.resolve-config.outputs.godot_version }} · ${{ needs.resolve-config.outputs.config_hash }}"
-          body: |
-            Export templates con Godot Secure, compilados según `game.toml`
-            (configuración `${{ needs.resolve-config.outputs.config_hash }}`).
-
-            Contiene: ${{ env.CONTIENE }}
-
-            Linux usa el toolchain buildroot oficial de Godot (glibc 2.34): Ubuntu 22.04+,
-            Debian 12+, RHEL 9+. `export.yml` comprueba con `secure_fingerprint.txt` que
-            salen del mismo árbol que el editor.
-          files: Godot_${{ needs.resolve-config.outputs.godot_version }}_export_templates.tpz
-          draft: false
-
-      - name: ¿Ha faltado algo?
-        shell: bash
-        env:
-          FICHEROS: ${{ needs.resolve-config.outputs.templates_ficheros }}
-          FALLOS: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        run: |
-          falta=""
-          for f in $FICHEROS; do [ -f "tpz/templates/$f" ] || falta="$falta $f"; done
-          if [ -n "$falta" ] || [ "$FALLOS" = true ]; then
-            echo "::error::Alguna plataforma ha fallado.${falta:+ Faltan:$falta.} Lo demas SI esta publicado."
-            echo "::error::Repite solo esa con 'solo' (ej: android)."
-            exit 1
-          fi
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/publicar_templates.py godot

@@ -30,7 +30,7 @@ REVISION = 1
 
 # id en game.toml -> todo lo que el pipeline sabe de esa plataforma.
 #   job      job de build_templates.yml que produce su template
-#   fichero  nombre canonico del template dentro del .tpz
+#   fichero  nombre con el que Godot busca su template
 #   humo     tiene test de arranque, asi que se exporta tambien el build de humo
 #   cpp      objetivos de gdx cuya libreria necesita
 PLATAFORMAS = {
@@ -437,6 +437,13 @@ def texto(f):
     return t
 
 
+def ficheros(cfg, p):
+    """Templates que Godot busca para exportar esa plataforma."""
+    if p == "web" and web_dlink(cfg):
+        return ["web_dlink_nothreads_release.zip"]
+    return [PLATAFORMAS[p]["fichero"]] + (["android_release.apk"] if p == "android-aab" else [])
+
+
 def cpp_matriz(ids, img):
     """Un leg por libreria. La de debug del sistema que exporta hace falta siempre: la carga
     el EDITOR, y sin ella no conoce tus clases al convertir las escenas."""
@@ -476,7 +483,7 @@ def salidas(cfg, proj, proyecto):
     for p in ids:
         d = PLATAFORMAS[p]
         mac = p in EN_MAC
-        leg = dict(id=p, name=d["preset"], preset=d["preset"], os="macos-15" if mac else "ubuntu-24.04",
+        leg = dict(id=p, templates=" ".join(ficheros(cfg, p)), name=d["preset"], preset=d["preset"], os="macos-15" if mac else "ubuntu-24.04",
                    container="" if mac else img, artifact_name=d["art"], output=d["salida"], smoke=False,
                    godot_bin="godot.macos.editor.universal" if mac else "godot.linuxbsd.editor.x86_64")
         legs.append(leg)
@@ -485,8 +492,7 @@ def salidas(cfg, proj, proyecto):
                                    artifact_name=d["art"].replace("game-", "smoke-"),
                                    output=d["salida"].replace("game-", "smoke-")))
     jobs = {PLATAFORMAS[p]["job"] for p in ids}
-    fich = [("web_dlink_nothreads_release.zip" if p == "web" and web_dlink(cfg) else PLATAFORMAS[p]["fichero"])
-            for p in ids]
+    fich = {f for p in ids for f in ficheros(cfg, p)}
     h = hash_config(cfg, proj, proyecto)
     v = cfg["godot"]["version"]
     out = {
@@ -495,7 +501,7 @@ def salidas(cfg, proj, proyecto):
         "version": ver,
         "config_hash": h,
         "templates_tag": f"templates-{v}-{h}",
-        "templates_ficheros": " ".join(sorted(set(fich))),
+        "templates_ficheros": " ".join(sorted(fich)),
         "templates_jobs": json.dumps(sorted(jobs)),
         "matrix": json.dumps({"include": legs}),
         "plataformas": json.dumps(ids),
