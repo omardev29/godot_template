@@ -1,6 +1,6 @@
 #!/bin/sh
 # patch-godot-source.sh — parches al source de Godot que hacen falta en CUALQUIER
-# plataforma. Los especificos de BSD viven en patch-bsd-source.sh.
+# plataforma. Si anades o cambias uno, sube REVISION en config.py.
 #
 # POSIX sh a proposito: lo llama la composite action, que corre tanto en runners
 # Linux dentro de contenedor como en macOS.

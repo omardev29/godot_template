@@ -95,8 +95,13 @@ RX_LLAMADA = re.compile(
 # Argumento que es UNA sola cadena literal y nada mas (admite el 2o parametro de load()).
 RX_LITERAL_PURO = re.compile(r'^"[^"]*"\s*(?:,.*)?$')
 
-# Fichero donde el proyecto declara las clases que resuelve dinamicamente.
-ALLOWLIST = ".github/tests/classes_used.txt"
+# Donde el proyecto declara las clases que resuelve dinamicamente.
+ALLOWLIST = "[build] clases_dinamicas"
+
+# En C++ una clase se usa por su nombre, y godot-cpp la busca en ClassDB igual que
+# GDScript. No hace falta entender el codigo: cualquier identificador cuenta.
+RX_CPP = re.compile(r'\b[A-Z][A-Za-z0-9]+\b')
+RX_CPP_COMENTARIO = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
 
 # Carpetas que NO influyen en el perfil de compilacion.
 #   .godot -> cache del editor
@@ -105,7 +110,9 @@ ALLOWLIST = ".github/tests/classes_used.txt"
 #              puede romper el juego exportado. Ademas el barrido hace cargas dinamicas
 #              por definicion, y contarlas seria pedir una allowlist para el propio test.
 #   _ci     -> los smoke tests, que SI se exportan pero solo en el preset "Smoke".
-IGNORADAS = {".godot", ".github", "_ci"}
+#   gdx     -> copias generadas del C++ del juego.
+#   tools, plantilla -> godot_template cuando se prueba a si mismo.
+IGNORADAS = {".godot", ".github", ".gdci", "_ci", "gdx", "tools", "plantilla"}
 
 
 def ignorado(f: Path, root: Path) -> bool:
@@ -139,6 +146,11 @@ def clases_usadas(root: Path):
         for rx in (RX_EXTENDS, RX_NEW, RX_HINT, RX_CLASSDB_LIT, RX_AS_CAST, RX_IS):
             for c in rx.findall(txt):
                 usadas.setdefault(c, set()).add(f)
+    for pat in ("*.hpp", "*.h", "*.cpp"):
+        for f in root.rglob(pat):
+            if not ignorado(f, root):
+                for c in RX_CPP.findall(RX_CPP_COMENTARIO.sub(" ", f.read_text(errors="replace"))):
+                    usadas.setdefault(c, set()).add(f)
     return usadas
 
 
@@ -171,19 +183,6 @@ def usos_dinamicos(root: Path):
     return hallazgos
 
 
-def leer_allowlist(root: Path):
-    """Clases que el proyecto declara resolver dinamicamente, una por linea."""
-    f = root / ALLOWLIST
-    if not f.is_file():
-        return None
-    clases = set()
-    for linea in f.read_text(errors="replace").splitlines():
-        linea = linea.split("#", 1)[0].strip()
-        if linea:
-            clases.add(linea)
-    return clases
-
-
 # Renderers que necesitan RenderingDevice. main/main.cpp:2485-2488:
 #     #ifdef RD_ENABLED
 #         renderer_hints = "forward_plus,mobile";
@@ -204,7 +203,7 @@ BACKENDS_RD = {
 }
 # Plataformas que se quedan SIN RenderingDevice segun que backends queden activos.
 COBERTURA = {
-    "vulkan": {"Linux", "Windows", "Android", "macOS", "iOS", "BSD"},
+    "vulkan": {"Linux", "Windows", "Android", "macOS", "iOS"},
     "metal": {"macOS", "iOS"},
     "d3d12": {"Windows"},
 }
@@ -218,20 +217,13 @@ RX_RENDER = re.compile(r'^renderer/rendering_method(\.([A-Za-z0-9_]+))?\s*=\s*"(
 RX_CUSTOM_PY = re.compile(r'^\s*([a-z_0-9]+)\s*=\s*"(yes|no|true|false)"', re.M | re.I)
 
 
-def backends_apagados_en_custom_py(root: Path):
-    """Backends de RenderingDevice puestos a "no" en custom.py."""
-    f = root / "custom.py"
-    if not f.is_file():
-        return set()
-    apagados = set()
-    for m in RX_CUSTOM_PY.finditer(f.read_text(errors="replace")):
-        clave, valor = m.group(1).lower(), m.group(2).lower()
-        if clave in BACKENDS_RD and valor in ("no", "false"):
-            apagados.add(clave)
-    return apagados
+def backends_apagados(custom_py: str):
+    """Backends de RenderingDevice puestos a "no" en el custom.py generado."""
+    return {m[1].lower() for m in RX_CUSTOM_PY.finditer(custom_py)
+            if m[1].lower() in BACKENDS_RD and m[2].lower() in ("no", "false")}
 
 
-def check_renderers(profile, project_root):
+def check_renderers(profile, project_root, custom_py):
     """Comprueba que el renderer que pide el proyecto EXISTA en los templates.
 
     POR QUE: `rendering_method` vive en project.godot y admite overrides por feature
@@ -256,7 +248,7 @@ def check_renderers(profile, project_root):
         return 0
 
     dbo = profile.get("disabled_build_options") or {}
-    apagados_py = backends_apagados_en_custom_py(Path(project_root))
+    apagados_py = backends_apagados(custom_py)
     activos = {b for b in BACKENDS_RD
                if dbo.get(b) is not False and b not in apagados_py}
     if apagados_py:
@@ -292,7 +284,7 @@ def check_renderers(profile, project_root):
         cubiertas = set()
         for b in activos:
             cubiertas |= COBERTURA[b]
-        sin_cubrir = sorted({"Linux", "Windows", "Android", "macOS", "iOS", "BSD"} - cubiertas)
+        sin_cubrir = sorted({"Linux", "Windows", "Android", "macOS", "iOS"} - cubiertas)
         if sin_cubrir:
             print(f"::warning::Se pide {sorted(set(necesitan_rd.values()))}, pero estas plataformas")
             print(f"::warning::se quedan sin RenderingDevice: {', '.join(sin_cubrir)}")
@@ -305,7 +297,7 @@ def check_renderers(profile, project_root):
     return fail
 
 
-def main(profile_path, project_root):
+def main(profile_path, project_root, custom_py="", dinamicas=()):
     prof = Path(profile_path)
     root = Path(project_root)
     if not prof.is_file():
@@ -353,7 +345,7 @@ def main(profile_path, project_root):
 
     # ── 3. Instanciacion dinamica: lo que el analisis estatico NO puede cubrir ──
     dinamicos = usos_dinamicos(root)
-    allow = leer_allowlist(root)
+    allow = set(dinamicas) or None
 
     if dinamicos:
         print()
@@ -364,12 +356,12 @@ def main(profile_path, project_root):
             print(f"    ... y {len(dinamicos) - 10} mas")
 
         if allow is None:
-            print(f"::error::Hay resolucion dinamica de clases pero no existe '{ALLOWLIST}'.")
+            print(f"::error::Hay resolucion dinamica de clases pero {ALLOWLIST} esta vacia en game.toml.")
             print("::error::Ahi no se puede saber que clase se instancia sin ejecutar el juego,")
             print("::error::y si esa clase esta deshabilitada Godot NO aborta: mete un placeholder")
             print("::error::vacio y el CI sale verde con la escena rota.")
-            print(f"::error::SOLUCION: crea '{ALLOWLIST}' con una clase por linea, listando las")
-            print("::error::que el proyecto resuelve en tiempo de ejecucion.")
+            print(f"::error::SOLUCION: pon en {ALLOWLIST} las clases que")
+            print("::error::el proyecto resuelve en tiempo de ejecucion.")
             fail = 1
         else:
             rotas = sorted(allow & disabled)
@@ -400,7 +392,7 @@ def main(profile_path, project_root):
     # ── 5. Renderer pedido vs. backends compilados ───────────────────────────
     print()
     print("══════ Renderer ══════")
-    fail |= check_renderers(data, root)
+    fail |= check_renderers(data, root, custom_py)
 
     print()
     print("❌ Build profile INCOHERENTE con el proyecto" if fail

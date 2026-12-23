@@ -57,6 +57,7 @@ func _ready() -> void:
 	_bloque_fs()
 	_bloque_recursos()
 	await _bloque_arbol()
+	_bloque_cpp()
 
 	print("")
 	print("  %d comprobaciones, %d fallo(s)" % [_ok + _fallos, _fallos])
@@ -206,3 +207,19 @@ func _bloque_arbol() -> void:
 	if t != null:
 		await t.timeout
 		_check("el temporizador dispara", true)
+
+
+# ─── 5. C++: la libreria de gdx carga en ESTA plataforma ─────────────────────
+# Si no carga, el juego arranca igual y sale con 0: los nodos en C++ se quedan en un
+# placeholder. Es el fallo mas caro de los que puede tener una extension.
+func _bloque_cpp() -> void:
+	var ext := "res://gdx/juego.gdextension"
+	if not FileAccess.file_exists(ext):
+		return  # este juego no usa C++
+	print("── C++ (gdx) ──")
+	_check("la extension esta cargada", GDExtensionManager.is_extension_loaded(ext))
+	var clases := 0
+	for c in ClassDB.get_class_list():
+		if ClassDB.class_get_api_type(c) == ClassDB.API_EXTENSION:
+			clases += 1
+	_check("registra sus clases", clases > 0, str(clases))

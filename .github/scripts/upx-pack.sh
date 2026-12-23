@@ -2,7 +2,7 @@
 # upx-pack.sh — comprime ejecutables con UPX al máximo, con guardas.
 #
 # Uso: upx-pack.sh <directorio-de-salida> <plataforma>
-#   plataforma ∈ linux | windows | freebsd | openbsd | android | macos | ios | web
+#   plataforma ∈ linux | windows | android | macos | ios | web
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # LEE ESTO ANTES DE AMPLIAR LA LISTA DE PLATAFORMAS
@@ -30,7 +30,7 @@
 #            optimize=size_extra + use_closure_compiler (ver build_templates.yml).
 #
 # ─────────────────────────────────────────────────────────────────────────────
-# LO QUE DEBES SABER AUNQUE FUNCIONE (windows / linux / bsd)
+# LO QUE DEBES SABER AUNQUE FUNCIONE (windows / linux)
 # ─────────────────────────────────────────────────────────────────────────────
 #
 # 1. ANTIVIRUS. UPX es una señal clásica de malware; Windows Defender y casi todos
@@ -67,7 +67,7 @@ PLATFORM="${2:?uso: upx-pack.sh <directorio> <plataforma>}"
 MAX_BYTES=$((600 * 1024 * 1024))
 
 case "$PLATFORM" in
-  linux|windows|freebsd|openbsd) ;;
+  linux|windows) ;;
   android|macos|ios|web)
     echo "⏭️  UPX no se aplica en '$PLATFORM' (ver cabecera de este script: rompe el binario)."
     exit 0 ;;

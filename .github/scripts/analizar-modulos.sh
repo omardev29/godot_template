@@ -4,7 +4,7 @@
 # Uso:  .github/scripts/analizar-modulos.sh [ruta-al-proyecto] [ruta-al-source-de-godot]
 #
 # NO lo ejecuta el pipeline. Es una herramienta de terminal, para cuando toca decidir
-# qué poner en custom.py. No escribe nada: imprime el bloque y tú decides.
+# qué poner en [build] de game.toml. No escribe nada: tú decides.
 #
 # ── POR QUÉ EXISTE ───────────────────────────────────────────────────────────
 # `modules_enabled_by_default="no"` apaga los 57 módulos y obliga a encender a mano lo
@@ -156,27 +156,18 @@ while IFS= read -r m; do
   printf '  \033[32m✅\033[0m %-20s %s\n' "$m" "$(printf '%s' "$motivo" | cut -f2,3 | tr '\t' ' ')"
 done <<< "$MODS"
 
-# ─── 7. Lo que sobra en custom.py ────────────────────────────────────────────
-CUSTOM="$PROYECTO/custom.py"
-if [ -f "$CUSTOM" ]; then
-  tit "ACTIVADOS EN custom.py QUE NO HACEN FALTA"
-  hay=0
-  while IFS= read -r linea; do
-    m=$(printf '%s' "$linea" | sed -n 's/^module_\([a-z0-9_]*\)_enabled.*/\1/p')
-    [ -n "$m" ] || continue
-    printf '%s\n' "$MODS" | grep -qx "$m" && continue
-    printf '  \033[33m❔\033[0m %-20s activado y no lo he visto usar\n' "$m"; hay=1
-  done < <(grep -E '^module_[a-z0-9_]+_enabled="yes"' "$CUSTOM" 2>/dev/null)
-  [ "$hay" -eq 0 ] && verde "  nada que sobre"
-
-  tit "NECESARIOS QUE NO ESTÁN EN custom.py"
-  falta=0
+# ─── 7. Contra la configuracion actual ───────────────────────────────────────
+FALTAN=""
+if CUSTOM=$(python3 "$(dirname "$0")/config.py" --proyecto "$PROYECTO" custom-py 2>/dev/null); then
+  tit "CON TU game.toml ACTUAL"
+  DEFECTO=yes; grep -q '^modules_enabled_by_default = "no"' <<< "$CUSTOM" && DEFECTO=no
   while IFS= read -r m; do
     [ -n "$m" ] || continue
-    grep -q "^module_${m}_enabled=\"yes\"" "$CUSTOM" 2>/dev/null && continue
-    rojo "  ❌ $m  — FALTA, el juego fallará en runtime"; falta=1
+    v=$(sed -n "s/^module_${m}_enabled = \"\(.*\)\"/\1/p" <<< "$CUSTOM")
+    [ "${v:-$DEFECTO}" = yes ] && continue
+    rojo "  ❌ $m  — APAGADO, el juego fallará en runtime"; FALTAN="$FALTAN${FALTAN:+, }\"$m\""
   done <<< "$MODS"
-  [ "$falta" -eq 0 ] && verde "  ninguno: custom.py cubre todo lo detectado"
+  [ -z "$FALTAN" ] && verde "  tiene todo lo detectado"
 fi
 
 # ─── 8. Lo que NO se puede saber sin ejecutar el juego ───────────────────────
@@ -189,12 +180,11 @@ if [ -n "$DIN" ]; then
   printf '%s\n' "$DIN" | sed "s|^$PROYECTO/||" | sed 's/^/    /'
 fi
 
-# ─── 9. El bloque para custom.py ─────────────────────────────────────────────
-tit "PEGA ESTO EN custom.py"
-echo 'modules_enabled_by_default="no"'
-while IFS= read -r m; do
-  [ -n "$m" ] && echo "module_${m}_enabled=\"yes\""
-done <<< "$MODS"
+# ─── 9. Que hacer ────────────────────────────────────────────────────────────
+if [ -n "$FALTAN" ]; then
+  tit "PON ESTO EN game.toml"
+  echo "[build]"
+  echo "modulos = [$FALTAN]"
+fi
 echo
-ama "  Revísalo antes de pegarlo. Este script detecta lo que puede VER:"
-ama "  lo que se resuelve en runtime (sección de arriba) lo tienes que añadir tú."
+ama "  Este script detecta lo que puede VER: lo que se decide en runtime lo añades tú."

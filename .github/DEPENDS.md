@@ -14,7 +14,7 @@ documentar: es poder responder a dos preguntas concretas sin investigar desde ce
 > trozo que ya está resuelto.**
 >
 > Este documento es sobre **el 20% que Docker NO puede cubrir**: macOS y Windows (no admiten
-> contenedores en Actions), las VMs de BSD, y la propia plataforma de GitHub.
+> contenedores en Actions) y la propia plataforma de GitHub.
 
 ---
 
@@ -22,18 +22,18 @@ documentar: es poder responder a dos preguntas concretas sin investigar desde ce
 
 | | Cuántas | Estado |
 |---|---|---|
-| Dependencias fuera de Docker | **19** | |
-| — fijadas por versión o SHA | **14** (74%) | ✅ |
-| — sin fijar, por diseño | **5** (26%) | ⚠️ |
+| Dependencias fuera de Docker | **15** | |
+| — fijadas por versión o SHA | **12** (80%) | ✅ |
+| — sin fijar, por diseño | **3** (20%) | ⚠️ |
 | **Fecha estimada del primer fallo sin intervención** | **~2027** | por el node20 de `msvc-dev-cmd` |
 
-**Ninguna de las 5 sin fijar está en el camino caliente** (`export.yml` + `tests.yml`). Todas
+**Ninguna de las 3 sin fijar está en el camino caliente** (`export.yml` + `tests.yml`). Todas
 viven en `build_templates.yml`, que se ejecuta **una vez por versión de Godot** — o sea casi
 nunca, con 4.7 congelado.
 
 ---
 
-## 1. Actions de GitHub — 11, todas por SHA
+## 1. Actions de GitHub — 9, todas por SHA
 
 Fijadas por SHA de 40 caracteres y verificadas por la regla **R4** del linter, que falla si
 alguna aparece con un tag.
@@ -48,8 +48,6 @@ alguna aparece con un tag.
 | `actions/deploy-pages` | v5.0.0 | node24 |
 | `actions/upload-pages-artifact` | v5.0.0 | composite |
 | `softprops/action-gh-release` | v3.0.2 | node24 |
-| `vmactions/freebsd-vm` | v1.5.3 | node24 |
-| `vmactions/openbsd-vm` | v1.4.6 | node24 |
 | **`ilammy/msvc-dev-cmd`** | v1.13.0 | **node20** ⚠️ |
 
 **`msvc-dev-cmd` es la única con fecha de caducidad conocida.** Su última versión sigue en
@@ -85,9 +83,9 @@ y luego falla con un mensaje explícito.
 | SCons | `4.10.1` | macOS, Windows, iOS | PyPI |
 | emsdk | `4.0.11` | Web | (en la imagen de build) |
 | butler | `15.24.0` | `deploy.yml` | broth.itch.zone |
-| FreeBSD | `15.0` | VM | vmactions |
-| OpenBSD | `7.9` | VM | vmactions |
-| Godot | `4.7-stable` | todo | `godot_custom` (release propio) |
+| Godot | `4.7-stable` | `game.toml` | `godot_custom` (release propio) |
+| godot-cpp | `7d69bf2`, generado para 4.7 | `tools/gdx/godot-cpp` | copiado en el repo |
+| Godot Secure | `03c51a9` | `godot_custom/godot-secure` | copiado en el repo |
 
 **El Vulkan SDK merece una nota.** El script `install_vulkan_sdk_macos.sh` que trae Godot pide
 **`latest`** a LunarG. Era el único paso del pipeline que podía romperse de un día para otro
@@ -97,22 +95,15 @@ proveedor menos predecible de todo el inventario.
 
 ---
 
-## 4. Sin fijar — 5, y por qué se aceptan
+## 4. Sin fijar — 3, y por qué se aceptan
 
 Todas en `build_templates.yml`. Ninguna en el camino caliente.
 
 | Qué | Dónde | Por qué no se fija | Riesgo |
 |---|---|---|---|
 | `brew install yasm` | macOS, iOS | Homebrew **no permite** instalar versiones antiguas sin un tap propio | Bajo — yasm lleva estable desde 2014 |
-| `pkg install scons yasm pkgconf wayland evdev-proto` | FreeBSD | El repo de FreeBSD solo sirve la última del release | Medio |
-| `pkg_add scons yasm` | OpenBSD | Igual, y OpenBSD **retira los paquetes de releases viejos a los 12 meses** | **Alto** |
 | `apt-get` en el job ARM64 de Tier 1 | `tests.yml` | La imagen de CI es amd64; publicar una arm64 de 2 GB para un job no compensa | Bajo — es `continue-on-error` |
 | `pip install Pillow` (macOS) | `tests.yml` | Solo para asertar sobre un PNG; cualquier versión vale | Bajo |
-
-> **OpenBSD es el eslabón débil de esta tabla.** Sus releases duran ~12 meses y los paquetes
-> de versiones viejas desaparecen del mirror. Cuando pase, `pkg_add scons` fallará con un 404
-> y habrá que subir el `release:` de la VM a la actual. Es mantenimiento anual, no una mina:
-> el fallo es inmediato y el mensaje es claro.
 
 ---
 
@@ -126,7 +117,6 @@ Todas en `build_templates.yml`. Ninguna en el camino caliente.
 | **LunarG** | Vulkan SDK de macOS | Solo macOS/iOS |
 | **broth.itch.zone** | butler | Solo el deploy |
 | **Google (SDK/Maven)** | Gradle al construir el AAB | Solo Android AAB |
-| **vmactions** | imágenes de FreeBSD/OpenBSD | Tier 3, que ya es *best effort* |
 
 ---
 
@@ -152,11 +142,6 @@ node16: ~12-15 meses desde el fin de vida upstream, que fue abril de 2026).
 - **Arreglo**: cambiar `macos-15` por la nueva en 5 sitios. Y comprobar que el Xcode de esa
   imagen sigue aceptando el proyecto que genera Godot 4.7 (ver §7).
 
-### 🟠 Anual — paquetes de OpenBSD
-
-- **Síntoma**: `pkg_add scons` da 404.
-- **Arreglo**: subir `release: '7.9'` a la actual. Un número.
-
 ### 🟡 Agosto 2027 — Google Play API 37
 
 Play exige API 36 desde agosto de 2026 y Godot 4.7 **ya trae `targetSdk: 36`**. La siguiente
@@ -168,7 +153,7 @@ subida es la que muerde.
 
 ### 🟢 Indefinido — el resto
 
-**Windows, Linux, macOS, Web, FreeBSD y OpenBSD no tienen fecha de caducidad.** Un juego
+**Windows, Linux, macOS y Web no tienen fecha de caducidad.** Un juego
 compilado hoy seguirá ejecutándose en 2035. Los binarios de Godot 3.x de 2018 siguen
 funcionando.
 
@@ -245,7 +230,7 @@ Ya juega a favor una decisión que está tomada: **cada plataforma exporta en su
 así que los 11 juegos nunca coinciden en el mismo disco.
 
 > **Perspectiva**: un proyecto sin optimizar de ~100 MB sale de este pipeline en 25-30 MB
-> (`custom.py` recorta un 24%, UPX otro 72% en Linux/BSD). Para tocar los 6 GB haría falta un
+> (`custom.py` recorta un 24%, UPX otro 72% en Linux). Para tocar los 6 GB haría falta un
 > proyecto con varios GB de assets — y para entonces habrá tocado subir de versión de Godot
 > antes que esto.
 
@@ -293,5 +278,4 @@ gh api repos/actions/runner-images/issues --jq '.[] | select(.title|test("deprec
 
 - **Lo que hay dentro de las imágenes Docker**: está en `godot_ci_images/docker/*.Dockerfile`,
   todo con `ARG` de versión explícito.
-- **Los bugs de terceros que el pipeline parchea**: `ERRS.md`, 6 entradas.
-- **Las trampas de la plataforma**: `AGENT.md`.
+- **Los bugs de terceros que el pipeline parchea**: `ERRS.md`.

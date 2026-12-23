@@ -1,51 +1,32 @@
 name: Export Game
 
+# Todo lo configurable esta en game.toml. Aqui solo se elige, en una ejecucion a mano, si
+# exportar menos plataformas y si publicar.
 on:
   workflow_dispatch:
     inputs:
-      godot_version:
-        description: 'Godot version (e.g. 4.7-stable)'
-        required: true
-        type: string
-        default: '4.7-stable'
-      godot_custom_repo:
-        description: 'Override repo with custom engine (user/repo)'
+      solo:
+        description: 'Exportar solo estas plataformas de game.toml (ej: web,linux). Vacio = todas'
         required: false
         type: string
-      export_presets:
-        description: 'Presets to build (comma-separated, or "all")'
-        required: true
-        type: string
-        default: 'all'
-      deploy_pages:
-        description: >
-          Publicar el export de Web en GitHub Pages. Por defecto NO: exige tener
-          Settings > Pages > Source: GitHub Actions configurado en el repo, y si no
-          lo esta el job falla sin que eso signifique que el export haya ido mal.
-          El .zip de Web se sube igual como artifact aunque esto este en false.
+        default: ''
+      publicar:
+        description: 'Publicar segun [deploy] de game.toml. Un tag v* publica sin marcar esto'
         required: false
         type: boolean
         default: false
-      deploy:
-        description: >
-          Publicar en itch.io (y en Google Play si esta configurado). Por defecto NO,
-          porque un dispatch manual es el caso de PRUEBA: publicar por accidente lo que
-          estabas probando es peor que no publicar nada. Un tag SI despliega solo, sin
-          necesidad de marcar esto.
+  workflow_call:
+    inputs:
+      solo:
+        description: 'Exportar solo estas plataformas de game.toml (ej: web,linux). Vacio = todas'
+        required: false
+        type: string
+        default: ''
+      publicar:
+        description: 'Publicar segun [deploy] de game.toml. Un tag v* publica sin marcar esto'
         required: false
         type: boolean
         default: false
-      upx:
-        description: >
-          Politica de compresion UPX. El default excluye Windows a proposito:
-          ver la nota sobre antivirus en .github/scripts/upx-pack.sh.
-        required: false
-        type: choice
-        options:
-          - linux-bsd            # recomendado: Linux/BSD si, Windows no
-          - all                  # incluye Windows (lee el aviso de antivirus)
-          - none                 # sin UPX en ninguna plataforma
-        default: linux-bsd
   push:
     tags:
       - 'v*'
@@ -54,190 +35,207 @@ permissions:
   contents: read
   packages: read
 
-# La version y los presets siguen viniendo SOLO de resolve-config (sus outputs),
-# para que no haya dos sitios que puedan divergir. Lo unico que vive aqui es la
-# referencia a la imagen de CI, que necesita estar en un unico sitio editable.
-env:
-  # Imagen con todo horneado (gh, JDK, SDK de Android, Node+Playwright, libs de
-  # runtime). La construye docker-images.yml del repo PUBLICO godot-ci-images (esta
-  # separado para no gastar cuota de minutos de este repo privado; la referencia
-  # ghcr.io/<owner>/... es identica desde ambos). Gracias a ella los
-  # jobs de Linux NO ejecutan apt-get, npm install ni sdkmanager: esos pasos eran
-  # la causa principal de fallos transitorios.
-  #
-  # RECOMENDADO tras el primer build: sustituir el tag por el digest que imprime
-  # docker-images.yml (repo godot-ci-images) en su resumen. Un tag se puede mover;
-  # un digest no, y es lo
-  # que garantiza que dos ejecuciones separadas en el tiempo usen los mismos bytes.
-  #   CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:<digest>
-  CI_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-export@sha256:df0c712185391dbfd9ef43dc2a9155d5e0045c81bb13c58a0e4630c3a2ea170b
-
 concurrency:
-  group: export-${{ github.ref }}
+  group: export-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   resolve-config:
-    name: Resolve config
+    name: Leer game.toml
     runs-on: ubuntu-24.04
     outputs:
-      custom_repo: ${{ steps.resolve.outputs.custom_repo }}
-      godot_version: ${{ steps.resolve.outputs.godot_version }}
-      version: ${{ steps.resolve.outputs.version }}
-      matrix: ${{ steps.resolve.outputs.matrix }}
-      web_included: ${{ steps.resolve.outputs.web_included }}
-      ci_image: ${{ steps.resolve.outputs.ci_image }}
+      custom_repo: ${{ steps.cfg.outputs.custom_repo }}
+      godot_version: ${{ steps.cfg.outputs.godot_version }}
+      version: ${{ steps.cfg.outputs.version }}
+      templates_tag: ${{ steps.cfg.outputs.templates_tag }}
+      matrix: ${{ steps.cfg.outputs.matrix }}
+      plataformas: ${{ steps.cfg.outputs.plataformas }}
+      cpp: ${{ steps.cfg.outputs.cpp }}
+      cpp_matrix: ${{ steps.cfg.outputs.cpp_matrix }}
+      android_abis: ${{ steps.cfg.outputs.android_abis }}
+      upx: ${{ steps.cfg.outputs.upx }}
+      ci_image: ${{ steps.cfg.outputs.ci_image }}
+      frames: ${{ steps.cfg.outputs.frames }}
+      firebase_proyecto: ${{ steps.cfg.outputs.firebase_proyecto }}
+      firebase_dispositivo: ${{ steps.cfg.outputs.firebase_dispositivo }}
+      deploy_tag: ${{ steps.cfg.outputs.deploy_tag }}
+      pages: ${{ steps.cfg.outputs.pages }}
+      itch: ${{ steps.cfg.outputs.itch }}
+      play: ${{ steps.cfg.outputs.play }}
+      android_package: ${{ steps.cfg.outputs.android_package }}
     steps:
-      # export.yml es el camino CALIENTE: corre en cada tag. El lint son ~2 s y evita
-      # publicar una release construida por un workflow con un fallo de la familia que
-      # ya nos mordio (ver .github/scripts/lint-workflows.py).
-      - name: Checkout (para el lint de workflows)
+      - name: Checkout project
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
       - name: Lint workflows
+        run: python3 .gdci/.github/scripts/lint-workflows.py .gdci/.github/workflows
+
+      # `perfil` tambien aqui, y no solo al compilar los templates: el juego crece despues.
+      # Un nodo nuevo cuya clase recorta el .gdbuild desaparece del juego exportado sin
+      # dar ningun error.
+      - name: Validar y resolver game.toml
+        id: cfg
         shell: bash
-        run: python3 .github/scripts/lint-workflows.py .github/workflows
-
-      - name: Resolve variables
-        id: resolve
-        shell: pwsh
-        # Los valores que no controla el workflow se pasan por `env`, NO se
-        # interpolan en el script. github.ref_name es el nombre del tag y lo elige
-        # quien lo empuja: interpolado, un tag con comillas podria salirse de la
-        # cadena e inyectar comandos. Por env es solo un dato.
         env:
+          # Los elige quien lanza o quien empuja el tag: por env, nunca interpolados.
           REF_NAME: ${{ github.ref_name }}
-          # Mismo motivo que REF_NAME: en pwsh, "$( )" dentro de comillas dobles se
-          # evalua, asi que interpolar un input aqui era ejecutable.
-          REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
-          VER_IN: ${{ inputs.godot_version || vars.GODOT_VERSION || '4.7-stable' }}
-          PRESETS_IN: ${{ inputs.export_presets || 'all' }}
-          ANDROID_PKG: ${{ vars.ANDROID_PACKAGE }}
+          REF_TYPE: ${{ github.ref_type }}
+          SOLO: ${{ inputs.solo }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $repo = $env:REPO_IN
-          $ver = $env:VER_IN
-          if ([string]::IsNullOrEmpty($repo)) {
-            Write-Host "::error::GODOT_CUSTOM_REPO not set."
-            Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"
-            Write-Host "::error::Or pass it via workflow_dispatch > godot_custom_repo"
-            exit 1
-          }
+          set -euo pipefail
+          python3 .gdci/.github/scripts/config.py validar
+          python3 .gdci/.github/scripts/config.py salidas | tee -a "$GITHUB_OUTPUT"
+          python3 .gdci/.github/scripts/config.py perfil
 
-          # Version string: tag v1.2.3 -> 1.2.3; manual run -> timestamp
-          $tag = $env:REF_NAME
-          if ($tag -match '^v(.+)$') {
-            $gameVer = $matches[1]
-          } else {
-            $gameVer = "manual-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))"
-          }
+      # En 5 segundos y no tras compilar el C++ de 10 plataformas.
+      - name: Comprobar que existen los templates de esta configuracion
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.cfg.outputs.templates_tag }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/releases/tags/$TAG" --silent 2>/dev/null || {
+            echo "::error::No hay templates para la configuracion actual de game.toml ($TAG)."
+            echo "::error::Lanza 'Build Export Templates' y repite el export. Pasa la primera"
+            echo "::error::vez y cada vez que cambias [godot], [build] o activas [cpp]."
+            exit 1; }
+          echo "✅ $TAG"
 
-          # Matriz completa. `preset` debe coincidir EXACTAMENTE con los nombres
-          # de export_presets.cfg. `output` es el nombre del fichero exportado
-          # (Web debe ser index.html para GitHub Pages).
-          #
-          # `custom_template`: solo para BSD. Godot no tiene plataforma de export propia
-          # para FreeBSD/OpenBSD (get_template_file_name() siempre devuelve "linux_*"),
-          # así que esos presets usan platform="Linux" + custom_template/release apuntando
-          # al binario BSD. El paso "Inject BSD custom template" lo inyecta en el preset.
-          # Imagen del contenedor para los jobs de Linux. macOS no soporta
-          # contenedores en Actions, asi que esas entradas van con cadena vacia:
-          # GitHub interpreta container vacio como "ejecutar directo en el runner".
-          # Docker exige el nombre del repositorio en MINUSCULAS. Como esto es un
-          # template, un owner con mayusculas (ej. "OmarCH") romperia todos los
-          # jobs con container. ToLower() lo normaliza.
-          $img = "$env:CI_IMAGE".ToLower()
+  # ═══════════════════════════════════════════════════════════════════════════
+  # C++ del juego con gdx: una libreria por plataforma, mas la de debug para el editor
+  # que exporta. godot-cpp se compila una vez y queda en cache.
+  # ═══════════════════════════════════════════════════════════════════════════
+  cpp:
+    name: C++ ${{ matrix.objetivo }}
+    needs: resolve-config
+    if: needs.resolve-config.outputs.cpp == 'true'
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ${{ matrix.container }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve-config.outputs.cpp_matrix) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OBJETIVO: ${{ matrix.objetivo }}
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-          $all = @(
-            @{ name='Windows';       preset='Windows';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows';      output='game-windows.exe';        custom_template=''; container=$img }
-            @{ name='Windows ARM64'; preset='Windows ARM64'; os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-windows-arm64'; output='game-windows-arm64.exe'; custom_template=''; container=$img }
-            @{ name='Linux';         preset='Linux';         os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux';        output='game-linux.x86_64';       custom_template=''; container=$img }
-            @{ name='Linux ARM64';   preset='Linux ARM64';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-linux-arm64';  output='game-linux-arm64.arm64';  custom_template=''; container=$img }
-            @{ name='macOS';         preset='macOS';         os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-macos';        output='game-macos.zip';          custom_template=''; container='' }
-            @{ name='Android';       preset='Android';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android';      output='game-android.apk';        custom_template=''; container=$img }
-            @{ name='Android AAB';   preset='Android AAB';   os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-android-aab';  output='game-android.aab';        custom_template=''; container=$img }
-            @{ name='Web';           preset='Web';           os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-web';          output='index.html';              custom_template=''; container=$img }
-            # iOS: el preset lleva application/export_project_only=true, así que esto NO
-            # produce un .ipa sino la carpeta del proyecto Xcode SIN firmar. Se abre en un
-            # Mac, se pone el team ID y se compila allí. No hace falta cuenta de Apple para
-            # generarlo; sí para instalarlo en un dispositivo.
-            @{ name='iOS';           preset='iOS';           os='macos-15';  godot_bin='godot.macos.editor.universal'; artifact_name='game-ios-xcode';    output='game-ios.ipa';            custom_template=''; container='' }
-            @{ name='FreeBSD';       preset='FreeBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-freebsd';      output='game-freebsd.x86_64';     custom_template='freebsd_release.x86_64'; container=$img }
-            @{ name='OpenBSD';       preset='OpenBSD';       os='ubuntu-24.04'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-openbsd';      output='game-openbsd.x86_64';     custom_template='openbsd_release.x86_64'; container=$img }
-          )
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
 
-          $sel = $env:PRESETS_IN
-          if ($sel.Trim().ToLower() -eq 'all') {
-            $m = $all
-            # El AAB solo sirve para Google Play, y Play RECHAZA com.example.*, que es el
-            # placeholder que trae Godot. Sin ANDROID_PACKAGE el bundle no vale para nada.
-            #
-            # Con 'all' se OMITE en vez de fallar: si no, un repo recien clonado saldria en
-            # rojo hasta configurar Play, y esto es una plantilla. El resto de piezas
-            # opcionales (itch, Firebase, Play) ya se saltan con aviso; esta va igual.
-            #
-            # Pedirlo EXPLICITAMENTE (export_presets: "Android AAB") si falla: ahi lo has
-            # pedido tu, y devolver un bundle invalido en silencio seria peor.
-            if ([string]::IsNullOrWhiteSpace($env:ANDROID_PKG)) {
-              $m = @($all | Where-Object { $_.preset -ne 'Android AAB' })
-              Write-Host "::warning::Se omite 'Android AAB': falta la variable ANDROID_PACKAGE."
-              Write-Host "::warning::Google Play rechaza el placeholder com.example.*, asi que el"
-              Write-Host "::warning::bundle no serviria. El APK de Android SI se exporta."
-            }
-          } else {
-            $wanted = @($sel.Split(',') | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
-            $m = @($all | Where-Object { $wanted -contains $_.preset.ToLower() })
-            if ($m.Count -eq 0) {
-              Write-Host "::error::export_presets '$sel' no coincide con ningún preset. Válidos: all, $($all.preset -join ', ')"
-              exit 1
-            }
-          }
+      - name: CMake y Ninja
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          command -v cmake >/dev/null && command -v ninja >/dev/null && exit 0
+          source .gdci/.github/scripts/retry.sh
+          retry_apt apt-get update -qq
+          retry_apt apt-get install -y -qq --no-install-recommends cmake ninja-build
 
-          # ── Legs de HUMO ────────────────────────────────────────────────────────
-          # Un build extra por cada plataforma que tenga test de arranque (Tier 2 y 3).
-          # Usan el MISMO preset, pero el paso "Inject smoke feature" les mete
-          # custom_features="smoke", que activa el override run/main_scene.smoke de
-          # project.godot y hace que el binario arranque los smoke tests del motor en
-          # vez del juego.
-          #
-          # Por que un build aparte y no un flag en tiempo de ejecucion: los templates de
-          # release IGNORAN --script (main.cpp:4318-4329, disable_path_overrides=True en
-          # SConstruct:272-279). Es lo que impide ejecutar GDScript arbitrario dentro de
-          # un juego publicado, asi que la escena principal es la unica via.
-          #
-          # Solo estas seis: son las que tienen boot test. Web se prueba en Chromium,
-          # Android/iOS no se ejecutan en CI.
-          $conHumo = @('Linux','Linux ARM64','Windows','macOS','FreeBSD','OpenBSD')
-          $humo = @()
-          foreach ($leg in $m) {
-            if ($conHumo -contains $leg.preset) {
-              $h = $leg.Clone()
-              $h.name          = "$($leg.name) (humo)"
-              $h.artifact_name = "smoke-$($leg.artifact_name -replace '^game-','')"
-              $h.output        = $leg.output -replace '^game-','smoke-'
-              $h.smoke         = $true
-              $humo += $h
-            }
-          }
-          $m = @($m) + $humo
+      # Las rutas absolutas de CMake cambian entre contenedor y runner: la clave lleva el
+      # sistema, y la carpeta es siempre la misma dentro de cada uno.
+      - name: Cache de godot-cpp
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: .gdx-cache
+          key: gdx-${{ matrix.objetivo }}-${{ matrix.tipos }}-${{ runner.os }}-${{ hashFiles('.gdci/tools/gdx/godot-cpp/**', '.gdci/tools/gdx/comun.cmake', '.gdci/tools/gdx/gdx.cpp', '.gdci/.github/ci-images.json') }}
 
-          $matrixJson = @{ include = @($m) } | ConvertTo-Json -Compress -Depth 5
-          $webIncluded = (@($m | Where-Object { $_.preset -eq 'Web' }).Count -gt 0).ToString().ToLower()
+      - name: Compilar
+        env:
+          TIPOS: ${{ matrix.tipos }}
+          ABIS: ${{ needs.resolve-config.outputs.android_abis }}
+        run: |
+          set -euo pipefail
+          export GDX_HOME="$PWD/.gdci/tools/gdx" GDX_CACHE="$PWD/.gdx-cache"
+          GDX="$PWD/.gdx-bin"; mkdir -p "$GDX"
 
-          "custom_repo=$repo"         | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "godot_version=$ver"        | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "version=$gameVer"          | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "matrix=$matrixJson"        | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "web_included=$webIncluded" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "ci_image=$img"             | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Using custom repo: $repo"
-          Write-Host "Using Godot version: $ver"
-          Write-Host "Game version: $gameVer"
-          Write-Host "Matrix: $matrixJson"
+          # gdx se compila para ESTE runner, antes de tocar CC/CXX.
+          if [ "$RUNNER_OS" = Windows ]; then
+            GDX_HOME=$(cygpath -m "$GDX_HOME"); GDX_CACHE=$(cygpath -m "$GDX_CACHE")
+            cmake -S "$GDX_HOME/herramienta" -B .gdx-obj > /dev/null
+            cmake --build .gdx-obj --config Release
+            cp .gdx-obj/Release/gdx.exe "$GDX/"
+          else
+            CX=$(command -v c++ || command -v g++ || command -v clang++ \
+                 || echo "$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot/bin/x86_64-godot-linux-gnu-g++")
+            # Estatico en Linux: el g++ del SDK puede ser mas nuevo que la libstdc++ de aqui.
+            "$CX" -std=c++20 -O2 $([ "$RUNNER_OS" = Linux ] && echo -static) "$GDX_HOME/gdx.cpp" -o "$GDX/gdx"
+          fi
+
+          OBJS="$OBJETIVO"
+          case "$OBJETIVO" in
+            linux-*)
+              # El toolchain oficial de Godot: glibc 2.34, igual que los templates.
+              A=x86_64; [ "$OBJETIVO" = linux-x86_64 ] || A=aarch64
+              SDK="$BUILDROOT_ROOT/${A}-godot-linux-gnu_sdk-buildroot/bin/${A}-godot-linux-gnu"
+              export CC="$SDK-gcc" CXX="$SDK-g++" ;;
+            android)
+              if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
+                ANDROID_NDK_ROOT=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d -print -quit); export ANDROID_NDK_ROOT
+              fi
+              OBJS=""
+              for abi in $ABIS; do
+                case "$abi" in
+                  arm64-v8a) OBJS="$OBJS android-arm64" ;; armeabi-v7a) OBJS="$OBJS android-arm32" ;;
+                  x86_64) OBJS="$OBJS android-x86_64" ;;   x86) OBJS="$OBJS android-x86_32" ;;
+                esac
+              done ;;
+          esac
+          for o in $OBJS; do for t in $TIPOS; do "$GDX/gdx" build "$o" "$t"; done; done
+          find gdx/bin -maxdepth 1 -mindepth 1 -exec du -sh {} +
+
+      - name: Verificar arquitectura y glibc
+        if: startsWith(matrix.objetivo, 'linux')
+        run: |
+          set -euo pipefail
+          for f in gdx/bin/*.so; do
+            M=$(readelf -h "$f" | sed -n 's/.*Machine: *//p')
+            G=$(readelf -W --dyn-syms "$f" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | sed -n '$p')
+            echo "$f: $M, $G"
+            case "$OBJETIVO:$M" in linux-x86_64:*X86-64*|linux-arm64:*AArch64*) ;; *) echo "::error::arquitectura equivocada"; exit 1 ;; esac
+            [ "$(printf '%s\nGLIBC_2.34\n' "$G" | sort -V | sed -n '$p')" = GLIBC_2.34 ] \
+              || { echo "::error::$f exige $G: no arrancaria en Ubuntu 22.04 ni Debian 12"; exit 1; }
+          done
+
+      - name: Subir la libreria
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: cpp-${{ matrix.objetivo }}
+          path: |
+            gdx/juego.gdextension
+            gdx/bin/
+          retention-days: 1
+          if-no-files-found: error
 
   export-game:
     name: Export ${{ matrix.name }}
-    needs: resolve-config
+    needs: [resolve-config, cpp]
+    # `cpp` se salta en un juego sin C++, y eso no debe saltar el export.
+    if: ${{ !cancelled() && needs.resolve-config.result == 'success' && needs.cpp.result != 'failure' }}
     runs-on: ${{ matrix.os }}
     # Vacio en las entradas de macOS -> el job corre directo en el runner.
     container:
@@ -279,6 +277,32 @@ jobs:
         with:
           lfs: true
 
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Librerias de C++
+        if: needs.resolve-config.outputs.cpp == 'true'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          pattern: cpp-*
+          path: gdx
+          merge-multiple: true
+
+      # Godot 4.7 aborta al cerrarse si descubre una extension durante --import. Con la
+      # extension ya en su lista, no (es lo que hace gdx en local).
+      - name: Registrar la extension
+        if: needs.resolve-config.outputs.cpp == 'true'
+        shell: bash
+        run: |
+          mkdir -p .godot
+          echo 'res://gdx/juego.gdextension' >> .godot/extension_list.cfg
+
       # Este paso y los siguientes estan en bash, no en pwsh, a proposito: los jobs
       # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB
       # por una dependencia que no aporta nada aqui). bash existe en el contenedor y
@@ -296,7 +320,7 @@ jobs:
           GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
           set -uo pipefail
-          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           repo="$CUSTOM_REPO"
           tag="engine-$GODOT_VER"
           bin_name="${{ matrix.godot_bin }}"
@@ -344,6 +368,7 @@ jobs:
           # que apunta a build_templates.yml y NO a un problema de permisos.
           OWN_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWN_REPO: ${{ github.repository }}
+          TPL_TAG: ${{ needs.resolve-config.outputs.templates_tag }}
           # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
           # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
           # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
@@ -352,7 +377,6 @@ jobs:
         run: |
           ver="$GODOT_VER"                                          # e.g. 4.7-stable
           ver_dir="${ver//-/.}"                                     # Godot espera 4.7.stable, no 4.7-stable
-          repo="$CUSTOM_REPO"
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             tpl_dir="$HOME/Library/Application Support/Godot/export_templates/$ver_dir"
           else
@@ -361,12 +385,8 @@ jobs:
           mkdir -p "$tpl_dir"
 
           src=""
-          # 1) Release de templates de ESTE repo (build_templates.yml)
-          if GH_TOKEN="$OWN_TOKEN" gh release download "templates-$ver" --repo "$OWN_REPO" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
-            src="tpl-release"; echo "Templates desde $OWN_REPO"
-          # 2) Fallback: release de templates en godot_custom
-          elif gh release download "templates-$ver" --repo "$repo" --pattern "*.tpz" --dir tpl-custom 2>/dev/null; then
-            src="tpl-custom"; echo "Templates desde $repo"
+          if GH_TOKEN="$OWN_TOKEN" gh release download "$TPL_TAG" --repo "$OWN_REPO" --pattern "*.tpz" --dir tpl-release 2>/dev/null; then
+            src="tpl-release"; echo "Templates: $OWN_REPO $TPL_TAG"
           fi
 
           if [ -z "$src" ]; then
@@ -402,6 +422,7 @@ jobs:
               windows_release_arm64_console.exe)   cp "$f" "$tpl_dir/windows_release_arm64_console.exe" ;;
               web_release.zip)                     cp "$f" "$tpl_dir/web_release.zip" ;;
               web_nothreads_release.zip)           cp "$f" "$tpl_dir/web_nothreads_release.zip" ;;
+              web_dlink_nothreads_release.zip)     cp "$f" "$tpl_dir/web_dlink_nothreads_release.zip" ;;
               macos.zip)                           cp "$f" "$tpl_dir/macos.zip" ;;
               ios.zip)                             cp "$f" "$tpl_dir/ios.zip" ;;
               android_release.apk)                 cp "$f" "$tpl_dir/android_release.apk" ;;
@@ -411,10 +432,6 @@ jobs:
               # Sin esta rama caia en *) y se ignoraba con un WARNING que nadie leia:
               # estaba en el .tpz pero nunca llegaba al directorio de templates.
               android_source.zip)                  cp "$f" "$tpl_dir/android_source.zip" ;;
-              # BSD: nombres NO canónicos. Godot no los busca solo; se enchufan al preset
-              # vía custom_template/release en el paso "Inject BSD custom template".
-              freebsd_release.x86_64)              cp "$f" "$tpl_dir/freebsd_release.x86_64"; chmod +x "$tpl_dir/freebsd_release.x86_64" ;;
-              openbsd_release.x86_64)              cp "$f" "$tpl_dir/openbsd_release.x86_64"; chmod +x "$tpl_dir/openbsd_release.x86_64" ;;
               secure_fingerprint.txt)              cp "$f" tpz_secure_fingerprint.txt ;;
               version.txt)                         cp "$f" "$tpl_dir/version.txt" ;;
               # ::warning:: y no un echo pelado: asi SALE EN LA INTERFAZ como anotacion
@@ -438,7 +455,7 @@ jobs:
           # Godot identifica los templates instalados por esta cadena de version.
           echo "$ver_dir" > "$tpl_dir/version.txt"
 
-          # Lo necesita el paso "Inject BSD custom template".
+          # Lo necesita el paso "Install Android build template".
           echo "GODOT_TPL_DIR=$tpl_dir" >> "$GITHUB_ENV"
 
           echo "status=ok" >> "$GITHUB_OUTPUT"
@@ -557,152 +574,16 @@ jobs:
             echo "::warning::Sin secrets ANDROID_KEYSTORE_*: el APK se firma con un keystore efímero de CI (instalable para pruebas; NO sirve para actualizar una app ya publicada). Configura los secrets para firmar con tu clave (ver README §3)."
           fi
 
-      # Godot no tiene plataforma de export para BSD: EditorExportPlatformLinuxBSD
-      # ::get_template_file_name() siempre devuelve "linux_<target>.<arch>". Por eso los
-      # presets FreeBSD/OpenBSD son platform="Linux" y toman el binario BSD por
-      # custom_template/release. La ruta se inyecta AQUÍ, en tiempo de ejecución, y NO se
-      # commitea: así export_presets.cfg sigue siendo válido al abrirlo en local, donde
-      # esa ruta del runner no existe.
-      # Mismo patron que "Inject BSD custom template": se toca el preset justo antes
-      # de exportar en vez de duplicarlo en export_presets.cfg. Seis presets clonados
-      # solo para cambiar una linea envejecerian mal -- cualquier ajuste habria que
-      # hacerlo doce veces.
-      #
-      # custom_features="smoke" activa el override run/main_scene.smoke de
-      # project.godot, asi que ESTE build arranca los smoke tests del motor en vez del
-      # juego. El binario es por lo demas identico al que se publica: mismos templates,
-      # mismo build profile, mismos modulos.
-      - name: Inject smoke feature (solo legs de humo)
-        if: matrix.smoke
+      - name: Aplicar game.toml a export_presets.cfg
         shell: bash
         env:
-          PRESET: ${{ matrix.preset }}
+          PLATAFORMA: ${{ matrix.id }}
+          HUMO: ${{ matrix.smoke && '--humo' || '' }}
+          VERSION: ${{ needs.resolve-config.outputs.version }}
         run: |
           set -euo pipefail
-          # Redirigir y mover, no `sed -i`: este paso corre tambien en macOS, cuyo sed
-          # es el de BSD y exige un sufijo de backup explicito. Ver la nota extensa del
-          # paso "Inject iOS placeholder team ID".
-          # DOS cambios, y el segundo es imprescindible: los presets de envio llevan
-          # exclude_filter="_ci/*" para que los tests no viajen en el juego. Si solo se
-          # cambiara custom_features, el binario buscaria res://_ci/smoke.tscn y el .pck
-          # NO la llevaria:
-          #     ERROR: Cannot open file 'res://_ci/smoke.tscn'
-          # que es exactamente lo que paso la primera vez.
-          awk -v preset="$PRESET" '
-            /^name=/            { dentro = ($0 == "name=\"" preset "\"") }
-            dentro && /^custom_features=/ { print "custom_features=\"smoke\""; next }
-            dentro && /^exclude_filter=/  { print "exclude_filter=\"\""; next }
-            { print }
-          ' export_presets.cfg > export_presets.tmp && mv export_presets.tmp export_presets.cfg
-
-          if ! grep -q '^custom_features="smoke"' export_presets.cfg; then
-            echo "::error::No se pudo inyectar la feature 'smoke' en el preset '$PRESET'."
-            echo "::error::Sin ella el build arrancaria el JUEGO y el test de humo no"
-            echo "::error::probaria nada, saliendo verde. Se aborta a proposito."
-            exit 1
-          fi
-          # Se comprueban las dos cosas: la feature sin el filtro limpio produce un
-          # binario que arranca y no encuentra su escena.
-          awk -v preset="$PRESET" '
-            /^name=/ { dentro = ($0 == "name=\"" preset "\"") }
-            dentro && /^exclude_filter=/ { print; exit }
-          ' export_presets.cfg | grep -q '^exclude_filter=""' || {
-            echo "::error::El preset '$PRESET' sigue excluyendo _ci/: el binario de humo"
-            echo "::error::no llevaria la escena de test en su .pck."; exit 1; }
-          echo "Feature 'smoke' inyectada en '$PRESET' y _ci/ incluido en el .pck."
-
-      - name: Inject BSD custom template
-        if: matrix.custom_template != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          TPL="$GODOT_TPL_DIR/${{ matrix.custom_template }}"
-          if [ ! -f "$TPL" ]; then
-            echo "::error::No se instaló el template BSD '$TPL'."
-            echo "::error::¿Compiló el job correspondiente en build_templates.yml?"
-            exit 1
-          fi
-          awk -v name='${{ matrix.preset }}' -v tpl="$TPL" '
-            /^\[preset\.[0-9]+\]$/            { idx=$0; sub(/^\[preset\./,"",idx); sub(/\]$/,"",idx) }
-            /^name="/                         { if ($0 == "name=\"" name "\"") target=idx }
-            /^\[preset\.[0-9]+\.options\]$/   { s=$0; sub(/^\[preset\./,"",s); sub(/\.options\]$/,"",s);
-                                                inopt = (target != "" && s == target) }
-            inopt && /^custom_template\/release=/ { print "custom_template/release=\"" tpl "\""; found=1; next }
-            { print }
-            END { if (!found) { print "AWK_NO_MATCH" > "/dev/stderr"; exit 1 } }
-          ' export_presets.cfg > export_presets.cfg.new
-          mv export_presets.cfg.new export_presets.cfg
-          echo "Inyectado en el preset '${{ matrix.preset }}':"
-          grep -n "custom_template/release=\"$TPL\"" export_presets.cfg
-
-      # iOS aborta el export si application/app_store_team_id esta VACIO, y lo hace
-      # ANTES del early-return de export_project_only:
-      #   editor_export_platform_apple_embedded.cpp:1674-1675
-      #     String team_id = p_preset->get("application/app_store_team_id");
-      #     ERR_FAIL_COND_V_MSG(team_id.length() == 0, ERR_CANT_OPEN, ...);
-      #   ...y el `if (export_project_only) return OK;` esta en la linea 2115.
-      # 1674 < 2115, asi que exportar "solo el proyecto Xcode" NO esquiva la guarda.
-      #
-      # La guarda solo mira la LONGITUD, no que el ID sea valido, y con
-      # export_project_only=true no se firma nada. Un placeholder basta para pasar.
-      # Se inyecta en runtime y no se commitea para que el preset siga limpio: quien
-      # abra el proyecto en local y tenga cuenta de Apple pone el suyo de verdad.
-      - name: Inject iOS placeholder team ID
-        if: matrix.preset == 'iOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if grep -q '^application/app_store_team_id="[^"]\+"' export_presets.cfg; then
-            echo "El preset ya trae un team ID real; no se toca."
-          else
-            # NO `sed -i`: este paso corre en macOS, cuyo sed es el de BSD y exige un
-            # sufijo de backup explicito (`-i ''`). Sin el, toma el SIGUIENTE argumento
-            # como sufijo y el fichero pasa a ser el script:
-            #   sed: 1: "export_presets.cfg": invalid command code e
-            # Y `-i ''` tampoco vale, porque el sed de GNU lo interpretaria como script
-            # vacio. No hay forma de escribir `sed -i` que funcione en los dos.
-            # Redirigir a temporal y mover funciona en todas partes.
-            sed 's|^application/app_store_team_id=.*|application/app_store_team_id="CIPLACEHOLDER"|' \
-              export_presets.cfg > export_presets.cfg.tmp && mv export_presets.cfg.tmp export_presets.cfg
-            grep -n '^application/app_store_team_id=' export_presets.cfg | sed 's/^/  /'
-            echo "::warning::Se inyecto un team ID placeholder para poder exportar el proyecto Xcode."
-            echo "::warning::El proyecto NO esta firmado: al abrirlo en Xcode hay que poner tu team ID real."
-          fi
-
-      # El preset trae el placeholder de Godot, "com.example.$genname"
-      # (export_plugin.cpp:2237). Godot NO lo rechaza: is_package_name_valid solo mira
-      # la sintaxis (caracteres validos, segmentos no vacios, palabras reservadas). Es
-      # GOOGLE PLAY quien rechaza cualquier com.example.* al subir el bundle — o sea
-      # que sin esto el fallo aparece al final del todo, subiendo a mano.
-      - name: Set Android package name (Android only)
-        if: startsWith(matrix.preset, 'Android')
-        shell: bash
-        env:
-          PKG: ${{ vars.ANDROID_PACKAGE }}
-        run: |
-          set -euo pipefail
-          if [ -n "$PKG" ]; then
-            # Redirigir y mover, no `sed -i`: aqui daria igual (este job es Linux), pero
-            # el patron portable evita que alguien lo copie a un job de macOS y se
-            # encuentre con "sed: 1: invalid command code e".
-            sed "s|^package/unique_name=.*|package/unique_name=\"$PKG\"|" \
-              export_presets.cfg > export_presets.cfg.tmp && mv export_presets.cfg.tmp export_presets.cfg
-            echo "Paquete Android: $PKG"
-          fi
-
-          ACTUAL=$(grep -m1 '^package/unique_name=' export_presets.cfg | cut -d'"' -f2)
-          echo "package/unique_name = $ACTUAL"
-
-          # Solo es fatal para el AAB: el APK sirve igual para sideload e itch.io.
-          case "${{ matrix.preset }}:$ACTUAL" in
-            "Android AAB:com.example."*)
-              echo "::error::El AAB lleva el paquete placeholder '$ACTUAL'."
-              echo "::error::Google Play RECHAZA cualquier com.example.* al subirlo."
-              echo "::error::Define la variable de repositorio ANDROID_PACKAGE con tu"
-              echo "::error::identificador real (Settings > Secrets and variables >"
-              echo "::error::Actions > Variables). Ej: com.omardev29.mijuego"
-              exit 1 ;;
-          esac
+          python3 .gdci/.github/scripts/config.py presets --plataforma "$PLATAFORMA" --version "$VERSION" $HUMO
+          git diff --stat -- export_presets.cfg project.godot || true
 
       # ─────────────────────────────────────────────────────────────────────────
       # El AAB exige use_gradle_build=true (export_plugin.cpp:2116), y eso exige que
@@ -776,7 +657,7 @@ jobs:
           # la ejecucion y el CI saldria verde. Ver .github/tests/scene_sweep.gd.
           if [ "${{ matrix.preset }}" = "Linux" ]; then
             echo "── Barrido de escenas ──"
-            "$BIN" --headless --path . --script res://.github/tests/scene_sweep.gd
+            "$BIN" --headless --path . --script res://.gdci/.github/tests/scene_sweep.gd
           fi
 
           OUT_DIR="build/${{ matrix.artifact_name }}"
@@ -799,6 +680,8 @@ jobs:
       - name: Verify AAB
         if: matrix.preset == 'Android AAB'
         shell: bash
+        env:
+          ABIS: ${{ needs.resolve-config.outputs.android_abis }}
         run: |
           set -euo pipefail
           AAB="build/${{ matrix.artifact_name }}/${{ matrix.output }}"
@@ -810,7 +693,7 @@ jobs:
           # Las 4 ABIs. Play parte el bundle por arquitectura al distribuirlo, asi que
           # una ABI ausente = dispositivos que no pueden instalar el juego, sin aviso.
           FALTAN=""
-          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+          for abi in $ABIS; do
             if printf '%s' "$LISTA" | grep -q "base/lib/$abi/"; then
               echo "  ✅ ABI $abi"
             else
@@ -844,19 +727,17 @@ jobs:
       # `|| true` al final: que UPX no pueda con un binario NO debe tumbar un export
       # que ya salio bien. El script restaura el original si algo falla.
       - name: Compress with UPX
-        if: inputs.upx != 'none'
+        if: needs.resolve-config.outputs.upx != 'no'
         shell: bash
         env:
           PRESET: ${{ matrix.preset }}
-          POLICY: ${{ inputs.upx || 'linux-bsd' }}
+          POLICY: ${{ needs.resolve-config.outputs.upx }}
           OUT_DIR: build/${{ matrix.artifact_name }}
         run: |
           set -uo pipefail
           case "$PRESET" in
             Linux|"Linux ARM64")       P=linux ;;
             Windows|"Windows ARM64")   P=windows ;;
-            FreeBSD)                   P=freebsd ;;
-            OpenBSD)                   P=openbsd ;;
             # Android, macOS, iOS y Web: el script los rechaza igualmente, pero se
             # nombran aqui para que quede explicito que NO es un olvido.
             Android)                   P=android ;;
@@ -873,15 +754,15 @@ jobs:
           # troyano y Defender lo BORRA. Es pasar de una friccion tolerable a una
           # que bloquea. Y en Windows la ganancia de UPX es ademas casi nula porque
           # se distribuye en .zip, que ya comprime. Todo coste, ningun beneficio.
-          if [ "$P" = "windows" ] && [ "$POLICY" != "all" ]; then
+          if [ "$P" = "windows" ] && [ "$POLICY" != "todo" ]; then
             echo "⏭️  UPX omitido en Windows (politica '$POLICY')."
             echo "    Motivo: un .exe empaquetado dispara deteccion de malware en"
             echo "    Defender (no solo el aviso de SmartScreen), y con distribucion"
-            echo "    en .zip el ahorro real es ~0. Usa upx=all si lo quieres igualmente."
+            echo "    en .zip el ahorro real es ~0. Usa [export] upx = \"todo\" si lo quieres."
             exit 0
           fi
 
-          bash "$GITHUB_WORKSPACE/.github/scripts/upx-pack.sh" "$OUT_DIR" "$P" || true
+          bash "$GITHUB_WORKSPACE/.gdci/.github/scripts/upx-pack.sh" "$OUT_DIR" "$P" || true
 
       - name: Report artifact size
         shell: bash
@@ -902,14 +783,11 @@ jobs:
 
   deploy-web:
     name: Deploy Web to GitHub Pages
-    needs: [resolve-config, export-game]
-    # always(): despliega aunque otra plataforma de la matriz haya fallado,
-    # siempre que Web estuviera seleccionada (el artifact debe existir).
-    # `inputs.deploy_pages` SOLO existe en workflow_dispatch. En el trigger por
-    # `push: tags` el contexto inputs esta vacio y la expresion evalua a false, asi
-    # que un tag nunca despliega -- que es el comportamiento pedido. No hace falta
-    # comprobar el evento por separado.
-    if: always() && inputs.deploy_pages && needs.resolve-config.outputs.web_included == 'true'
+    needs: [resolve-config, export-game, test-exports]
+    if: |
+      !cancelled() && needs.export-game.result == 'success' && needs.test-exports.result == 'success'
+      && needs.resolve-config.outputs.pages == 'true'
+      && (needs.resolve-config.outputs.deploy_tag == 'true' || inputs.publicar)
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
@@ -969,19 +847,21 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       version: ${{ needs.resolve-config.outputs.version }}
-      frames: 300
+      frames: ${{ fromJSON(needs.resolve-config.outputs.frames) }}
+      android_abis: ${{ needs.resolve-config.outputs.android_abis }}
+      cpp: ${{ needs.resolve-config.outputs.cpp == 'true' }}
+      firebase_proyecto: ${{ needs.resolve-config.outputs.firebase_proyecto }}
+      firebase_dispositivo: ${{ needs.resolve-config.outputs.firebase_dispositivo }}
       # Misma imagen que uso el export, ya normalizada a minusculas. Al pasarla como
       # input hay UNA sola fuente: fijarla por digest en el env de arriba basta para
       # que export y tests usen exactamente los mismos bytes.
       ci_image: ${{ needs.resolve-config.outputs.ci_image }}
+    secrets: inherit
 
   # ═══════════════════════════════════════════════════════════════════════════
   # CD. Solo despues de que los tests hayan pasado: publicar un juego que no
   # arranca es peor que no publicar.
   #
-  # LA CONDICION, con cuidado: `inputs.*` esta VACIO cuando el disparador es
-  # `push: tags`, asi que `inputs.deploy` seria falso justo en el caso que SI debe
-  # desplegar. Por eso se comprueba primero el evento y despues el input.
   # ═══════════════════════════════════════════════════════════════════════════
   deploy:
     name: Deploy
@@ -990,11 +870,15 @@ jobs:
       always()
       && needs.export-game.result == 'success'
       && needs.test-exports.result == 'success'
-      && (github.event_name == 'push' || inputs.deploy)
+      && (needs.resolve-config.outputs.deploy_tag == 'true' || inputs.publicar)
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ needs.resolve-config.outputs.version }}
+      plataformas: ${{ needs.resolve-config.outputs.plataformas }}
+      itch: ${{ needs.resolve-config.outputs.itch }}
+      play: ${{ needs.resolve-config.outputs.play }}
+      android_package: ${{ needs.resolve-config.outputs.android_package }}
     secrets: inherit

@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://icon.svg" id="1"]
+
+[node name="Main" type="Node2D"]
+
+[node name="Girador" type="Girador" parent="."]
+position = Vector2(576, 324)
+velocidad = 2.0
+
+[node name="Sprite" type="Sprite2D" parent="Girador"]
+texture = ExtResource("1")

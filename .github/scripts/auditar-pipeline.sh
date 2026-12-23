@@ -107,17 +107,14 @@ SIN=$(grep -rnoE '(brew install|pkg install -y|pkg_add -I?|choco install)[a-z0-9
 if [ -n "$SIN" ]; then
   printf '%s\n' "$SIN" | head -8 | sed 's/^/     /'
   info ""
-  info "Aceptables (ver DEPENDS.md §4): Homebrew no sirve versiones antiguas, y los"
-  info "repos de FreeBSD/OpenBSD solo publican la del release actual."
-  ama "OpenBSD borra los paquetes de releases viejos a los ~12 meses: cuando"
-  info "'pkg_add' dé 404, sube el release: de la VM. Es mantenimiento anual."
+  info "Aceptables (ver DEPENDS.md §4): Homebrew no sirve versiones antiguas."
 else
   verde "todo fijado"
 fi
 
 # ─── 5. Imágenes Docker ──────────────────────────────────────────────────────
 tit "Imágenes de CI"
-grep -rhoE 'ghcr\.io/[^@]+@sha256:[0-9a-f]{64}' .github/workflows/ 2>/dev/null | sort -u \
+grep -hoE 'ghcr\.io/[^@"]+@sha256:[0-9a-f]{64}' .github/ci-images.json 2>/dev/null | sort -u \
   | while IFS= read -r img; do
       if [ "$OFFLINE" -eq 0 ] && command -v docker >/dev/null 2>&1; then
         docker manifest inspect "$img" >/dev/null 2>&1 \

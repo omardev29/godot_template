@@ -40,6 +40,24 @@ on:
         required: false
         type: string
         default: ''
+      android_abis:
+        description: 'ABIs que debe llevar el APK'
+        required: false
+        type: string
+        default: 'arm64-v8a armeabi-v7a x86_64 x86'
+      cpp:
+        description: 'El juego lleva C++ (gdx): comprobar que su libreria viaja en el export'
+        required: false
+        type: boolean
+        default: false
+      firebase_proyecto:
+        required: false
+        type: string
+        default: ''
+      firebase_dispositivo:
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       run_id:
@@ -59,6 +77,16 @@ on:
         required: false
         type: string
         default: ''
+      android_abis:
+        description: 'ABIs que debe llevar el APK'
+        required: false
+        type: string
+        default: 'arm64-v8a armeabi-v7a x86_64 x86'
+      cpp:
+        description: 'El juego lleva C++ (gdx): comprobar que su libreria viaja en el export'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -143,6 +171,8 @@ jobs:
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          ABIS: ${{ inputs.android_abis }}
+          CPP: ${{ inputs.cpp }}
         run: |
           # GitHub ejecuta los pasos `shell: bash` como `bash --noprofile --norc -eo
           # pipefail {0}`: -e YA viene activo y `set -uo pipefail` NO lo apaga.
@@ -208,8 +238,6 @@ jobs:
           check_bin "game-windows-$V"       'game-windows.exe'        'PE32+'
           check_bin "game-windows-$V"       'game-windows.exe'        'x86-64'
           check_bin "game-windows-arm64-$V" 'game-windows-arm64.exe'  'Aarch64'
-          check_bin "game-freebsd-$V"       'game-freebsd.x86_64'     'FreeBSD'
-          check_bin "game-openbsd-$V"       'game-openbsd.x86_64'     'OpenBSD'
 
           echo
           echo "══════ Linux: compatibilidad glibc (la razón del toolchain buildroot) ══════"
@@ -226,7 +254,7 @@ jobs:
               # .dynsym y .gnu.version_r, asi que `readelf --dyn-syms` no devuelve NADA.
               # Sin descomprimir primero, MAX quedaba vacio y el chequeo daba PASS por
               # la rama "sin simbolos versionados" -- y como la politica UPX por defecto
-              # es linux-bsd, el binario de Linux SIEMPRE llega empaquetado. O sea que la
+              # es "linux", el binario de Linux SIEMPRE llega empaquetado. O sea que la
               # comprobacion que justifica todo el toolchain buildroot no comprobaba nada.
               TARGET="$f"; TMPD=""
               if command -v upx >/dev/null 2>&1 && upx -l "$f" >/dev/null 2>&1; then
@@ -285,7 +313,7 @@ jobs:
             grep -qE 'META-INF/.*\.(RSA|EC|DSA)' /tmp/apk.txt \
               && ok "APK: firmado" \
               || bad "APK: NO parece firmado (no se podrá instalar)"
-            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            for abi in $ABIS; do
               grep -q "lib/$abi/" /tmp/apk.txt \
                 && ok "APK: ABI $abi presente" \
                 || bad "APK: falta la ABI $abi (el preset la tiene activada)"
@@ -326,6 +354,31 @@ jobs:
             skip "game-ios-xcode — no exportado en este run"
           fi
 
+          if [ "$CPP" = true ]; then
+            echo
+            echo "══════ C++: la libreria de gdx viaja con el juego ══════"
+            # Sin ella el juego arranca y sale con 0, con los nodos en C++ vacios.
+            lib() { # $1=artifact  $2=fichero
+              [ -d "artifacts/$1-$V" ] || { skip "$1 — no exportado en este run"; return; }
+              [ -n "$(find_in "$1-$V" "$2")" ] && ok "$1: $2" || bad "$1: falta $2"
+            }
+            lib game-linux 'juego.linux-x86_64.release.so'
+            lib game-linux-arm64 'juego.linux-arm64.release.so'
+            lib game-windows 'juego.windows-x86_64.release.dll'
+            lib game-windows-arm64 'juego.windows-arm64.release.dll'
+            lib game-web 'juego.web.release.wasm'
+            lib game-ios-xcode '*.a'
+            if [ -f /tmp/apk.txt ]; then
+              for abi in $ABIS; do
+                grep -qE "lib/$abi/.*juego\.android" /tmp/apk.txt && ok "APK: libreria C++ $abi" || bad "APK: falta la libreria C++ de $abi"
+              done
+            fi
+            if Z=$(find_in "game-macos-$V" '*.zip') && [ -n "$Z" ]; then
+              unzip -l "$Z" > /tmp/mac.txt
+              grep -q 'juego\.macos\.release' /tmp/mac.txt && ok "macOS: libreria C++" || bad "macOS: falta la libreria C++"
+            fi
+          fi
+
           echo
           [ "$fail" -eq 0 ] && echo "NIVEL 1 OK" || { echo "::error::NIVEL 1 FALLIDO"; exit 1; }
 
@@ -333,7 +386,7 @@ jobs:
   # NIVEL 2 — Arranque real. Este es el test que responde a "compila pero no abre".
   # ───────────────────────────────────────────────────────────────────────────
   boot-test:
-    name: Tier ${{ matrix.tier || 2 }} — Arranque (${{ matrix.name }})
+    name: Tier 2 — Arranque (${{ matrix.name }})
     needs: static-checks
     runs-on: ${{ matrix.os }}
     container:
@@ -394,12 +447,19 @@ jobs:
             bin: ''          # viene en .zip, se resuelve en el paso
     steps:
       # Necesario: el análisis del log usa .github/scripts/scan_boot_log.sh del repo.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
 
       # continue-on-error + skip: la matriz tiene 4 legs cableados, pero export.yml
       # permite exportar un subconjunto (export_presets: 'Web'). Sin esto, pedir solo
       # Web hacia fallar los 4 legs con "Artifact not found" — un falso fallo.
-      # Es como ya lo tratan boot-test-bsd, boot-test-web y static-checks.
+      # Es como ya lo tratan boot-test-web y static-checks.
       - name: Download artifact (same run)
         id: dl
         continue-on-error: true
@@ -446,7 +506,7 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          source "$GITHUB_WORKSPACE/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           NEEDED="libX11.so.6 libXcursor.so.1 libXinerama.so.1 libXrandr.so.2 libXi.so.6 libGL.so.1"
           MISSING=""
           for lib in $NEEDED; do
@@ -527,7 +587,7 @@ jobs:
             echo "::error::El juego salió con código $rc (se esperaba 0)."
             exit 1
           fi
-          bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
+          bash "$GITHUB_WORKSPACE/.gdci/.github/scripts/scan_boot_log.sh" boot.log
 
 
       - name: Boot test (Windows)
@@ -554,7 +614,7 @@ jobs:
             Write-Host "::error::El juego salió con código $($p.ExitCode) (se esperaba 0)."
             exit 1
           }
-          bash "$env:GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot.log
+          bash "$env:GITHUB_WORKSPACE/.gdci/.github/scripts/scan_boot_log.sh" boot.log
 
       # ─── Diagnóstico: ¿fue culpa de UPX? ─────────────────────────────────────
       # Solo corre si el test de arranque FALLÓ. No arregla nada ni cambia el
@@ -705,7 +765,7 @@ jobs:
           tail -40 boot-unpacked.log
 
           if [ "$rc2" -eq 0 ] \
-             && bash "$GITHUB_WORKSPACE/.github/scripts/scan_boot_log.sh" boot-unpacked.log >/dev/null 2>&1; then
+             && bash "$GITHUB_WORKSPACE/.gdci/.github/scripts/scan_boot_log.sh" boot-unpacked.log >/dev/null 2>&1; then
             echo "::error::CAUSA IDENTIFICADA — UPX rompe este binario."
             echo "::error::El mismo ejecutable arranca correctamente al descomprimirlo (upx -d)."
             echo "::error::SOLUCIÓN: relanza Export Game con el input upx=none, o quita esta"
@@ -736,385 +796,6 @@ jobs:
             boot.log
             boot.err
           if-no-files-found: ignore
-
-  # ───────────────────────────────────────────────────────────────────────────
-  # NIVEL 2b — BSD: se ejecuta dentro de la misma VM que lo compiló.
-  # ───────────────────────────────────────────────────────────────────────────
-  boot-test-bsd:
-    name: Tier ${{ matrix.tier || 2 }} — Arranque (${{ matrix.name }})
-    needs: static-checks
-    runs-on: ubuntu-24.04
-    continue-on-error: true      # BSD es de mejor esfuerzo, igual que al compilar
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: FreeBSD
-            tier: 3
-            artifact: game-freebsd
-            bin: game-freebsd.x86_64
-            smoke: smoke-freebsd
-            smoke_bin: smoke-freebsd.x86_64
-            vm: freebsd
-          - name: OpenBSD
-            tier: 3
-            artifact: game-openbsd
-            bin: game-openbsd.x86_64
-            smoke: smoke-openbsd
-            smoke_bin: smoke-openbsd.x86_64
-            vm: openbsd
-    steps:
-      # Los runners publicos dan 4 vCPU / 16 GB; los PRIVADOS, 2 vCPU / 7 GB. QEMU no
-      # cabe en los segundos: la VM arranca, se queda sin memoria a mitad y el sintoma
-      # es un timeout de 20 minutos sin causa visible en el log. Como este repo se
-      # volvera privado, conviene que la omision sea explicita y barata.
-      - name: Comprobar recursos para QEMU
-        id: rec
-        shell: bash
-        run: |
-          set -euo pipefail
-          MEM_KB=$(awk '/MemTotal/{print $2}' /proc/meminfo)
-          MEM_GB=$(( MEM_KB / 1024 / 1024 ))
-          CPUS=$(nproc)
-          echo "Runner: ${MEM_GB} GB de RAM, ${CPUS} vCPU"
-          # Umbral 10 GB: la VM pide ~8 y el runner necesita el resto para si mismo.
-          if [ "$MEM_KB" -lt 10000000 ] || [ "$CPUS" -lt 4 ]; then
-            echo "::warning::Runner con ${MEM_GB} GB y ${CPUS} vCPU: insuficiente para QEMU."
-            echo "::warning::Se OMITEN los tests de ${{ matrix.name }}. Pasa en repos privados."
-            echo "::warning::Los binarios BSD se han exportado igual; solo falta probarlos."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Recursos suficientes para arrancar la VM."
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Download artifact
-        id: dl
-        continue-on-error: true
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
-        with:
-          name: ${{ matrix.artifact }}-${{ inputs.version }}
-          path: game
-
-      # Si matrix.smoke viniera vacio, download-artifact intentaria bajar un artifact
-      # llamado "-manual-2026..." y fallaria con un mensaje que no dice nada del
-      # verdadero problema. Ademas este job es continue-on-error, asi que el run saldria
-      # VERDE con el smoke test sin ejecutar -- que es justo lo que paso la primera vez.
-      - name: Comprobar que la matriz trae el artifact de humo
-        shell: bash
-        run: |
-          [ -n "${{ matrix.smoke }}" ] || {
-            echo "::error::La leg '${{ matrix.name }}' no define 'smoke' en la matriz."
-            echo "::error::Sin eso el smoke test no se ejecutaria y el job saldria verde."
-            exit 1; }
-          echo "artifact de humo esperado: ${{ matrix.smoke }}"
-
-      # Se baja junto al del juego para que UNA sola VM pruebe las dos cosas:
-      # arrancar la VM de BSD bajo QEMU cuesta varios minutos y hacerlo dos veces
-      # duplicaria el job entero.
-      - name: Download smoke build
-        id: dl_smoke
-        continue-on-error: true
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
-        with:
-          name: ${{ matrix.smoke }}-${{ inputs.version }}
-          path: humo
-          run-id: ${{ inputs.run_id }}
-
-      - name: Skip if not exported
-        if: steps.dl.outcome == 'failure'
-        run: |
-          echo "::warning::${{ matrix.name }} no se exportó en este run; nada que probar."
-          exit 0
-
-      - name: Boot test inside FreeBSD VM
-        if: matrix.vm == 'freebsd' && steps.dl.outcome == 'success' && steps.rec.outputs.skip != 'true'
-        uses: vmactions/freebsd-vm@83b151f58c6047089f4c80eb5ba2039d158ce093  # v1.5.3
-        with:
-          release: '15.0'
-          usesh: true
-          copyback: false
-          # `usesh: true` ejecuta esto con /bin/sh, NO bash: no hay `pipefail`. Con
-          # `cmd 2>&1 | tail -60` el estado del pipeline es el de tail (siempre 0), asi
-          # que el binario podia abortar y el paso salia VERDE. Y `set -e` no salva:
-          # para -e el pipeline entero devolvio 0.
-          # Tampoco vale invocar scan_boot_log.sh: es bash (arrays, pipefail) y las VMs
-          # de FreeBSD/OpenBSD no traen bash. Por eso el analisis va inline en POSIX sh.
-          run: |
-            set -e
-            # OJO con `find -quit`: NO es portable. GNU, FreeBSD y macOS lo tienen;
-            # OpenBSD NO, y el paso moria con "find: -quit: unknown option".
-            # Tampoco vale `| head -1`, que es lo que habia antes: head cierra la
-            # tuberia y con pipefail el pipeline devuelve el SIGPIPE del productor.
-            # `sed -n 1p` es POSIX, existe en los tres sistemas, y CONSUME toda la
-            # entrada, asi que no hay tuberia que cerrar ni carrera que perder.
-            BIN=$(find game -type f -name '${{ matrix.bin }}' | sed -n '1p')
-            [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
-            chmod +x "$BIN"
-            LOG=/tmp/boot.log
-
-            # Se ejecuta con `cd` al directorio del binario y `./nombre`, NO con la ruta
-            # relativa desde el workspace. Motivo: Godot busca el .pck junto a SU
-            # ejecutable, y averiguar donde esta ese ejecutable depende del SO
-            # (drivers/unix/os_unix.cpp:1147-1210):
-            #   Linux          -> readlink("/proc/self/exe")
-            #   FreeBSD/NetBSD -> sysctl(KERN_PROC_PATHNAME)
-            #   OpenBSD        -> realpath(argv[0])   <-- el fragil
-            # OpenBSD no tiene ni /proc ni ese sysctl, asi que depende de argv[0]. Y el
-            # codigo IGNORA el valor de retorno de realpath(): si falla, usa un buffer sin
-            # inicializar. El sintoma fue
-            #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
-            # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
-            # trivialmente resoluble y el .pck esta en el mismo directorio.
-            BIN_DIR=$(cd "$(dirname "$BIN")" && pwd)   # ABSOLUTA, no relativa
-            BIN_NAME=$(basename "$BIN")
-            echo "Ejecutando $BIN_DIR/$BIN_NAME"
-            ls -la "$BIN_DIR" | sed 's/^/    /'
-
-            # Se invoca con RUTA ABSOLUTA a proposito. En OpenBSD, get_executable_path()
-            # es `realpath(argv[0])` (os_unix.cpp:1161-1166) y el codigo IGNORA si
-            # realpath falla: en ese caso devuelve un buffer sin inicializar y el .pck
-            # se busca en una ruta basura. Con argv[0] absoluto, realpath no tiene nada
-            # que resolver y no puede fallar.
-            # NO se puede usar --main-pack como alternativa: main.cpp:1861 lo encierra en
-            #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
-            # y los templates release se compilan con disable_path_overrides=yes, asi que
-            # esa opcion no existe en el binario.
-            # ── Diagnostico: OpenBSD rechaza el .pck y no sabemos por que ──────────
-            # Descartado hasta ahora: la ruta (el .pck esta junto al binario con el
-            # nombre correcto), el fingerprint de Godot Secure (el job de export lo
-            # verifico), y el formato del .pck (las otras 5 plataformas lo cargan).
-            # Queda por distinguir entre dos causas posibles:
-            #   (a) exec_path mal resuelto -> Godot busca en otro sitio
-            #   (b) el .pck se rechaza por magic/formato
-            # project_settings.cpp:734 prueba, en este orden:
-            #   <exec_dir>/<basename>.pck   y   <exec_dir>/<filename>.pck
-            # o sea game-openbsd.pck y game-openbsd.x86_64.pck.
-            echo "── diagnostico del pack ──"
-            PCK=$(find "$BIN_DIR" -name '*.pck' | sed -n '1p')
-            if [ -n "$PCK" ]; then
-              echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
-              echo "  primeros 16 bytes del pck (el magic va aqui):"
-              # `-t x1` y NO `-t x1z`: la columna ASCII (`z`) es extension de GNU y el
-              # od de OpenBSD la rechaza con su mensaje de uso. Su propio usage confirma
-              # que -A, -N y -t si los admite, asi que esta forma vale en los tres.
-              od -A x -t x1 -N 16 -v "$PCK" | sed -n '1p' | sed 's/^/    /'
-            else
-              echo "  ::warning::no hay ningun .pck junto al binario"
-            fi
-            echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
-            # El pck de esta plataforma se compara con el de OTRA que SI arranca: si los
-            # magic coinciden, el pack esta bien y el problema es de resolucion de ruta;
-            # si difieren, el export produjo packs distintos y ahi esta el fallo.
-            for OTRO in game-linux.pck game-freebsd.pck game-windows.pck; do
-              P2=$(find .. -name "$OTRO" 2>/dev/null | sed -n '1p')
-              if [ -n "$P2" ]; then
-                echo "  magic de $OTRO (plataforma que arranca bien):"
-                od -A x -t x1 -N 16 -v "$P2" | sed -n '1p' | sed 's/^/    /'
-                break
-              fi
-            done
-            echo "── fin del diagnostico ──"
-
-            set +e
-            ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
-            rc=$?
-            set -e
-            echo "───── ultimas 60 lineas ─────"
-            tail -60 "$LOG"
-            if [ "$rc" -ne 0 ]; then
-              echo "::error::${{ matrix.name }}: el binario salio con codigo $rc"
-              exit "$rc"
-            fi
-            # Salir con 0 no basta: tras un SCRIPT ERROR Godot sigue corriendo con la
-            # escena rota, completa los 300 frames y termina limpiamente.
-            FATAL='SCRIPT ERROR:|USER ERROR:|Failed to load resource|No loader found for resource|Can.t open file|Cannot open file|Failed to load script|Parse Error:|Compile Error:|Failed to instantiate scene|Cannot instantiate|Resource file not found|core dumped|Segmentation fault|Bus error|Abort trap'
-            if grep -qE "$FATAL" "$LOG"; then
-              echo "::error::${{ matrix.name }}: patron fatal en el log pese a exit 0"
-              grep -nE "$FATAL" "$LOG" | head -10
-              exit 1
-            fi
-            LINES=$(wc -l < "$LOG")
-            [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
-            echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
-
-            # ── Smoke test del motor, en la MISMA VM ────────────────────────────
-            # Arrancar una VM de BSD bajo QEMU cuesta varios minutos, asi que las dos
-            # cosas se prueban en el mismo arranque. El binario de humo es el mismo
-            # build que el del juego; solo cambia su escena principal (ver _ci/smoke.gd).
-            SBIN=$(find humo -type f -name '${{ matrix.smoke_bin }}' 2>/dev/null | sed -n '1p')
-            if [ -z "$SBIN" ]; then
-              echo "::warning::${{ matrix.name }}: no hay binario de humo; se omite."
-            else
-              SDIR=$(cd "$(dirname "$SBIN")" && pwd)   # ABSOLUTA: en OpenBSD argv[0] es
-              SNAME=$(basename "$SBIN")                 # lo unico que resuelve el .pck
-              chmod +x "$SDIR/$SNAME" 2>/dev/null || true
-              echo "── smoke test del motor: $SDIR/$SNAME ──"
-              set +e
-              ( cd "$SDIR" && "$SDIR/$SNAME" --headless --quit-after 600 ) > humo.log 2>&1
-              src=$?
-              set -e
-              cat humo.log
-
-              RES=$(grep -a 'comprobaciones,' humo.log | sed -n '1p')
-              if [ -z "$RES" ]; then
-                echo "::error::${{ matrix.name }}: el smoke test no imprimio su resumen."
-                echo "::error::El exit $src no es concluyente: pudo morir antes de empezar."
-                exit 1
-              fi
-              N=$(echo "$RES" | sed 's/ comprobaciones.*//' | tr -d ' ')
-              if [ "$N" -lt 20 ]; then
-                echo "::error::${{ matrix.name }}: solo $N comprobaciones (se esperaban 20+)."
-                exit 1
-              fi
-              if [ "$src" -ne 0 ]; then
-                echo "::error::${{ matrix.name }}: fallos en el motor (exit $src)."
-                exit 1
-              fi
-              echo "✅ ${{ matrix.name }}: $RES"
-            fi
-
-      - name: Boot test inside OpenBSD VM
-        if: matrix.vm == 'openbsd' && steps.dl.outcome == 'success' && steps.rec.outputs.skip != 'true'
-        uses: vmactions/openbsd-vm@e6c68b637a12e83519688d115d57d5b0b53923cd  # v1.4.6
-        with:
-          release: '7.9'
-          usesh: true
-          copyback: false
-          # Mismo motivo que en el bloque de FreeBSD: /bin/sh sin pipefail hacia que
-          # `| tail -60` se tragase el codigo de salida del juego. Ver alli el detalle.
-          run: |
-            set -e
-            # OJO con `find -quit`: NO es portable. GNU, FreeBSD y macOS lo tienen;
-            # OpenBSD NO, y el paso moria con "find: -quit: unknown option".
-            # Tampoco vale `| head -1`, que es lo que habia antes: head cierra la
-            # tuberia y con pipefail el pipeline devuelve el SIGPIPE del productor.
-            # `sed -n 1p` es POSIX, existe en los tres sistemas, y CONSUME toda la
-            # entrada, asi que no hay tuberia que cerrar ni carrera que perder.
-            BIN=$(find game -type f -name '${{ matrix.bin }}' | sed -n '1p')
-            [ -n "$BIN" ] || { echo "::error::No se encontro el binario '${{ matrix.bin }}'"; exit 1; }
-            chmod +x "$BIN"
-            LOG=/tmp/boot.log
-
-            # Se ejecuta con `cd` al directorio del binario y `./nombre`, NO con la ruta
-            # relativa desde el workspace. Motivo: Godot busca el .pck junto a SU
-            # ejecutable, y averiguar donde esta ese ejecutable depende del SO
-            # (drivers/unix/os_unix.cpp:1147-1210):
-            #   Linux          -> readlink("/proc/self/exe")
-            #   FreeBSD/NetBSD -> sysctl(KERN_PROC_PATHNAME)
-            #   OpenBSD        -> realpath(argv[0])   <-- el fragil
-            # OpenBSD no tiene ni /proc ni ese sysctl, asi que depende de argv[0]. Y el
-            # codigo IGNORA el valor de retorno de realpath(): si falla, usa un buffer sin
-            # inicializar. El sintoma fue
-            #   Couldn't load project data at path "<cwd>". Is the .pck file missing?
-            # apuntando al workspace en vez de a game/. Con cd + ./nombre, argv[0] es
-            # trivialmente resoluble y el .pck esta en el mismo directorio.
-            BIN_DIR=$(cd "$(dirname "$BIN")" && pwd)   # ABSOLUTA, no relativa
-            BIN_NAME=$(basename "$BIN")
-            echo "Ejecutando $BIN_DIR/$BIN_NAME"
-            ls -la "$BIN_DIR" | sed 's/^/    /'
-
-            # Se invoca con RUTA ABSOLUTA a proposito. En OpenBSD, get_executable_path()
-            # es `realpath(argv[0])` (os_unix.cpp:1161-1166) y el codigo IGNORA si
-            # realpath falla: en ese caso devuelve un buffer sin inicializar y el .pck
-            # se busca en una ruta basura. Con argv[0] absoluto, realpath no tiene nada
-            # que resolver y no puede fallar.
-            # NO se puede usar --main-pack como alternativa: main.cpp:1861 lo encierra en
-            #   #if defined(OVERRIDE_PATH_ENABLED) || WEB_ENABLED || ANDROID_ENABLED
-            # y los templates release se compilan con disable_path_overrides=yes, asi que
-            # esa opcion no existe en el binario.
-            # ── Diagnostico: OpenBSD rechaza el .pck y no sabemos por que ──────────
-            # Descartado hasta ahora: la ruta (el .pck esta junto al binario con el
-            # nombre correcto), el fingerprint de Godot Secure (el job de export lo
-            # verifico), y el formato del .pck (las otras 5 plataformas lo cargan).
-            # Queda por distinguir entre dos causas posibles:
-            #   (a) exec_path mal resuelto -> Godot busca en otro sitio
-            #   (b) el .pck se rechaza por magic/formato
-            # project_settings.cpp:734 prueba, en este orden:
-            #   <exec_dir>/<basename>.pck   y   <exec_dir>/<filename>.pck
-            # o sea game-openbsd.pck y game-openbsd.x86_64.pck.
-            echo "── diagnostico del pack ──"
-            PCK=$(find "$BIN_DIR" -name '*.pck' | sed -n '1p')
-            if [ -n "$PCK" ]; then
-              echo "  pck: $PCK ($(wc -c < "$PCK") bytes)"
-              echo "  primeros 16 bytes del pck (el magic va aqui):"
-              # `-t x1` y NO `-t x1z`: la columna ASCII (`z`) es extension de GNU y el
-              # od de OpenBSD la rechaza con su mensaje de uso. Su propio usage confirma
-              # que -A, -N y -t si los admite, asi que esta forma vale en los tres.
-              od -A x -t x1 -N 16 -v "$PCK" | sed -n '1p' | sed 's/^/    /'
-            else
-              echo "  ::warning::no hay ningun .pck junto al binario"
-            fi
-            echo "  binario: $(file -b "$BIN" 2>/dev/null || echo '(file no disponible)')"
-            # El pck de esta plataforma se compara con el de OTRA que SI arranca: si los
-            # magic coinciden, el pack esta bien y el problema es de resolucion de ruta;
-            # si difieren, el export produjo packs distintos y ahi esta el fallo.
-            for OTRO in game-linux.pck game-freebsd.pck game-windows.pck; do
-              P2=$(find .. -name "$OTRO" 2>/dev/null | sed -n '1p')
-              if [ -n "$P2" ]; then
-                echo "  magic de $OTRO (plataforma que arranca bien):"
-                od -A x -t x1 -N 16 -v "$P2" | sed -n '1p' | sed 's/^/    /'
-                break
-              fi
-            done
-            echo "── fin del diagnostico ──"
-
-            set +e
-            ( cd "$BIN_DIR" && "$BIN_DIR/$BIN_NAME" --headless --quit-after 300 --verbose ) > "$LOG" 2>&1
-            rc=$?
-            set -e
-            echo "───── ultimas 60 lineas ─────"
-            tail -60 "$LOG"
-            if [ "$rc" -ne 0 ]; then
-              echo "::error::${{ matrix.name }}: el binario salio con codigo $rc"
-              exit "$rc"
-            fi
-            FATAL='SCRIPT ERROR:|USER ERROR:|Failed to load resource|No loader found for resource|Can.t open file|Cannot open file|Failed to load script|Parse Error:|Compile Error:|Failed to instantiate scene|Cannot instantiate|Resource file not found|core dumped|Segmentation fault|Bus error|Abort trap'
-            if grep -qE "$FATAL" "$LOG"; then
-              echo "::error::${{ matrix.name }}: patron fatal en el log pese a exit 0"
-              grep -nE "$FATAL" "$LOG" | head -10
-              exit 1
-            fi
-            LINES=$(wc -l < "$LOG")
-            [ "$LINES" -ge 3 ] || { echo "::error::Log de solo $LINES lineas: no llego a arrancar"; exit 1; }
-            echo "✅ ${{ matrix.name }}: arranque limpio ($LINES lineas, exit 0)"
-
-            # ── Smoke test del motor, en la MISMA VM ────────────────────────────
-            # Arrancar una VM de BSD bajo QEMU cuesta varios minutos, asi que las dos
-            # cosas se prueban en el mismo arranque. El binario de humo es el mismo
-            # build que el del juego; solo cambia su escena principal (ver _ci/smoke.gd).
-            SBIN=$(find humo -type f -name '${{ matrix.smoke_bin }}' 2>/dev/null | sed -n '1p')
-            if [ -z "$SBIN" ]; then
-              echo "::warning::${{ matrix.name }}: no hay binario de humo; se omite."
-            else
-              SDIR=$(cd "$(dirname "$SBIN")" && pwd)   # ABSOLUTA: en OpenBSD argv[0] es
-              SNAME=$(basename "$SBIN")                 # lo unico que resuelve el .pck
-              chmod +x "$SDIR/$SNAME" 2>/dev/null || true
-              echo "── smoke test del motor: $SDIR/$SNAME ──"
-              set +e
-              ( cd "$SDIR" && "$SDIR/$SNAME" --headless --quit-after 600 ) > humo.log 2>&1
-              src=$?
-              set -e
-              cat humo.log
-
-              RES=$(grep -a 'comprobaciones,' humo.log | sed -n '1p')
-              if [ -z "$RES" ]; then
-                echo "::error::${{ matrix.name }}: el smoke test no imprimio su resumen."
-                echo "::error::El exit $src no es concluyente: pudo morir antes de empezar."
-                exit 1
-              fi
-              N=$(echo "$RES" | sed 's/ comprobaciones.*//' | tr -d ' ')
-              if [ "$N" -lt 20 ]; then
-                echo "::error::${{ matrix.name }}: solo $N comprobaciones (se esperaban 20+)."
-                exit 1
-              fi
-              if [ "$src" -ne 0 ]; then
-                echo "::error::${{ matrix.name }}: fallos en el motor (exit $src)."
-                exit 1
-              fi
-              echo "✅ ${{ matrix.name }}: $RES"
-            fi
 
   # ───────────────────────────────────────────────────────────────────────────
   # NIVEL 2c — Web: cargar el juego en un navegador headless de verdad.
@@ -1160,7 +841,14 @@ jobs:
           fi
           echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
 
       - name: Download web artifact
         id: dl
@@ -1182,7 +870,7 @@ jobs:
           python3 -m http.server 8000 --directory web &
           SRV=$!
           sleep 2
-          node .github/scripts/web_boot_test.js "http://localhost:8000/index.html"
+          node .gdci/.github/scripts/web_boot_test.js "http://localhost:8000/index.html"
           rc=$?
           kill $SRV 2>/dev/null || true
           exit $rc
@@ -1345,12 +1033,12 @@ jobs:
         id: cfg
         shell: bash
         env:
-          PROJECT: ${{ vars.FIREBASE_PROJECT }}
+          PROJECT: ${{ inputs.firebase_proyecto }}
           SA: ${{ secrets.GCP_SA_KEY }}
         run: |
           set -euo pipefail
           FALTA=""
-          [ -n "$PROJECT" ] || FALTA="$FALTA vars.FIREBASE_PROJECT"
+          [ -n "$PROJECT" ] || FALTA="$FALTA [tests] firebase_proyecto"
           [ -n "$SA" ]      || FALTA="$FALTA secrets.GCP_SA_KEY"
           if [ -n "$FALTA" ]; then
             echo "::warning::Firebase Test Lab no configurado; falta:$FALTA"
@@ -1375,9 +1063,9 @@ jobs:
         shell: bash
         env:
           SA_JSON: ${{ secrets.GCP_SA_KEY }}
-          PROJECT: ${{ vars.FIREBASE_PROJECT }}
+          PROJECT: ${{ inputs.firebase_proyecto }}
           # Sobreescribible por si el modelo se retira: Google los rota cada pocos anos.
-          DEVICE: ${{ vars.FIREBASE_DEVICE || 'model=MediumPhone.arm,version=33,locale=en,orientation=portrait' }}
+          DEVICE: ${{ inputs.firebase_dispositivo }}
         run: |
           set -euo pipefail
           APP=$(find apk -name '*.apk' -o -name '*.aab' | sed -n '1p')
@@ -1493,19 +1181,3 @@ jobs:
               sys.exit(1)
           print("✅ el frame ARM64 tiene contenido real")
           PY
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # TIER 2 — Smoke tests del MOTOR, dentro del binario de release real.
-  #
-  # El boot test demuestra que el binario abre. Esto demuestra que el motor FUNCIONA:
-  # ficheros, recursos, arbol de escena, senales y frames. Antes lo unico que lo
-  # sugeria era un printraw en scripts/player.gd -- userland del juego, que el pipeline
-  # no debe asumir: un proyecto real lo borra y el CI seguiria en verde.
-  #
-  # POR QUE UN PRESET APARTE Y NO --script
-  # Los templates de release IGNORAN --script (main.cpp:4318-4329, y
-  # SConstruct:272-279 pone disable_path_overrides=True para templates). No es un bug:
-  # es lo que impide ejecutar GDScript arbitrario dentro de un juego publicado, y
-  # desactivarlo habilitaria tambien --main-pack. Asi que el preset "Smoke" lleva
-  # custom_features="smoke", que activa el override run/main_scene.smoke de
-  # project.godot y hace que el binario arranque los tests como escena principal.

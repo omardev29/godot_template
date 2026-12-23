@@ -1,17 +1,10 @@
 name: Build Export Templates (Godot Secure + Custom.py)
 
+# Sin inputs a propósito: qué se compila lo dice game.toml. Se lanza a mano, o desde otro
+# repositorio con `uses:` (ver plantilla/.github/workflows/).
 on:
   workflow_dispatch:
-    inputs:
-      godot_version:
-        description: 'Godot version tag (e.g. 4.7-stable)'
-        required: true
-        type: string
-        default: '4.7-stable'
-      godot_custom_repo:
-        description: 'Repo con el engine custom (user/repo). Default: variable GODOT_CUSTOM_REPO'
-        required: false
-        type: string
+  workflow_call:
 
 # Allowlist explicita a nivel de workflow: lo que no se declara queda en 'none'.
 # Sin esto, los 12 jobs heredan el default del REPO, que en repos creados hace tiempo
@@ -27,28 +20,9 @@ permissions:
   packages: read
 
 env:
-  GODOT_VERSION: ${{ inputs.godot_version || '4.7-stable' }}
-  # El NDK NO se fija aquí: se DERIVA de get_ndk_version() del propio source en el job
-  # de Android (ver "Derive Android NDK version"). Así una subida de Godot no rompe el
-  # workflow por una constante desactualizada.
-  #
-  # Emscripten sí se fija (el source solo declara el MÍNIMO, no la versión recomendada).
-  # El job `preflight` verifica que este pin sigue siendo >= el mínimo que exige Godot.
-  # ─── Imagen de compilación ───────────────────────────────────────────────
-  # La construye docker-images.yml del repo PUBLICO godot-ci-images. Trae los 4 SDK
-  # buildroot ya reubicados, el NDK, Emscripten, scons y gh.
-  #
-  # RECOMENDADO tras el primer build: sustituir el tag por el digest que imprime
-  # docker-images.yml en su resumen. Un tag se puede mover; un digest no.
-  #   CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build@sha256:<digest>
-  #
-  # OJO: esta variable NO se puede usar directamente en `jobs.<id>.container`.
-  # Ese campo solo admite los contextos github, needs, strategy, matrix, vars e
-  # inputs -- `env` NO esta en la lista, y si se usa la expresion evalua a CADENA
-  # VACIA y GitHub ejecuta el job en el runner pelado sin avisar de nada. Por eso
-  # la lee `resolve-config`, la normaliza a minusculas (GHCR las exige) y la publica
-  # como output, que SI es un contexto valido ahi.
-  CI_BUILD_IMAGE: ghcr.io/${{ github.repository_owner }}/godot-ci-build@sha256:e92bc8bd8e5f31be641a0f7678e13068e5f72bebe703e8cfc402d6bee78b479a
+  # La versión de Godot sale de game.toml y la imagen de .github/ci-images.json.
+  # El NDK se DERIVA de get_ndk_version() del source (job preflight).
+  # Emscripten sí se fija: el source solo declara el mínimo. preflight comprueba el pin.
   EMSDK_VERSION: '4.0.11'
   # Toolchain oficial de la CI de Godot. VERIFICADO ejecutándolo en local, no leído de
   # la documentación (que menciona valores de SDKs anteriores): esta release trae
@@ -68,102 +42,50 @@ env:
 # Un solo run por versión: dos runs simultáneos podrían publicar en el release
 # templates compilados desde tarballs de engine distintos.
 concurrency:
-  group: build-templates-${{ inputs.godot_version || '4.7-stable' }}
+  group: build-templates-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   resolve-config:
-    name: Resolve config
+    name: Leer game.toml
     runs-on: ubuntu-24.04
     outputs:
-      custom_repo: ${{ steps.resolve.outputs.custom_repo }}
-      ci_build_image: ${{ steps.resolve.outputs.ci_build_image }}
-    steps:
-      - name: Resolve custom engine repo
-        id: resolve
-        env:
-          # GHCR solo acepta nombres de imagen en MINUSCULAS y
-          # github.repository_owner conserva las mayusculas del usuario.
-          IMAGE_IN: ${{ env.CI_BUILD_IMAGE }}
-          # Por env y no interpolado: en pwsh un valor con $( ) dentro de comillas
-          # dobles tambien se evalua, asi que la interpolacion era ejecutable.
-          REPO_IN: ${{ inputs.godot_custom_repo || vars.GODOT_CUSTOM_REPO || '' }}
-        run: |
-          $repo = $env:REPO_IN
-          if ([string]::IsNullOrEmpty($repo)) {
-            Write-Host "::error::GODOT_CUSTOM_REPO not set."
-            Write-Host "::error::Set it as a repo variable (Settings > Secrets and variables > Actions > Variables)"
-            Write-Host "::error::Or pass it via workflow_dispatch > godot_custom_repo"
-            exit 1
-          }
-          echo "custom_repo=$repo" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Using custom repo: $repo"
-
-          $img = $env:IMAGE_IN.ToLower()
-          if ([string]::IsNullOrEmpty($img)) {
-            Write-Host "::error::CI_BUILD_IMAGE quedo vacia. Sin ella los jobs de compilacion"
-            Write-Host "::error::correrian FUERA del contenedor y sin los SDK: fallo seguro."
-            exit 1
-          }
-          echo "ci_build_image=$img" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Imagen de compilacion: $img"
-        shell: pwsh
-
-  # Fail-fast: valida el build profile en segundos, antes de que 6 jobs de ~1h compilen
-  # el engine en silencio con un perfil incoherente.
-  #
-  # El perfil se DESCUBRE, no se configura. Antes era un input (`build_profile_path`) que
-  # había que mantener sincronizado con el repo a mano: si alguien renombraba el fichero,
-  # el workflow compilaba el engine completo sin avisar y el perfil dejaba de aplicarse
-  # en silencio. Que exista o no un .gdbuild es una propiedad del PROYECTO.
-  resolve-gdbuild:
-    name: Resolve build profile
-    runs-on: ubuntu-24.04
+      custom_repo: ${{ steps.cfg.outputs.custom_repo }}
+      godot_version: ${{ steps.cfg.outputs.godot_version }}
+      ci_build_image: ${{ steps.cfg.outputs.ci_build_image }}
+      templates_tag: ${{ steps.cfg.outputs.templates_tag }}
+      templates_jobs: ${{ steps.cfg.outputs.templates_jobs }}
+      templates_ficheros: ${{ steps.cfg.outputs.templates_ficheros }}
+      config_hash: ${{ steps.cfg.outputs.config_hash }}
+      gdbuild: ${{ steps.cfg.outputs.gdbuild }}
+      lto: ${{ steps.cfg.outputs.lto }}
+      web_dlink: ${{ steps.cfg.outputs.web_dlink }}
     steps:
       - name: Checkout project repo
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
 
-      - name: Descubrir y validar el build profile
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Lint workflows
+        run: python3 .gdci/.github/scripts/lint-workflows.py .gdci/.github/workflows
+
+      # Un perfil incoherente con el juego no rompe la compilación: hace desaparecer nodos
+      # en el juego exportado. Mejor saberlo aquí que tras 8 builds.
+      - name: Validar y resolver game.toml
+        id: cfg
         shell: bash
         run: |
           set -euo pipefail
-
-          # -maxdepth 1: solo la raíz. Un .gdbuild dentro de addons/ o de una carpeta de
-          # ejemplos no es el del proyecto y cogerlo sería peor que no coger ninguno.
-          # `sort` fija el orden, que en find NO es determinista entre sistemas.
-          mapfile -t PERFILES < <(find . -maxdepth 1 -name '*.gdbuild' | sort)
-
-          if [ "${#PERFILES[@]}" -eq 0 ]; then
-            echo "Sin build profile en la raíz — se compilará el engine completo."
-            echo "Es el camino normal, no una excepción: un proyecto sin perfil es válido."
-            exit 0
-          fi
-
-          if [ "${#PERFILES[@]}" -gt 1 ]; then
-            echo "::error::Hay ${#PERFILES[@]} ficheros .gdbuild en la raíz del proyecto:"
-            for f in "${PERFILES[@]}"; do echo "::error::  $f"; done
-            echo "::error::Elegir uno por orden alfabético sería adivinar, y el perfil"
-            echo "::error::equivocado produce templates a los que les faltan clases sin"
-            echo "::error::que nada falle: Godot mete un placeholder vacío y el CI sale"
-            echo "::error::verde con la escena rota. Deja solo el que quieras usar."
-            exit 1
-          fi
-
-          BP="${PERFILES[0]}"
-          echo "Build profile descubierto: $BP"
-
-          # La validacion va en un script aparte y NO inline por dos motivos:
-          # 1) Un `python3 -c` multilinea dentro de un bloque escalar YAML (`run: |`)
-          #    rompe el workflow entero, porque toda linea debe ir indentada.
-          # 2) Asi se puede ejecutar en local antes de lanzar 8 builds de una hora:
-          #      python3 .github/scripts/check-build-profile.py profile.gdbuild .
-          #
-          # Que comprueba (ver la cabecera del script): que el perfil sea COHERENTE CON
-          # ESTE PROYECTO, no que respete una lista fija de clases. Un perfil agresivo
-          # generado con "Detectar" es correcto por construccion para el proyecto sobre
-          # el que se genero; deja de serlo cuando el proyecto crece, y entonces Godot
-          # NO aborta -- mete un placeholder vacio y el CI sale verde con la escena rota.
-          python3 .github/scripts/check-build-profile.py "$BP" .
+          python3 .gdci/.github/scripts/config.py validar
+          python3 .gdci/.github/scripts/config.py salidas | tee -a "$GITHUB_OUTPUT"
+          python3 .gdci/.github/scripts/config.py perfil
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
@@ -175,23 +97,15 @@ jobs:
   # ─────────────────────────────────────────────────────────────────────────────
   preflight:
     name: Preflight (validar contrato con el source)
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
     needs: resolve-config
     runs-on: ubuntu-24.04
     outputs:
       ndk_version: ${{ steps.checks.outputs.ndk_version }}
     steps:
-      # El lint corre ANTES de descargar nada: son 2 s y cubre clases de bug que ya
-      # se colaron una vez por revision humana (interpolacion inyectable en run:,
-      # flags de scons inexistentes, actions por tag mutable, exit codes tragados
-      # por una tuberia). Ver .github/scripts/lint-workflows.py.
-      - name: Checkout project repo (para el lint de workflows)
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          path: project
-
-      - name: Lint workflows
-        run: python3 project/.github/scripts/lint-workflows.py project/.github/workflows
-
       - name: Download source (solo los archivos necesarios)
         env:
           GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
@@ -358,7 +272,12 @@ jobs:
 
   build-templates-linux:
     name: Linux Templates
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'linux')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.resolve-config.outputs.ci_build_image }}
@@ -416,16 +335,22 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
+
       # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
       # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
       # que el DTD de la distro no declara → miles de "validity error" y el build falla.
@@ -435,19 +360,14 @@ jobs:
           find godot/thirdparty/wayland godot/thirdparty/wayland-protocols \
             -name '*.xml' -exec sed -i 's/ deprecated-since="[^"]*"//g' {} +
 
-      - name: Inject custom.py and .gdbuild
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
-          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # Toolchain oficial de la CI de Godot: GCC 15.2.0 contra glibc 2.34.
       # Compilar con el gcc del runner (glibc 2.39) da binarios que NO arrancan en
@@ -503,6 +423,7 @@ jobs:
           rm -f /tmp/tc_check.c /tmp/tc_x86_64 /tmp/tc_aarch64
 
       - name: Build Linux Release Template (x86_64)
+        if: contains(needs.resolve-config.outputs.templates_ficheros, 'linux_release.x86_64')
         run: |
           set -euo pipefail
           export PATH="$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
@@ -510,13 +431,14 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
-            arch=x86_64 use_llvm=no lto=full \
+            arch=x86_64 use_llvm=no lto="$LTO" \
             CC=x86_64-godot-linux-gnu-gcc CXX=x86_64-godot-linux-gnu-g++ \
             AR=x86_64-godot-linux-gnu-gcc-ar RANLIB=x86_64-godot-linux-gnu-gcc-ranlib \
             $BP \
             num_jobs=$(nproc) 2>&1
 
       - name: Build Linux Release Template (ARM64)
+        if: contains(needs.resolve-config.outputs.templates_ficheros, 'linux_release.arm64')
         run: |
           set -euo pipefail
           export PATH="$BUILDROOT_ROOT/aarch64-godot-linux-gnu_sdk-buildroot/bin:$PATH"
@@ -524,7 +446,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=linuxbsd target=template_release production=yes \
-            arch=arm64 use_llvm=no lto=full \
+            arch=arm64 use_llvm=no lto="$LTO" \
             CC=aarch64-godot-linux-gnu-gcc CXX=aarch64-godot-linux-gnu-g++ \
             AR=aarch64-godot-linux-gnu-gcc-ar RANLIB=aarch64-godot-linux-gnu-gcc-ranlib \
             $BP \
@@ -578,7 +500,12 @@ jobs:
 
   build-templates-windows:
     name: Windows Templates
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'windows')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: windows-2022
     steps:
       - name: Checkout project repo
@@ -589,38 +516,36 @@ jobs:
       # El source YA viene parcheado con Godot Secure desde el release del engine
       # (los magic headers/token son aleatorios por ejecución del script — no
       # re-aplicar aquí o no coincidirán con los del editor).
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-      # IMPORTANTE: Test-Path "project/$bp" con $bp vacío devuelve $true (es un
-      # directorio) y Copy-Item crearía godot/profile.gdbuild COMO CARPETA,
-      # rompiendo SConstruct con PermissionError. Exigir archivo (-PathType Leaf).
-      - name: Inject custom.py and .gdbuild
+
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          Copy-Item -Force "project/custom.py" "godot/custom.py"
-          # Autodescubrimiento (ver el equivalente bash). -File exige fichero: un
-          # directorio llamado x.gdbuild rompería SConstruct con PermissionError.
-          $bp = Get-ChildItem -Path "project" -Filter "*.gdbuild" -File | Sort-Object Name | Select-Object -First 1
-          if ($null -ne $bp) {
-            Copy-Item -Force $bp.FullName "godot/profile.gdbuild"
-            Write-Host "Build profile inyectado: $($bp.Name)"
-          } else {
-            Write-Host "Sin build profile — se compila el engine completo"
-          }
-        shell: pwsh
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # Version fijada: `pip install scons` a secas instalaria la ultima, y una
       # release nueva de SCons podria cambiar comportamiento entre dos ejecuciones
       # del mismo commit.
       - name: Install scons
-        run: pip install --disable-pip-version-check "scons==${{ env.SCONS_VERSION }}"
+        run: pip install --disable-pip-version-check "scons==$env:SCONS_VERSION"
         shell: pwsh
 
       # custom.py trae use_llvm=yes → clang-cl + lld-link + llvm-lib, del LLVM fijado abajo
@@ -714,30 +639,33 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1
 
       - name: Build Windows Release Template (x86_64)
+        if: contains(needs.resolve-config.outputs.templates_ficheros, 'windows_release_x86_64.exe')
         run: |
           cd godot
           $env:PYTHONUTF8 = '1'
           $bp = ""
           if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            use_llvm=yes lto=full d3d12=no $bp `
+            use_llvm=yes lto=$env:LTO d3d12=no $bp `
             num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
       - name: Setup VS Dev Shell (ARM64 cross)
+        if: contains(needs.resolve-config.outputs.templates_ficheros, 'windows_release_arm64.exe')
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756  # v1
         with:
           arch: amd64_arm64
 
       # ARM64 con MSVC cross: clang-cl no encuentra clang_rt.builtins-arm64 → use_llvm=no
       - name: Build Windows ARM64 Release Template
+        if: contains(needs.resolve-config.outputs.templates_ficheros, 'windows_release_arm64.exe')
         run: |
           cd godot
           $env:PYTHONUTF8 = '1'
           $bp = ""
           if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            arch=arm64 use_llvm=no lto=full d3d12=no $bp `
+            arch=arm64 use_llvm=no lto=$env:LTO d3d12=no $bp `
             num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -752,7 +680,12 @@ jobs:
 
   build-templates-macos:
     name: macOS Templates
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'macos')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: macos-15
     steps:
       - name: Checkout project repo
@@ -764,29 +697,30 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-      - name: Inject custom.py and .gdbuild
+
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
-          # resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # NO se usa misc/scripts/install_vulkan_sdk_macos.sh de Godot: ese script pide
       # SIEMPRE "latest" a LunarG. Era el UNICO paso del pipeline que podia romperse
@@ -804,7 +738,7 @@ jobs:
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           V="${VULKAN_SDK_VERSION}"
           retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
             "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
@@ -823,7 +757,7 @@ jobs:
       - name: Install Dependencies
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
@@ -831,7 +765,7 @@ jobs:
             "scons==${SCONS_VERSION}"
           scons --version | head -2
 
-      # Godot 4.7 exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
+      # Este Godot exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
       # macos-14 traia Xcode 15 y ademas esta DEPRECADO; macos-15 trae Xcode 16.4 por
       # defecto. Se comprueba ANTES de compilar: el error de SCons llegaba tras varios
       # minutos de setup y no decia que el problema fuese el runner.
@@ -852,14 +786,14 @@ jobs:
           fi
           echo "Apple Clang major: $MAJ"
           if [ "$MAJ" -lt 16 ]; then
-            echo "::error::Godot 4.7 exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
+            echo "::error::Este Godot exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
             echo "::error::SConstruct:753-758 aborta con Exit(255). Usa runs-on: macos-15 o superior,"
             echo "::error::o selecciona otro Xcode con 'sudo xcode-select -s /Applications/Xcode_16.4.app'."
             echo "::error::Xcode disponibles en este runner:"
             ls /Applications | grep -i '^Xcode' | sed 's/^/    /' || true
             exit 1
           fi
-          echo "  ✅ Apple Clang $MAJ cumple el minimo de Godot 4.7"
+          echo "  ✅ Apple Clang $MAJ cumple el minimo"
 
       - name: Build macOS Release Template (x86_64)
         run: |
@@ -867,7 +801,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            lto=full \
+            lto="$LTO" \
             arch=x86_64 $BP \
             num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -877,7 +811,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=macos target=template_release production=yes \
-            lto=full \
+            lto="$LTO" \
             arch=arm64 $BP \
             num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
@@ -922,7 +856,12 @@ jobs:
 
   build-templates-android:
     name: Android Templates
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'android')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.resolve-config.outputs.ci_build_image }}
@@ -975,29 +914,30 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-      - name: Inject custom.py and .gdbuild
+
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
-          # resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # El NDK viene horneado en la imagen, pero la version que Godot EXIGE se deriva
       # de get_ndk_version() del propio source (job `preflight`). Son dos fuentes
@@ -1019,7 +959,7 @@ jobs:
           if [ -z "$NDK_VER" ]; then
             echo "::error::preflight no pudo derivar la version del NDK del source."; exit 1
           fi
-          echo "Godot 4.7 exige NDK: $NDK_VER"
+          echo "Este Godot exige NDK: $NDK_VER"
           echo "NDK presentes en la imagen:"
           ls "$ANDROID_HOME/ndk" 2>/dev/null | sed 's/^/  /' || echo "  (ninguno)"
 
@@ -1071,7 +1011,7 @@ jobs:
             # con los .so de todas las arquitecturas ya compiladas.
             [ "$arch" = "x86_32" ] && extra="generate_android_binaries=yes"
             scons platform=android target=template_release production=yes \
-              arch=$arch lto=full $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
+              arch=$arch lto="$LTO" $BP $SWAPPY_FLAG $extra num_jobs=$(nproc) 2>&1
           done
           echo "=== APKs generados ==="
           # bin/ entero, no solo *.apk: zipGradleBuild (build.gradle:56-65) deja aqui
@@ -1093,7 +1033,12 @@ jobs:
 
   build-templates-ios:
     name: iOS Templates
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'ios')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: macos-15
     steps:
       - name: Checkout project repo
@@ -1105,29 +1050,30 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-      - name: Inject custom.py and .gdbuild
+
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
-          # resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # Homebrew es lento y a veces devuelve errores transitorios. Se fija la version
       # de scons (igual que en Windows) y se reintenta. yasm no la fija: no tiene
@@ -1135,7 +1081,7 @@ jobs:
       - name: Install Dependencies
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"   # el checkout va a project/
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
@@ -1172,7 +1118,7 @@ jobs:
         if: steps.vulkan-cache-ios.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/project/.github/scripts/retry.sh"
+          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           V="${VULKAN_SDK_VERSION}"
           retry curl -fL --retry 3 -o /tmp/vulkan-sdk.zip \
             "https://sdk.lunarg.com/sdk/download/${V}/mac/vulkan-sdk.zip"
@@ -1209,7 +1155,7 @@ jobs:
       # con libgodot.ios.release.xcframework dentro (lo que espera el export plugin)
       # vulkan_sdk_path se pasa EXPLICITO: no se depende de que el instalador de LunarG
       # haya dejado symlinks en /usr/local, que es lo que miran las rutas por defecto.
-      # Godot 4.7 exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
+      # Este Godot exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
       # macos-14 traia Xcode 15 y ademas esta DEPRECADO; macos-15 trae Xcode 16.4 por
       # defecto. Se comprueba ANTES de compilar: el error de SCons llegaba tras varios
       # minutos de setup y no decia que el problema fuese el runner.
@@ -1230,14 +1176,14 @@ jobs:
           fi
           echo "Apple Clang major: $MAJ"
           if [ "$MAJ" -lt 16 ]; then
-            echo "::error::Godot 4.7 exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
+            echo "::error::Este Godot exige Apple Clang >= 16 (Xcode 16+); este runner trae $MAJ."
             echo "::error::SConstruct:753-758 aborta con Exit(255). Usa runs-on: macos-15 o superior,"
             echo "::error::o selecciona otro Xcode con 'sudo xcode-select -s /Applications/Xcode_16.4.app'."
             echo "::error::Xcode disponibles en este runner:"
             ls /Applications | grep -i '^Xcode' | sed 's/^/    /' || true
             exit 1
           fi
-          echo "  ✅ Apple Clang $MAJ cumple el minimo de Godot 4.7"
+          echo "  ✅ Apple Clang $MAJ cumple el minimo"
 
       - name: Build iOS Release Template + Bundle
         run: |
@@ -1245,7 +1191,7 @@ jobs:
           BP=""
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
-            arch=arm64 lto=full generate_bundle=yes \
+            arch=arm64 lto="$LTO" generate_bundle=yes \
             vulkan_sdk_path="$MVK_ROOT" $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
       # Fail-closed: el zip DEBE traer MoltenVK.xcframework. Sin esto, la unica
@@ -1286,7 +1232,12 @@ jobs:
 
   build-templates-web:
     name: Web Templates (WASM)
-    needs: [resolve-config, resolve-gdbuild, preflight]
+    if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'web')
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
+    needs: [resolve-config, preflight]
     runs-on: ubuntu-24.04
     container:
       image: ${{ needs.resolve-config.outputs.ci_build_image }}
@@ -1337,29 +1288,30 @@ jobs:
       # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
       # así que no se puede re-aplicar aquí — editor y templates deben salir del
       # mismo árbol parcheado o el juego exportado no arrancará.
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
-          godot_version: ${{ env.GODOT_VERSION }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
+          persist-credentials: false
+
+      - name: Download patched Godot source (engine release)
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
           custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
           token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-      - name: Inject custom.py and .gdbuild
+
+      - name: Aplicar game.toml al source
+        shell: bash
         run: |
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no lo decide el PROYECTO, no el workflow: no hay input que sincronizar.
-          # resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          cat godot/custom.py
+          if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
       # Emscripten viene horneado en la imagen: se elimina la action de terceros y la
       # descarga de ~1 GB de cada run. La imagen define EM_CONFIG y EMSDK_NODE en ENV
@@ -1457,6 +1409,9 @@ jobs:
       # lto=full en vez de thin: para tamano, full elimina mas codigo muerto.
       # detect.py convertiria lto=auto en thin, por eso se pasa explicito.
       - name: Build Web Release Template (nothreads)
+        env:
+          # Con C++ el template tiene que poder cargar módulos: _dlink. Pesa más.
+          DLINK: ${{ needs.resolve-config.outputs.web_dlink }}
         run: |
           set -euo pipefail
           cd godot
@@ -1467,7 +1422,7 @@ jobs:
           # sigue siendo el de scons si scons falla, asi que tee NO enmascara el fallo
           # (es la trampa de la regla R5 del linter, aqui neutralizada a proposito).
           scons platform=web target=template_release production=yes \
-            threads=no lto=full \
+            threads=no lto="$LTO" dlink_enabled="$DLINK" \
             optimize=size_extra use_closure_compiler=yes \
             $BP num_jobs=$(nproc) 2>&1 | tee /tmp/web-build.log
 
@@ -1508,293 +1463,17 @@ jobs:
             godot/bin/godot.web.template_release.wasm32*.zip
             godot/bin/secure_fingerprint.txt
 
-  # ─────────────────────────────────────────────────────────────────────────────
-  # BSD — no hay runners nativos ni plataforma de export propia en Godot.
-  #
-  # Godot cubre FreeBSD/OpenBSD/NetBSD con la MISMA platform=linuxbsd, pero
-  # EditorExportPlatformLinuxBSD::get_template_file_name() siempre devuelve
-  # "linux_<target>.<arch>": no existe un hueco de template para BSD. Por eso estos
-  # binarios NO usan el nombre canónico — se instalan aparte y los presets FreeBSD/
-  # OpenBSD los consumen vía custom_template/release (lo inyecta export.yml).
-  #
-  # Se compila dentro de una VM (vmactions) sobre el runner de Ubuntu. Es lento, así
-  # que se usa lto=none a propósito: con lto=full el riesgo de chocar con el límite
-  # de 6 h por job es alto y perderías el run entero.
-  # ─────────────────────────────────────────────────────────────────────────────
-  build-templates-freebsd:
-    name: FreeBSD Templates (x86_64)
-    needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    # BSD es soporte de mejor esfuerzo: si falla, el release se publica igual con las 6
-    # plataformas principales. Godot tiene un issue ABIERTO (#110606) que rompe el build
-    # de FreeBSD desde 4.5 — se mitiga con sdl=no, pero no hay garantía.
-    continue-on-error: true
-    steps:
-      - name: Checkout project repo
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          path: project
-
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
-        with:
-          godot_version: ${{ env.GODOT_VERSION }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-
-      - name: Inject custom.py and .gdbuild
-        run: |
-          set -euo pipefail
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
-          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
-      # ── Por qué cada flag ────────────────────────────────────────────────────
-      # sdl=no          Godot 4.5+ vendoriza SDL3 para joypads y su código usa
-      #                 <linux/input.h> y el syscall SYS_gettid, que NO existen en BSD.
-      #                 Es el issue ABIERTO godotengine/godot#110606 (PR #114233 sin
-      #                 mergear). `sdl=no` desactiva el driver de input SDL3 y esquiva
-      #                 los dos. Coste: sin soporte de mando por SDL en BSD.
-      # use_static_cpp=no  FreeBSD usa libc++, no libstdc++. `-static-libstdc++` (que
-      #                 añade custom.py con use_static_cpp=yes) es un linuxismo.
-      #                 libc++ está siempre en el sistema base, así que enlazar dinámico
-      #                 es seguro.
-      # execinfo        Se deja en su default (no): el crash handler de Godot depende de
-      #                 glibc; detect.py ya lo desactiva solo en libc no-glibc.
-      # lto=none        Dentro de la VM el build es lento; con lto=full el riesgo de
-      #                 chocar con el límite de 6 h por job es alto.
-      # mem/cpu         El runner tiene 16 GB y 4 vCPU. 6144 MB (el default de la acción)
-      #                 se queda corto para 4 g++ en paralelo sobre Godot.
-      # evdev-proto     NECESARIO, no opcional. Con wayland=yes,
-      #                 platform/linuxbsd/wayland/wayland_thread.cpp:39-41 hace
-      #                 #include <dev/evdev/input-event-codes.h> bajo __FreeBSD__.
-      #                 Ese header lo aporta este paquete: quitarlo rompe el build.
-      - name: Build inside FreeBSD VM
-        uses: vmactions/freebsd-vm@83b151f58c6047089f4c80eb5ba2039d158ce093  # v1.5.3
-        with:
-          release: '15.0'
-          usesh: true
-          copyback: true
-          # Cachea la VM DESPUES de ejecutar prepare: los pkg install quedan
-          # horneados en el cache. Elimina de cada run la descarga de la imagen
-          # Y la instalacion de paquetes, que son los dos pasos mas fragiles.
-          cache-after-prepare: 'true'
-          mem: '13000'
-          cpu: '4'
-          prepare: |
-            set -e
-            # OJO: en FreeBSD el paquete NO se llama "scons". El port devel/scons lleva
-            # sufijo con la version de Python (hoy scons-py311), asi que
-            # `pkg install -y scons` falla con
-            #   pkg: No packages available to install matching 'scons'
-            # Se instala por ORIGEN (devel/scons), que es estable cuando FreeBSD cambia
-            # su Python por defecto, con un glob como respaldo.
-            pkg install -y pkgconf yasm wayland evdev-proto
-            pkg install -y devel/scons \
-              || pkg install -y -g 'scons-py3*' \
-              || {
-                echo "::error::No se pudo instalar scons en FreeBSD. Candidatos en el repo:"
-                pkg search scons || true
-                exit 1
-              }
-            # pkg puede salir con 0 y aun asi no dejar el binario en el PATH: se
-            # comprueba lo que de verdad importa, no el codigo de salida del gestor.
-            for t in scons pkg-config yasm; do
-              command -v "$t" >/dev/null || { echo "::error::falta $t tras la instalacion"; exit 1; }
-            done
-            scons --version | head -3
-          run: |
-            set -e
-            cd godot
-            # Parches al source que BSD necesita y Linux no. En un script compartido
-            # porque el de <cstdlib> lo necesitan los DOS jobs, y duplicarlo es como
-            # nacio el bug que obligo a extraer la composite action (se arreglo en 3
-            # de 8 copias). El script detecta el SO con uname y aplica lo que toque.
-            sh ../project/.github/scripts/patch-bsd-source.sh .
-            BP=""
-            [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-            scons platform=linuxbsd target=template_release production=yes \
-              arch=x86_64 use_llvm=no use_static_cpp=no sdl=no lto=none \
-              $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
-            ls -la bin/
-            # El copyback rsyncea TODO el workspace. Sin limpiar los objetos, son varios
-            # GB de .o cruzando la red virtual por nada.
-            find . -name '*.o' -delete
-            find . -name '*.os' -delete
-
-      # Comprobación crítica: el binario tiene que ser realmente de FreeBSD. Si algo
-      # fallara y el copyback trajera un ELF de Linux, el .tpz llevaría un binario
-      # inservible y nadie se enteraría hasta que un jugador lo ejecutara.
-      - name: Verify it is a FreeBSD binary
-        run: |
-          set -euo pipefail
-          SRC=$(find godot/bin -maxdepth 1 -name 'godot.linuxbsd.template_release.x86_64*' \
-                ! -name '*.debugsymbols' -print -quit)
-          test -n "$SRC" || { echo "::error::La VM de FreeBSD no produjo ningún binario."; exit 1; }
-          INFO=$(file -b "$SRC")
-          echo "$SRC -> $INFO"
-          case "$INFO" in
-            *FreeBSD*) echo "OK: ELF de FreeBSD" ;;
-            *) echo "::error::'$SRC' NO es un binario de FreeBSD: $INFO"; exit 1 ;;
-          esac
-          case "$INFO" in
-            *x86-64*|*x86_64*) ;;
-            *) echo "::error::Arquitectura inesperada: $INFO"; exit 1 ;;
-          esac
-          cp "$SRC" godot/bin/freebsd_release.x86_64
-          chmod +x godot/bin/freebsd_release.x86_64
-
-      - name: Upload FreeBSD Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-freebsd
-          path: |
-            godot/bin/freebsd_release.x86_64
-            godot/bin/secure_fingerprint.txt
-
-  build-templates-openbsd:
-    name: OpenBSD Templates (x86_64)
-    needs: [resolve-config, resolve-gdbuild, preflight]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    # La plataforma MÁS frágil del pipeline: platform/linuxbsd/detect.py tiene ramas
-    # explícitas para FreeBSD pero NINGUNA para OpenBSD. No bloquea el release.
-    continue-on-error: true
-    steps:
-      - name: Checkout project repo
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          path: project
-
-      # Bloque extraido a una composite action: estaba DUPLICADO 8 veces y un bug
-      # en la ruta de retry.sh hubo que arreglarlo en 3 sitios. workspace_path=project
-      # porque este job hace checkout ahi, no en la raiz del workspace.
-      - name: Download patched Godot source (engine release)
-        uses: ./project/.github/actions/fetch-godot-source
-        with:
-          godot_version: ${{ env.GODOT_VERSION }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          workspace_path: project
-
-      - name: Inject custom.py and .gdbuild
-        run: |
-          set -euo pipefail
-          cp project/custom.py godot/custom.py
-          # Autodescubrimiento: un unico *.gdbuild en la raiz del proyecto. Que exista
-          # o no es una decision del PROYECTO, no del workflow, asi que no hay input que
-          # mantener sincronizado. resolve-gdbuild ya valido que no haya mas de uno.
-          BP=$(find project -maxdepth 1 -name '*.gdbuild' | sort | sed -n '1p')
-          if [ -n "$BP" ]; then
-            cp "$BP" godot/profile.gdbuild
-            echo "Build profile inyectado: $BP"
-          else
-            echo "Sin build profile — se compila el engine completo"
-          fi
-      # ── Por qué cada flag (OpenBSD es el caso más delicado) ──────────────────
-      # ulimit -d       OpenBSD limita `datasize` por clase de login (~1 GB por defecto).
-      #                 Compilar C++ grande lo revienta con "out of memory" que NO es
-      #                 falta de RAM. Es la causa nº1 de fallo al compilar proyectos
-      #                 grandes en OpenBSD y hay que subirlo ANTES de scons.
-      # CC=cc CXX=c++   OpenBSD trae clang en el sistema base como cc/c++; `gcc` no
-      #                 existe. SCons por defecto busca gcc/g++ y no lo encontraría.
-      # use_llvm=no     ¡Contraintuitivo! detect.py hace, si use_llvm y no es FreeBSD:
-      #                   use_static_cpp=yes -> LINKCOM += " -l:libatomic.a"
-      #                   use_static_cpp=no  -> LIBS += ["atomic"]
-      #                 Ambas rutas exigen libatomic, que es de GCC y OpenBSD no trae.
-      #                 Con use_llvm=no se salta ese bloque; el compilador sigue siendo
-      #                 clang porque lo forzamos con CC/CXX (detect.py solo activa
-      #                 use_llvm solo si el basename de CXX contiene "clang++").
-      # use_static_cpp=no  `-static-libgcc`/`-static-libstdc++` son linuxismos; OpenBSD
-      #                 usa libc++ del sistema base.
-      # wayland=no      Con wayland=yes, detect.py añade LIBS=["rt"] (línea 512,
-      #                 comentada como "Needed by glibc"). OpenBSD no tiene librt: sus
-      #                 funciones están en libc. El escritorio BSD es X11 de todos modos.
-      # sdl=no          Mismo motivo que en FreeBSD: SDL3 usa <linux/input.h> y SYS_gettid.
-      - name: Build inside OpenBSD VM
-        uses: vmactions/openbsd-vm@e6c68b637a12e83519688d115d57d5b0b53923cd  # v1.4.6
-        with:
-          release: '7.9'
-          usesh: true
-          copyback: true
-          cache-after-prepare: 'true'
-          mem: '13000'
-          cpu: '4'
-          prepare: |
-            set -e
-            # `pkgconf` NO existe como paquete en OpenBSD: pkg-config viene en el sistema
-            # base. Pedirlo hacia que pkg_add imprimiese "Can't find pkgconf" y CONTINUASE
-            # devolviendo 0 -- un fallo que no falla, que es justo lo que este pipeline
-            # intenta erradicar. Se quita de la lista y se verifica cada herramienta.
-            pkg_add -I scons yasm
-            for t in scons yasm pkg-config; do
-              command -v "$t" >/dev/null || { echo "::error::falta $t tras pkg_add"; exit 1; }
-            done
-          run: |
-            set -e
-            ulimit -d unlimited 2>/dev/null || ulimit -d 8388608 || true
-            echo "datasize limit: $(ulimit -d)"
-            cd godot
-
-            # Parches al source que BSD necesita y Linux no. En un script compartido
-            # porque el de <cstdlib> lo necesitan los DOS jobs, y duplicarlo es como
-            # nacio el bug que obligo a extraer la composite action (se arreglo en 3
-            # de 8 copias). El script detecta el SO con uname y aplica lo que toque.
-            sh ../project/.github/scripts/patch-bsd-source.sh .
-            BP=""
-            [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
-            scons platform=linuxbsd target=template_release production=yes \
-              arch=x86_64 CC=cc CXX=c++ \
-              use_llvm=no use_static_cpp=no wayland=no sdl=no lto=none \
-              $BP num_jobs=$(sysctl -n hw.ncpuonline) 2>&1
-            ls -la bin/
-            find . -name '*.o' -delete
-            find . -name '*.os' -delete
-
-      - name: Verify it is an OpenBSD binary
-        run: |
-          set -euo pipefail
-          SRC=$(find godot/bin -maxdepth 1 -name 'godot.linuxbsd.template_release.x86_64*' \
-                ! -name '*.debugsymbols' -print -quit)
-          test -n "$SRC" || { echo "::error::La VM de OpenBSD no produjo ningún binario."; exit 1; }
-          INFO=$(file -b "$SRC")
-          echo "$SRC -> $INFO"
-          case "$INFO" in
-            *OpenBSD*) echo "OK: ELF de OpenBSD" ;;
-            *) echo "::error::'$SRC' NO es un binario de OpenBSD: $INFO"; exit 1 ;;
-          esac
-          cp "$SRC" godot/bin/openbsd_release.x86_64
-          chmod +x godot/bin/openbsd_release.x86_64
-
-      - name: Upload OpenBSD Templates
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          retention-days: 1
-          name: templates-openbsd
-          path: |
-            godot/bin/openbsd_release.x86_64
-            godot/bin/secure_fingerprint.txt
-
   create-release:
     name: Publish Templates Release
-    # Sin `if: always()`: este job SOLO corre si TODOS los builds de plataforma tienen
-    # éxito. Si falta cualquier plataforma/arquitectura, el workflow falla (estricto).
+    # Los jobs de plataformas que game.toml no pide se saltan, y un `needs` saltado saltaría
+    # también este. Pero si alguno FALLA no se publica nada: ni release parcial.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.preflight.result == 'success' }}
+    env:
+      GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
+      LTO: ${{ needs.resolve-config.outputs.lto }}
+      GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
     needs:
       - resolve-config
-      - resolve-gdbuild
       - preflight
       - build-templates-linux
       - build-templates-windows
@@ -1802,8 +1481,6 @@ jobs:
       - build-templates-android
       - build-templates-ios
       - build-templates-web
-      - build-templates-freebsd
-      - build-templates-openbsd
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1812,8 +1489,10 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
 
       - name: Package templates into .tpz format
-        id: tpz
         shell: bash
+        env:
+          JOBS: ${{ needs.resolve-config.outputs.templates_jobs }}
+          FICHEROS: ${{ needs.resolve-config.outputs.templates_ficheros }}
         run: |
           set -euo pipefail
           # Layout oficial de los .tpz de Godot: carpeta templates/ en la raíz del
@@ -1827,15 +1506,12 @@ jobs:
           # Cada job de plataforma sube el fingerprint del tarball desde el que
           # compiló. Si build_engine.yml se re-ejecutó a mitad de este run, algún
           # job habrá descargado OTRO árbol (magic headers distintos) → abortar.
-          # 6 plataformas obligatorias (linux, windows, macos, android, ios, web) + hasta
-          # 2 BSD opcionales (continue-on-error: pueden faltar sin hundir el release).
+          esperados=$(jq length <<< "$JOBS")
           nfp=$(find . -type f -name "secure_fingerprint.txt" ! -path "./tpz/*" | wc -l)
-          if [ "$nfp" -lt 6 ] || [ "$nfp" -gt 8 ]; then
-            echo "::error::Se esperaban entre 6 y 8 secure_fingerprint.txt (6 plataformas"
-            echo "::error::obligatorias + hasta 2 BSD opcionales), hay $nfp."
+          if [ "$nfp" -ne "$esperados" ]; then
+            echo "::error::Se esperaban $esperados secure_fingerprint.txt (uno por job: $JOBS) y hay $nfp."
             exit 1
           fi
-          echo "Fingerprints encontrados: $nfp (6 obligatorios + $((nfp - 6)) BSD)"
           # OJO: NO usar `-exec cat {} +`. cat concatena sin separador, asi que si
           # SECURE_FINGERPRINT.txt no termina en salto de linea los N ficheros se
           # pegan en UNA linea, sort -u devuelve 1 y la comprobacion pasa aunque los
@@ -1852,7 +1528,7 @@ jobs:
             echo "::error::mientras corría este workflow?). Re-ejecuta este workflow completo."
             exit 1
           fi
-          echo "Fingerprint único en las 6 plataformas: $uniq_fp"
+          echo "Fingerprint único en los $nfp jobs: $uniq_fp"
 
           # Copia el primer match de find a un nombre canónico del .tpz
           cp_first() {
@@ -1878,7 +1554,8 @@ jobs:
           # Con glob, igual que el resto: el upload usa wasm32*.zip, asi que si Godot
           # anadiera cualquier sufijo este copy fallaria en silencio y el run entero
           # (~8 h de compilacion) moriria en la comprobacion `required` del final.
-          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32*.nothreads.zip" ! -name "*.debugsymbols"
+          cp_first tpz/templates/web_nothreads_release.zip           -name "godot.web.template_release.wasm32*.nothreads.zip" ! -name "*.dlink.*"
+          cp_first tpz/templates/web_dlink_nothreads_release.zip     -name "godot.web.template_release.wasm32*.nothreads*.zip" -name "*.dlink*"
           cp_first tpz/templates/macos.zip                           -name "macos.zip"
           cp_first tpz/templates/ios.zip                             -name "ios.zip"
           cp_first tpz/templates/android_release.apk                 -name "android_release.apk"
@@ -1886,34 +1563,14 @@ jobs:
           # (export_plugin.cpp:2116). export_template_manager.cpp:484 declara los tres
           # ficheros que el editor espera encontrar para Android.
           cp_first tpz/templates/android_source.zip                  -name "android_source.zip"
-          # BSD: nombres NO canónicos a propósito (Godot no tiene hueco de template para
-          # BSD). export.yml los instala y los enchufa vía custom_template/release.
-          cp_first tpz/templates/freebsd_release.x86_64              -name "freebsd_release.x86_64"
-          cp_first tpz/templates/openbsd_release.x86_64              -name "openbsd_release.x86_64"
           cp_first tpz/templates/secure_fingerprint.txt              -name "secure_fingerprint.txt"
 
           echo "=== Archivos en tpz/templates/ ==="
           ls -la tpz/templates/
 
-          echo "=== Verificación estricta: TODAS las plataformas y arquitecturas ==="
-          # El .tpz DEBE contener todos los templates obligatorios. Los wrappers de
-          # consola de Windows son auxiliares (el export no los exige) → no obligatorios.
-          # web_release.zip NO está: el preset usa thread_support=false, así que el editor
-          # solo pide web_nothreads_release.zip (ver comentario en el job de Web).
-          required="
-            linux_release.x86_64
-            linux_release.arm64
-            windows_release_x86_64.exe
-            windows_release_arm64.exe
-            web_nothreads_release.zip
-            macos.zip
-            ios.zip
-            android_release.apk
-            android_source.zip
-            secure_fingerprint.txt
-          "
+          echo "=== Verificación estricta: todo lo que pide game.toml ==="
           missing=0
-          for f in $required; do
+          for f in $FICHEROS secure_fingerprint.txt; do
             if [ -f "tpz/templates/$f" ]; then
               echo "  OK    $f"
             else
@@ -1921,24 +1578,9 @@ jobs:
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "::error::Faltan templates OBLIGATORIOS (ver 'FALTA' arriba). El .tpz debe"
-            echo "::error::contener todas las plataformas principales — no se publica un release parcial."
+            echo "::error::Faltan templates (ver FALTA arriba). No se publica un release parcial."
             exit 1
           fi
-
-          # BSD es de mejor esfuerzo: se informa, no se aborta. Así un fallo de OpenBSD
-          # (la plataforma más frágil) no impide publicar las 8 principales.
-          echo "=== Opcionales (BSD) ==="
-          bsd_ok=""
-          for f in freebsd_release.x86_64 openbsd_release.x86_64; do
-            if [ -f "tpz/templates/$f" ]; then
-              echo "  OK     $f"; bsd_ok="$bsd_ok $f"
-            else
-              echo "  AUSENTE $f — su job falló o no se ejecutó; el release sale sin él."
-              echo "::warning::$f no está en el .tpz: el preset correspondiente de export.yml fallará."
-            fi
-          done
-          echo "bsd_included=$(echo $bsd_ok | xargs)" >> "$GITHUB_OUTPUT"
 
           echo "${GODOT_VERSION//-/.}" > tpz/templates/version.txt
           ( cd tpz && zip -q -r "../Godot_${GODOT_VERSION}_export_templates.tpz" . )
@@ -1946,26 +1588,18 @@ jobs:
       - name: Create Templates Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228  # v3.0.2
         with:
-          tag_name: templates-${{ env.GODOT_VERSION }}
-          name: "Export Templates ${{ env.GODOT_VERSION }} (Godot Secure + Custom.py)"
+          # El hash identifica la configuración: cambiar game.toml no machaca los templates
+          # anteriores, y export.yml sabe exactamente cuáles necesita.
+          tag_name: ${{ needs.resolve-config.outputs.templates_tag }}
+          name: "Templates ${{ needs.resolve-config.outputs.godot_version }} · ${{ needs.resolve-config.outputs.config_hash }}"
           body: |
-            Export templates con Godot Secure (magic headers) y custom.py (perfil 2D).
+            Export templates con Godot Secure, compilados según `game.toml`
+            (configuración `${{ needs.resolve-config.outputs.config_hash }}`).
 
-            **Plataformas:** Linux (x86_64 + ARM64), Windows (x86_64 + ARM64), macOS (universal),
-            Android (arm64 + arm32 + x86_64 + x86_32), iOS, Web (nothreads), FreeBSD (x86_64), OpenBSD (x86_64)
+            Contiene: `${{ needs.resolve-config.outputs.templates_ficheros }}`
 
-            **Perfil custom.py:** `optimize=speed`, `use_static_cpp=yes`<br>**Templates:** `lto=full` + `production=yes` (la CLI sobreescribe custom.py)
-
-            **Linux:** compilado con el toolchain buildroot oficial de Godot (GCC 15.2 / **glibc 2.34**),
-            así que los binarios arrancan en Ubuntu 22.04+, Debian 12+, RHEL 9+ y derivadas. Un único
-            binario sirve para X11 y Wayland nativo (`use_sowrap=yes`), sin XWayland.
-
-            **BSD:** nombres no canónicos (`freebsd_release.x86_64`, `openbsd_release.x86_64`);
-            `export.yml` los enchufa vía `custom_template/release`. Compilados con `lto=none` para
-            no chocar con el límite de 6 h por job dentro de la VM.
-
-            **Verificación:** el .tpz incluye `templates/secure_fingerprint.txt` (fingerprint
-            del árbol Godot Secure); `export.yml` lo compara con el del editor y falla si no coinciden.
-          files: |
-            Godot_${{ env.GODOT_VERSION }}_export_templates.tpz
+            Linux usa el toolchain buildroot oficial de Godot (glibc 2.34): Ubuntu 22.04+,
+            Debian 12+, RHEL 9+. `export.yml` comprueba con `secure_fingerprint.txt` que
+            salen del mismo árbol que el editor.
+          files: Godot_${{ needs.resolve-config.outputs.godot_version }}_export_templates.tpz
           draft: false

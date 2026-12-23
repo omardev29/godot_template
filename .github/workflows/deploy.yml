@@ -11,9 +11,6 @@ name: Deploy
 #                                    accidente lo que estabas probando es peor que
 #                                    no publicar nada.
 #
-# La condicion vive en export.yml, no aqui, porque `inputs.*` esta VACIO cuando el
-# disparador es `push: tags` (trampa ya documentada en AGENT.md).
-#
 # TODO ES OPCIONAL: si faltan las variables de configuracion, cada job se salta con
 # un aviso claro en vez de fallar. Un repo recien clonado tiene que salir verde sin
 # tocar nada.
@@ -26,6 +23,24 @@ on:
         description: 'Version de Godot usada (para localizar los artifacts)'
         required: true
         type: string
+      plataformas:
+        description: 'Ids de game.toml exportados en este run (JSON)'
+        required: true
+        type: string
+      itch:
+        description: '"usuario/juego"; vacio = no se publica en itch.io'
+        required: false
+        type: string
+        default: ''
+      play:
+        description: 'Track de Google Play; vacio = no se publica'
+        required: false
+        type: string
+        default: ''
+      android_package:
+        required: false
+        type: string
+        default: ''
       run_id:
         description: 'Run del que bajar los artifacts. Vacio = el actual'
         required: false
@@ -49,8 +64,9 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   itch:
     name: itch.io — ${{ matrix.channel }}
+    if: inputs.itch != ''
     runs-on: ubuntu-24.04
-    # Un canal que falle no debe impedir que los otros ocho se publiquen.
+    # Un canal que falle no debe impedir que los otros se publiquen.
     continue-on-error: true
     strategy:
       fail-fast: false
@@ -60,35 +76,29 @@ jobs:
           # canal que contenga "windows", "linux", "osx" o "android" se marca solo.
           # De ahi que macOS vaya a "osx" y Web a "html5", que son los nombres que
           # itch reconoce.
-          - { artifact: game-linux,         channel: linux-x64,     paquete: linux_x64.zip }
-          - { artifact: game-linux-arm64,   channel: linux-arm64,   paquete: linux_arm64.zip }
-          - { artifact: game-windows,       channel: windows-x64,   paquete: windows_x64.zip }
-          - { artifact: game-windows-arm64, channel: windows-arm64, paquete: windows_arm64.zip }
-          - { artifact: game-macos,         channel: osx,           paquete: macos.zip }
-          - { artifact: game-web,           channel: html5,         paquete: web.zip }
-          - { artifact: game-android,       channel: android,       paquete: android.zip }
-          # BSD no tiene etiqueta propia en itch: se publican igual y quedan sin
-          # marcar. Es preferible a no publicarlos.
-          - { artifact: game-freebsd,       channel: freebsd-x64,   paquete: freebsd_x64.zip }
-          - { artifact: game-openbsd,       channel: openbsd-x64,   paquete: openbsd_x64.zip }
+          - { id: linux, artifact: game-linux,         channel: linux-x64,     paquete: linux_x64.zip }
+          - { id: linux-arm64, artifact: game-linux-arm64,   channel: linux-arm64,   paquete: linux_arm64.zip }
+          - { id: windows, artifact: game-windows,       channel: windows-x64,   paquete: windows_x64.zip }
+          - { id: windows-arm64, artifact: game-windows-arm64, channel: windows-arm64, paquete: windows_arm64.zip }
+          - { id: macos, artifact: game-macos,         channel: osx,           paquete: macos.zip }
+          - { id: web, artifact: game-web,           channel: html5,         paquete: web.zip }
+          - { id: android, artifact: game-android,       channel: android,       paquete: android.zip }
     steps:
       - name: Comprobar configuracion
         id: cfg
         shell: bash
         env:
-          ITCH_USER: ${{ vars.ITCH_USER }}
-          ITCH_GAME: ${{ vars.ITCH_GAME }}
+          PEDIDA: ${{ contains(fromJSON(inputs.plataformas), matrix.id) }}
           API_KEY: ${{ secrets.BUTLER_API_KEY }}
         run: |
           set -euo pipefail
-          FALTA=""
-          [ -n "$ITCH_USER" ] || FALTA="$FALTA vars.ITCH_USER"
-          [ -n "$ITCH_GAME" ] || FALTA="$FALTA vars.ITCH_GAME"
-          [ -n "$API_KEY" ]   || FALTA="$FALTA secrets.BUTLER_API_KEY"
-          if [ -n "$FALTA" ]; then
-            echo "::warning::itch.io no configurado; falta:$FALTA"
-            echo "::warning::Se omite la publicacion. Ver el README para configurarlo."
+          if [ "$PEDIDA" != true ]; then
+            echo "Esta plataforma no se ha exportado."
             echo "ok=false" >> "$GITHUB_OUTPUT"
+          elif [ -z "$API_KEY" ]; then
+            # Has pedido publicar en [deploy] itch: sin el secreto es un error, no un aviso.
+            echo "::error::[deploy] itch esta puesto, pero falta el secreto BUTLER_API_KEY."
+            exit 1
           else
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
@@ -108,8 +118,7 @@ jobs:
         shell: bash
         env:
           BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
-          ITCH_USER: ${{ vars.ITCH_USER }}
-          ITCH_GAME: ${{ vars.ITCH_GAME }}
+          ITCH: ${{ inputs.itch }}
           # Por env y no interpolado: `version` llega desde export.yml, donde sale del
           # nombre del TAG, que lo elige quien lo empuja. Interpolado dentro de `run:`
           # seria ejecutable. Es la regla R1 del linter, que lo cazó aquí mismo.
@@ -134,10 +143,10 @@ jobs:
           # volver a lanzar el mismo tag no crea una build duplicada.
           ./butler-bin/butler push \
             "${{ matrix.paquete }}" \
-            "${ITCH_USER}/${ITCH_GAME}:${{ matrix.channel }}" \
+            "${ITCH}:${{ matrix.channel }}" \
             --userversion "$VERSION"
 
-          echo "✅ publicado en ${ITCH_USER}/${ITCH_GAME}:${{ matrix.channel }}"
+          echo "✅ publicado en ${ITCH}:${{ matrix.channel }}"
 
   # ───────────────────────────────────────────────────────────────────────────
   # Google Play — cimientos, INERTE hasta que exista la cuenta
@@ -150,9 +159,10 @@ jobs:
   #   2. La PRIMERA subida tiene que ser manual: Play exige crear la ficha de la app
   #      por la web antes de aceptar nada por API.
   #   3. Service account con el rol "Release manager", su JSON en el secreto
-  #   4. vars.PLAY_TRACK = internal | alpha | beta | production
+  #   4. [deploy] play = internal | alpha | beta | production en game.toml
   play:
-    name: Google Play (${{ vars.PLAY_TRACK || 'sin configurar' }})
+    name: Google Play (${{ inputs.play }})
+    if: inputs.play != ''
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
@@ -160,15 +170,15 @@ jobs:
         id: cfg
         shell: bash
         env:
-          TRACK: ${{ vars.PLAY_TRACK }}
+          TRACK: ${{ inputs.play }}
           SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          PKG: ${{ vars.ANDROID_PACKAGE }}
+          PKG: ${{ inputs.android_package }}
         run: |
           set -euo pipefail
           FALTA=""
-          [ -n "$TRACK" ] || FALTA="$FALTA vars.PLAY_TRACK"
+          [ -n "$TRACK" ] || FALTA="$FALTA [deploy] play"
           [ -n "$SA" ]    || FALTA="$FALTA secrets.PLAY_SERVICE_ACCOUNT_JSON"
-          [ -n "$PKG" ]   || FALTA="$FALTA vars.ANDROID_PACKAGE"
+          [ -n "$PKG" ]   || FALTA="$FALTA [android] package"
           if [ -n "$FALTA" ]; then
             echo "::warning::Google Play no configurado; falta:$FALTA"
             echo "::warning::Se omite. Es lo esperado mientras no haya cuenta de Play."
@@ -192,8 +202,8 @@ jobs:
         shell: bash
         env:
           SA_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          TRACK: ${{ vars.PLAY_TRACK }}
-          PKG: ${{ vars.ANDROID_PACKAGE }}
+          TRACK: ${{ inputs.play }}
+          PKG: ${{ inputs.android_package }}
         run: |
           set -euo pipefail
           AAB=$(find dist -name '*.aab' | sed -n '1p')

@@ -1,0 +1,13 @@
+# Godot
+.godot/
+build/
+android/
+
+# C++ (lo genera gdx)
+gdx/
+compile_flags.txt
+.cache/
+
+.DS_Store
+Thumbs.db
+*.log

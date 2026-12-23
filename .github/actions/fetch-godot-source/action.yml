@@ -26,15 +26,6 @@ inputs:
   token:
     description: 'Token con permiso de lectura sobre custom_repo'
     required: true
-  workspace_path:
-    description: >
-      Ruta del checkout del repo del proyecto, relativa al workspace. Vacío = raíz.
-      Los jobs de build_templates.yml usan "project"; export.yml usa la raíz.
-      Hace falta para localizar .github/scripts/retry.sh, que NO está en el mismo
-      sitio según cómo haya hecho checkout cada job.
-    required: false
-    default: ''
-
 outputs:
   fingerprint:
     description: 'Fingerprint del árbol parcheado (contenido de SECURE_FINGERPRINT.txt)'
@@ -53,13 +44,11 @@ runs:
         # comandos, porque la sustitución ocurre ANTES de que corra el shell.
         IN_VERSION: ${{ inputs.godot_version }}
         IN_REPO: ${{ inputs.custom_repo }}
-        IN_WSPATH: ${{ inputs.workspace_path }}
       run: |
         set -uo pipefail
 
-        # retry.sh vive dentro del checkout del proyecto, que según el job está en
-        # la raíz del workspace o en un subdirectorio.
-        SCRIPTS="$GITHUB_WORKSPACE${IN_WSPATH:+/$IN_WSPATH}/.github/scripts"
+        # Los scripts de esta misma version del pipeline (paso "Herramientas del pipeline").
+        SCRIPTS="$GITHUB_WORKSPACE/.gdci/.github/scripts"
         if [ -f "$SCRIPTS/retry.sh" ]; then
           source "$SCRIPTS/retry.sh"
         else
@@ -76,7 +65,7 @@ runs:
         rm -f godot-src.tar.gz
 
         # Parches al source que hacen falta en TODAS las plataformas. Se aplican aqui
-        # y no en cada job porque este es el unico punto por el que pasan los 8: si se
+        # y no en cada job porque este es el unico punto por el que pasan todos: si se
         # dejan en los jobs, se olvida uno. (Es literalmente como nacio el bug que
         # obligo a extraer esta composite action: se arreglo en 3 de 8 copias.)
         PATCHER="$SCRIPTS/patch-godot-source.sh"

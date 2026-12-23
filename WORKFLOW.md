@@ -15,7 +15,7 @@
 │            │                 │      │  └─────────┬───────────┘    │
 │  ┌─────────┴──────────┐      │     │            │                 │
 │  │ Compila editor      │──────┼─────┼───────────>│ Compila templates│
-│  │ Win/Linux/Mac       │Release│     │          │ custom.py+.gdbuild│
+│  │ Win/Linux/Mac       │Release│     │          │ game.toml         │
 │  └────────────────────┘      │     │            └─────────┬────────┘
 │  ┌────────────────────┐      │     │            │ Release         │
 │  │ Empaqueta source    │──────┼─────┼──>(godot-src-*.tar.gz)      │
@@ -71,7 +71,7 @@
 
 ### `godot_template` — Pipeline del proyecto
 
-Es el template que se forkeará por cada proyecto de juego. Contiene 2 workflows:
+Los juegos no lo copian: llaman a sus workflows (ver `plantilla/`).
 
 ---
 
@@ -80,20 +80,10 @@ Es el template que se forkeará por cada proyecto de juego. Contiene 2 workflows
 ### Propósito
 Compilar export templates personalizados con Godot Secure + optimizaciones 2D + build profile opcional.
 
-### Trigger
-`workflow_dispatch` manual (solo se ejecuta unas pocas veces por proyecto).
-
-### Inputs
-| Input | Descripción |
-|---|---|
-| `godot_version` | Tag de Godot (ej: `4.7-stable`) |
-| `godot_custom_repo` | Override del repo con el engine custom (default: variable `GODOT_CUSTOM_REPO`) |
-| `build_profile_path` | Ruta al `.gdbuild` relativa a la raíz del repo (opcional) |
-
 ### Qué hace
-1. **Checkout del proyecto** — para obtener `custom.py` y el `.gdbuild`
+1. **Checkout del proyecto** — para obtener `game.toml` y el `.gdbuild`
 2. **Descarga el source parcheado** — `godot-src-*.tar.gz` del release `engine-{version}` de `godot_custom` (ya tiene Godot Secure aplicado con los MISMOS magic headers/token que el editor; verifica `security_token.h` + `Generated Tag` en `file_access_pack.h` y `file_access_encrypted.h`, y exige `SECURE_FINGERPRINT.txt`, el fingerprint del árbol que acabará dentro del `.tpz`)
-3. **Inyecta `custom.py`** — perfil de optimización 2D
+3. **Genera `custom.py`** desde `game.toml` (`config.py custom-py`)
 4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
    - **Linux x86_64 y ARM64** — con el **toolchain buildroot oficial de Godot** (GCC 15.2 /
@@ -105,12 +95,11 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
    - `platform=android target=template_release production=yes lto=full` (**arm64, arm32, x86_64, x86_32**; NDK **derivado de `get_ndk_version()`**; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
    - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **4.0.11**; **solo la variante nothreads**, ver sección 14)
-   - **FreeBSD / OpenBSD x86_64** — dentro de una VM (`vmactions`), `lto=none`, ver sección 15
 6. **Publica un Release** (`templates-{version}`) con un `.tpz` (layout oficial: carpeta `templates/` en la raíz del zip) conteniendo todos los templates + `secure_fingerprint.txt`. Antes de empaquetar verifica que las **8 plataformas** compilaron desde el **mismo** árbol parcheado (fingerprints idénticos)
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
-- `lto=full` — Link Time Optimization completa (`-flto`; ThinLTO solo se usaría pasando `lto=thin`, ver sección 1). **Excepción: BSD usa `lto=none`** para no agotar el límite de 6 h dentro de la VM
+- `lto=full` — Link Time Optimization completa (`-flto`; ThinLTO solo se usaría pasando `lto=thin`, ver sección 1).
 - `use_llvm=yes` — Solo en **Windows x86_64**. En Linux ya no se usa: el toolchain buildroot es GCC (ver sección 3). En macOS/iOS se ignora silenciosamente (Apple Clang siempre) porque su `detect.py` no declara esa opción y el `SConstruct` de 4.7 no aborta ante variables desconocidas
 - `CC/CXX/AR/RANLIB=<arch>-godot-linux-gnu-*` — Apuntan al SDK buildroot. Sustituyen al antiguo apaño de `linker=lld` + `AR=llvm-ar` (clang+LTO) y a los symlinks de `gcc-ar` para el cross ARM64
 - `threads=no` — Web: genera `godot.web.template_release.wasm32.nothreads.zip`, la única variante que pide el preset
@@ -154,7 +143,7 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 - Mejora rendimiento en tiempo de ejecución ~5-10%
 - Los templates de juegos 2D ya son pequeños (~20MB); con LTO se reducen aún más
 
-**Nota:** `custom.py` define `lto = "full"`, pero `build_engine.yml` pasa `lto=none` explícito en la línea de comandos de SCons (la CLI tiene prioridad sobre custom.py), así que el editor se compila sin LTO y los templates con LTO full.
+**Nota:** `game.toml` pide `lto = "full"`, pero `build_engine.yml` pasa `lto=none` explícito en la línea de comandos de SCons (la CLI tiene prioridad sobre custom.py), así que el editor se compila sin LTO y los templates con LTO full.
 
 ---
 
@@ -216,9 +205,8 @@ supera, es que NO se compiló con el toolchain buildroot y el job falla.
 | **macOS / iOS** | Apple Clang | Es el compilador nativo; `use_llvm` ni siquiera existe como opción en su `detect.py` |
 | **Android** | Clang del NDK | Lo impone el NDK |
 | **Web** | Emscripten (clang) | Único backend |
-| **FreeBSD / OpenBSD** | Clang/GCC base del sistema, dentro de la VM | Lo que traiga el sistema operativo |
 
-> **Nota sobre `custom.py`:** define `use_llvm = "yes"`, que **solo existe** como opción en
+> **Nota sobre `use_llvm`:** `config.py` define `use_llvm = "yes"`, que **solo existe** como opción en
 > `linuxbsd` y `windows` (verificado en sus `detect.py`). En macOS, iOS, Android y Web la
 > variable simplemente se ignora: el `SConstruct` de Godot 4.7 **no tiene chequeo de
 > `UnknownVariables`**, así que SCons descarta las claves no declaradas sin abortar. La CLI de
@@ -282,7 +270,7 @@ Desactiva el backend de renderizado Direct3D 12. Necesario porque:
 
 **⚠ El riesgo real no es el link-time — es un fallo SILENCIOSO en runtime.**
 
-`build_engine.yml` **no usa `custom.py`**, así que **el editor siempre tiene 3D y los templates
+`build_engine.yml` **no usa `game.toml`**, así que **el editor siempre tiene 3D y los templates
 no**. Esa asimetría es la trampa: el proyecto funciona perfectamente en el editor, el export no
 da ningún error, y el juego se rompe en la máquina del jugador.
 
@@ -428,8 +416,6 @@ El `.tpz` debe contener estos nombres exactos o el export falla con "template no
 | macOS | `macos.zip` | Dentro: `macos_template.app/Contents/MacOS/godot_macos_release.universal` (se usa `misc/dist/macos_template.app` del source) |
 | iOS | `ios.zip` | Dentro: `libgodot.ios.release.xcframework/...` (se genera con `generate_bundle=yes` → `bin/godot_ios.zip`) |
 | Android | `android_release.apk` | |
-| **FreeBSD** | `freebsd_release.x86_64` | ⚠️ **NO canónico** — Godot no tiene hueco de template para BSD. Se enchufa vía `custom_template/release` (sección 15) |
-| **OpenBSD** | `openbsd_release.x86_64` | ⚠️ Ídem |
 
 > El job `preflight` verifica estas fórmulas contra el source en cada run: si Godot cambia
 > alguna, el workflow falla en segundos en vez de publicar un `.tpz` que el editor rechaza.
@@ -478,93 +464,6 @@ el editor) e incluye además `templates/version.txt` y
 
 ---
 
-### 15. FreeBSD / OpenBSD — compilar en VM y exportar por `custom_template`
-
-**El problema no es compilar, es exportar.** Godot cubre BSD con la misma `platform=linuxbsd`
-(hay ramas explícitas para `platform.system() == "FreeBSD"` en su `detect.py`), pero
-**no existe un hueco de export template para BSD**:
-
-```cpp
-// platform/linuxbsd/export/export_plugin.cpp
-String EditorExportPlatformLinuxBSD::get_template_file_name(const String &p_target, const String &p_arch) const {
-    return "linux_" + p_target + "." + p_arch;   // siempre "linux_*", no hay "freebsd_*"
-}
-```
-
-No se puede meter el binario de FreeBSD como `linux_release.x86_64` porque colisionaría con el
-de Linux. La salida es **`custom_template/release`**:
-
-1. `build_templates.yml` compila dentro de una VM (`vmactions/freebsd-vm`, `vmactions/openbsd-vm`)
-   y publica los binarios en el `.tpz` con nombres **no canónicos**:
-   `freebsd_release.x86_64`, `openbsd_release.x86_64`
-2. `export.yml` los instala en el directorio de templates y, justo antes de exportar, **inyecta
-   la ruta en el preset** con `awk` (paso *Inject BSD custom template*)
-3. Los presets `FreeBSD`/`OpenBSD` son `platform="Linux"` con `custom_template/release` vacío en
-   el repositorio — se rellena en runtime para no commitear una ruta del runner que rompería el
-   proyecto al abrirlo en local
-
-**Decisiones y límites asumidos:**
-
-- **`lto=none`** a propósito: el build dentro de la VM es lento y con `lto=full` el riesgo de
-  chocar con el **límite de 6 h por job** es alto. Los jobs llevan `timeout-minutes: 350`.
-- **Ambos jobs son `continue-on-error: true`** y NO están en la lista `required` del `.tpz`.
-  Un fallo de BSD **no impide** publicar el release con las 8 plataformas principales. Es la
-  decisión de diseño más importante de esta sección: BSD es un extra, no un requisito.
-- **Solo x86_64** por ahora (ver el apartado ARM más abajo).
-- **OpenBSD es el más frágil.** Sin rama propia en `detect.py`, y con tres linuxismos que hay
-  que desactivar a mano (ver los comentarios del job).
-
-### Los flags de BSD, y por qué cada uno
-
-| Flag | Motivo verificado en el source |
-|---|---|
-| `sdl=no` | Godot 4.5+ vendoriza SDL3 y su código usa `<linux/input.h>` y el syscall `SYS_gettid`, que no existen en BSD. Es el issue **abierto** [godotengine/godot#110606](https://github.com/godotengine/godot/issues/110606) (PR #114233 sin mergear). `opts.Add(BoolVariable("sdl", ..., True))` en `SConstruct:204` permite apagarlo. Coste: sin input de mando por SDL |
-| `use_static_cpp=no` | `-static-libgcc`/`-static-libstdc++` son de GCC/glibc; BSD usa libc++ del sistema base |
-| `wayland=no` (OpenBSD) | Con `wayland=yes`, `detect.py:512` añade `LIBS=["rt"]` — comentado literalmente como *"Needed by glibc"*. OpenBSD no tiene librt |
-| `use_llvm=no` + `CC=cc CXX=c++` (OpenBSD) | Contraintuitivo pero necesario: con `use_llvm` activo y sistema ≠ FreeBSD, `detect.py` exige **libatomic** por las dos ramas (`-l:libatomic.a` si `use_static_cpp`, `LIBS=["atomic"]` si no). OpenBSD no la trae. Con `use_llvm=no` se salta ese bloque, y el compilador sigue siendo clang porque lo forzamos por `CC`/`CXX` (`detect.py:121` solo activa `use_llvm` solo si el basename de `CXX` contiene `clang++`) |
-| `ulimit -d` (OpenBSD) | OpenBSD limita `datasize` por clase de login (~1 GB). Compilar C++ grande lo revienta con un "out of memory" **que no es falta de RAM**. Hay que subirlo antes de invocar scons |
-| `mem: 13000`, `cpu: 4` | El default de la acción son 6144 MB; 4 compiladores de C++ en paralelo sobre Godot no caben. El runner tiene 16 GB |
-| `lto=none` | Dentro de la VM el build es lento; con `lto=full` el riesgo de agotar las 6 h por job es alto |
-
-Tras el build, cada job **verifica con `file` que el binario es realmente de FreeBSD/OpenBSD**.
-Sin eso, un fallo del copyback podría colar un ELF de Linux en el `.tpz` sin que nadie se entere
-hasta que un jugador lo ejecutara.
-
-### Cómo añadir las variantes ARM de BSD (cuando toque)
-
-Hoy no están porque las dos vías disponibles son malas. Estas son, por orden de viabilidad:
-
-**Opción A — Runner ARM64 nativo + VM ARM (la que esperar).**
-Desde 2026-01-29 hay runners `ubuntu-24.04-arm` en repos privados. Una VM de FreeBSD/arm64
-sobre un host ARM correría **nativa** (KVM), no emulada. `vmactions/freebsd-vm` ya expone un
-input `arch`. Bloqueantes actuales: confirmar que la acción soporta host ARM, y que el runner
-ARM en privado (2 vCPU) compile Godot dentro del límite de 6 h — con `lto=none` es plausible.
-**Es la vía a revisar dentro de unos meses.**
-
-**Opción B — Cross-compilar a FreeBSD/arm64 desde Linux.**
-Clang es cross-compilador por diseño y FreeBSD publica su sistema base como tarball:
-
-```bash
-curl -LO https://download.freebsd.org/releases/arm64/aarch64/15.0-RELEASE/base.txz
-mkdir -p /opt/fbsd-arm64 && tar xf base.txz -C /opt/fbsd-arm64 ./usr/include ./usr/lib ./lib
-scons platform=linuxbsd arch=arm64 sdl=no use_static_cpp=no lto=none \
-  CC="clang --target=aarch64-unknown-freebsd15 --sysroot=/opt/fbsd-arm64" \
-  CXX="clang++ --target=aarch64-unknown-freebsd15 --sysroot=/opt/fbsd-arm64"
-```
-
-Rápido (corre en un runner x86 normal) pero frágil: `detect.py` de linuxbsd **no contempla
-cross-compile**, así que habría que forzar todo a mano y nadie prueba esa combinación upstream.
-**No verificado — es una vía de investigación, no una receta.**
-
-**Opción C — Emulación completa (QEMU) en un runner x86.** `vmactions` con `arch: aarch64`
-sobre host x86 implica emulación de sistema completo: 10-50× más lento. Un build de Godot que
-tarda 2-4 h pasaría a decenas de horas. **Choca de lleno con el límite de 6 h. Descartada.**
-
-**OpenBSD/arm64 no tiene ninguna vía razonable:** OpenBSD no soporta bien el cross-build y no
-hay imágenes de CI mantenidas. Realista solo con hardware propio (self-hosted runner).
-
----
-
 ### 16. El resto del panorama: qué más se puede añadir y si merece la pena
 
 Godot 4.7 declara estas arquitecturas (`platform_methods.py:20`):
@@ -595,13 +494,13 @@ inventar nada. **De todo lo que queda, `arm32` es lo único con usuarios reales 
 
 **Dificultad: baja.** Coste: 2 builds más por run.
 
-#### 🟡 RISC-V (`rv64`) — factible, y más limpio que BSD
+#### 🟡 RISC-V (`rv64`) — factible
 
 Verificado que existe todo lo necesario:
 
 - `arch=rv64` es de primera clase en Godot (`architectures` lo incluye; alias `riscv`, `riscv64`)
 - El nombre de template sale **canónico**: `linux_release.rv64` → entra en el `.tpz` sin
-  el apaño de `custom_template` que necesitan los BSD
+  inventar nada
 - `gcc-riscv64-linux-gnu` y `g++-riscv64-linux-gnu` están en los repos de Ubuntu (verificado)
 - **Se puede TESTEAR**: `qemu-user-static` ejecuta binarios rv64 sobre x86 en modo usuario
   (no emulación de sistema completo, así que es rápido)
@@ -622,7 +521,7 @@ Receta:
 - run: qemu-riscv64-static -L /usr/riscv64-linux-gnu ./game-riscv.rv64 --headless --quit-after 300
 ```
 
-**Dificultad: media-baja.** Bastante más fácil que BSD porque no hay linuxismos que
+**Dificultad: media-baja.** Es Linux, así que no hay linuxismos que
 desactivar, ni VM, ni nombre de template inventado.
 
 **La pega:** **no hay SDK buildroot de riscv64** (el release solo publica x86_64, i686,
@@ -638,7 +537,6 @@ x86/ARM. Mitigación: compilar ese job dentro de un contenedor con glibc antigua
 | `ppc64` (POWER LE) | Godot lo soporta | Servidores IBM POWER. Cero jugadores |
 | `loongarch64` | Godot lo soporta | CPUs domésticas chinas. Solo si te diriges a ese mercado |
 | `wasm64` | Godot lo declara | memory64 apenas existe en navegadores. Hoy no aporta nada sobre wasm32 |
-| NetBSD, DragonFlyBSD | `vmactions` tiene VMs | Base de usuarios de juegos ≈ 0. Mismos linuxismos que OpenBSD |
 | Solaris / illumos | `vmactions` tiene VMs | Cero |
 | Haiku | Godot 4 **no tiene** plataforma Haiku | Habría que portar el motor |
 | **Consolas** (Switch, PS5, Xbox) | **Imposible en CI público** | Exigen NDA y devkits licenciados. La vía real son ports comerciales de terceros (W4 Games). Ninguna cantidad de YAML lo resuelve |
@@ -651,9 +549,9 @@ macOS ~4%, Linux x86_64 ~3%** (subiendo con Steam Deck). Android y Web son merca
 ya cubiertos.
 
 **Todo lo que queda fuera de lo ya soportado suma menos del 0,5% de alcance.** Añadir rv64,
-ppc64 o NetBSD no te trae jugadores: te trae minutos de CI, superficie de fallo y trabajo de
-mantenimiento cada vez que Godot cambia algo. La investigación de BSD de este mismo pipeline
-es la demostración: tres linuxismos, un issue abierto upstream y dos jobs que pueden fallar.
+ppc64 no te trae jugadores: te trae minutos de CI, superficie de fallo y trabajo de
+mantenimiento cada vez que Godot cambia algo. FreeBSD y OpenBSD
+estuvieron aquí y se quitaron en diciembre de 2026 por eso mismo.
 
 Eso **no** significa que no debas hacerlo. Significa que la razón para hacerlo es
 *completitud técnica, aprendizaje o diferenciación* — no alcance de mercado. Es una razón
@@ -669,41 +567,6 @@ de `tests.yml` valen más que cualquier arquitectura nueva.
 
 ### Propósito
 Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
-
-### Trigger
-- **Tag push**: `git tag v1.0.0 && git push origin v1.0.0`
-- **Manual**: `workflow_dispatch` desde la UI de Actions
-
-### Inputs
-| Input | Descripción |
-|---|---|
-| `godot_version` | Versión de Godot (default: `4.7-stable`) |
-| `godot_custom_repo` | Override del repo con el editor custom (opcional) |
-| `export_presets` | Presets a exportar: `all` o lista separada por comas con los nombres exactos (`Windows,Linux,Web`) |
-
-### Configuración requerida
-
-#### GitHub Variables (Settings → Secrets and variables → Actions → Variables)
-| Variable | Descripción |
-|---|---|
-| `GODOT_CUSTOM_REPO` | Ej: `tu-user/godot_custom` — repositorio donde está el editor compilado |
-
-#### GitHub Secrets (opcionales)
-| Secret | Descripción |
-|---|---|
-| `GODOT_CUSTOM_TOKEN` | PAT con scope `repo` para descargar releases de godot_custom (necesario si es privado) |
-| `ANDROID_KEYSTORE_BASE64` | Keystore de release Android en base64 (firma con TU clave) |
-| `ANDROID_KEYSTORE_USER` | Alias de la clave dentro del keystore |
-| `ANDROID_KEYSTORE_PASSWORD` | Contraseña del keystore/clave |
-
-Sin `GODOT_CUSTOM_TOKEN`, `export.yml` usa `GITHUB_TOKEN` que **solo funciona dentro
-del mismo repo**. Para cruzar repos privados necesitas un PAT.
-Sin los secrets `ANDROID_KEYSTORE_*`, el APK se firma con un keystore efímero de CI
-(instalable para pruebas; para Play Store y updates configura los secrets — ver README §2/§3).
-
-#### GitHub Pages (para el deploy web)
-`Settings > Pages > Build and deployment > Source: GitHub Actions`. Sin esto, el job
-`deploy-web` no tiene dónde desplegar (el resto de exports no lo necesitan).
 
 ### Qué hace
 
@@ -744,21 +607,14 @@ Notas importantes sobre los presets incluidos:
 
 ---
 
-## `custom.py` — Perfil de optimización 2D
+## `game.toml` → `custom.py`
 
-Archivo SCons que establece flags por defecto para la compilación de templates:
+`config.py custom-py` genera el `custom.py` de SCons a partir de `[build]`. Cada perfil es una lista
+corta en `opciones_scons()`; `[build.opciones]` pisa cualquier cosa. `lto` va por línea de comandos
+porque `production=yes` ignora el de `custom.py`.
 
-| Flag | Valor | Efecto |
-|---|---|---|
-| `disable_3d` | `yes` | Desactiva motor 3D (~10-15MB menos) |
-| `disable_advanced_gui` | `no` | Mantiene GUI avanzada |
-| `lto` | `full` | LTO completo. Solo afecta a templates porque engine usa `lto=none` explícito en `build_engine.yml` |
-| `optimize` | `speed` | Prioriza velocidad |
-| `debug_symbols` | `no` | Sin símbolos de debug (`separate_debug_symbols` está comentado: sería un no-op, ver sección 8) |
-| `use_static_cpp` | `yes` | Enlazado estático runtime C++ |
-| `production` | `yes` | Perfil de producción |
-
-Todas las opciones están comentadas y se pueden modificar por proyecto.
+El hash de configuración cubre todo eso, el `.gdbuild` y la versión. Si cambias **cómo** se compila
+sin tocar `game.toml` (un parche al source, un flag de un job), sube `REVISION` en `config.py`.
 
 ---
 
@@ -772,15 +628,7 @@ Todas las opciones están comentadas y se pueden modificar por proyecto.
 4. **Guardar como...** en la raíz del proyecto (ej: `profile.gdbuild`)
 5. Commitea el archivo
 
-Luego, al ejecutar `build_templates.yml`, pasa la ruta:
-```
-build_profile_path: profile.gdbuild
-```
-
-El workflow lo copiará al source de Godot y SCons lo usará via:
-```
-scons ... build_profile=profile.gdbuild
-```
+Luego ponlo en `game.toml`: `[build] gdbuild = "profile.gdbuild"`.
 
 Esto elimina del binario todas las clases no usadas, reduciendo aún más el tamaño.
 
@@ -830,29 +678,23 @@ El script se modifica estos archivos de Godot: `version.py` (solo el nombre visi
 `core/io/file_access_pack.h`, `core/io/file_access_encrypted.h` y
 `core/io/file_access_encrypted.cpp`.
 
-Si una futura versión de Godot rompe el script (`v4.6.x`), hay una variante
-`universal/Godot Secure AES-256 Universal v5-Beta.py` en el repo de Godot Secure;
-se puede seleccionar con el input `godot_secure_script` de `build_engine.yml`.
+El script va copiado y fijado en `godot_custom/godot-secure/` (allí se explica por qué).
 
 ---
 
 ## Cómo modificar el pipeline
 
 ### Añadir una plataforma
-1. Añadir entrada en la lista `$all` del job `resolve-config` en `export.yml`:
-   ```pwsh
-   @{ name='NuevaPlataforma'; preset='NombrePreset'; os='ubuntu-latest'; godot_bin='godot.linuxbsd.editor.x86_64'; artifact_name='game-nueva'; output='game-nueva.ext' }
-   ```
-2. Asegurarse de que el preset existe en `export_presets.cfg` con el mismo nombre (`NombrePreset`)
+Una entrada en `PLATAFORMAS` de `.github/scripts/config.py`, su preset en `export_presets.cfg`, y el
+job que compile su template. Si admite C++, su objetivo en `toolchain()` y `EXTENSION` de `gdx.cpp`.
 
 ### Cambiar flags de SCons
-1. Editar `custom.py` con las flags deseadas (están todas comentadas)
-2. Las flags de línea de comandos en `build_templates.yml` tienen prioridad sobre `custom.py`
+En `game.toml`: `[build.opciones]`.
 
 ### Cambiar la versión de Godot
-1. Ejecutar `build_engine.yml` en `godot_custom` con la nueva versión
-2. Ejecutar `build_templates.yml` en el proyecto con la nueva versión
-3. Los workflows de export usan esa versión
+1. `build_engine.yml` en `godot_custom` con la nueva versión.
+2. `[godot] version` en `game.toml`, y *Build Export Templates*.
+3. `tools/gdx/actualizar-godot-cpp.sh`, si quieres la API nueva en C++.
 
 ### Usar otro método de protección PCK
 - Reemplazar el paso "Apply Godot Secure" del job `prepare-source` de

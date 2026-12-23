@@ -1,0 +1,5 @@
+{
+  "_": "Las imprime el resumen de 'Build CI Docker Images' en godot_ci_images. Por digest: un tag se puede mover.",
+  "export": "ghcr.io/omardev29/godot-ci-export@sha256:df0c712185391dbfd9ef43dc2a9155d5e0045c81bb13c58a0e4630c3a2ea170b",
+  "build": "ghcr.io/omardev29/godot-ci-build@sha256:e92bc8bd8e5f31be641a0f7678e13068e5f72bebe703e8cfc402d6bee78b479a"
+}

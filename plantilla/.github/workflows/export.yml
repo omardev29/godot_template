@@ -1,0 +1,28 @@
+# Exporta, prueba y publica según game.toml. Con un tag v1.2.3, o a mano.
+name: Export Game
+on:
+  workflow_dispatch:
+    inputs:
+      solo:
+        description: 'Solo estas plataformas de game.toml (ej: web,linux). Vacío = todas'
+        type: string
+        default: ''
+      publicar:
+        description: 'Publicar según [deploy] de game.toml'
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+jobs:
+  export:
+    uses: omardev29/godot_template/.github/workflows/export.yml@main
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+      pages: write
+      id-token: write
+    with:
+      solo: ${{ inputs.solo || '' }}
+      publicar: ${{ inputs.publicar || false }}
+    secrets: inherit

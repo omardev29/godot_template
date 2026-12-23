@@ -66,7 +66,7 @@ done
 NPLACE=$(grep -cF 'A placeholder will be created instead' "$LOG" 2>/dev/null) || NPLACE=0
 if [ "${NPLACE:-0}" -gt 0 ]; then
   echo "::error::$NPLACE nodo(s) de la escena NO existen en este binario y se sustituyeron por un placeholder vacío."
-  echo "::error::Causa: la clase fue eliminada por custom.py (disable_3d / disable_advanced_gui)"
+  echo "::error::Causa: [build] de game.toml quito esa clase, o la libreria de C++ no cargo"
   echo "::error::o por el build profile. El juego arranca pero la escena está ROTA."
   grep -nF 'A placeholder will be created instead' "$LOG" | head -5 | sed 's/^/    /'
   fail=1
