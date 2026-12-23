@@ -1,6 +1,10 @@
 // C++ correcto que alguna vez confundió a gdt. Cada caso fue un fallo real.
 #pragma once
 #include <functional>
+#define RARA_SUELTA
+#define RARA_LISTA(X) \
+	/* un comentario { */ \
+	X(class Mal : public Node {)
 #define APERTURA "/* no es un comentario"
 // barra final doble \\
 #include <functional>
@@ -18,6 +22,7 @@ public:
 	// 2. identificadores con eñe
 	int tamaño = 3;
 	[[Group("Números")]] int vida = 4;
+	[[Subgroup("Más")]] int sub = 5;
 	// 3. valor por defecto con plantilla y con comentario dentro
 	int f(int a = std::max<int>(1, 2), int b = 3 /* tres */ + 1) { return a + b; }
 	int g(godot::Vector2, const godot::String) { return 1; }
@@ -25,13 +30,22 @@ public:
 };
 // 4. struct tambien vale
 struct RaraDos : public Node { int publico = 1; };
-#ifdef NO_DEFINIDO
-class RaraTres : public Node2D {
-#else
 class RaraTres : public Node {
-#endif
 public:
+	friend bool operator==(const RaraTres &a, const RaraTres &b) { return &a == &b; }
+	int tras_amiga = 1;
+	Error (*al_fallar)(int) = nullptr;
+	int tras_puntero = 1;
+	template <class T> struct Par { T a, b; };
+	int tras_plantilla = 1;
+	void _create(int con_parametros) { x = con_parametros; } // no es el _create de gdt
 	int x = 1;
+	[[Setter(poner), Getter(_leer)]] int privados = 0;
+	int uso_final() { return 1; }
+	RARA_SUELTA
+private:
+	void poner(int v) { privados = v * 2; }
+	int _leer() const { return privados + 1; }
 };
 class alignas(16) RaraCuatro : public Node { public: int y = 1; };
 // 5. abstracta

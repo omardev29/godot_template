@@ -79,11 +79,16 @@ struct Tok {
 	bool ident() const { return isalpha((unsigned char)s[0]) || s[0] == '_' || (unsigned char)s[0] >= 0x80; }
 };
 
+static const std::set<string> RESERVADAS = { "alignas", "alignof", "asm", "auto", "bool", "char", "char8_t", "char16_t", "char32_t", "class",
+	"concept", "const", "consteval", "constexpr", "constinit", "decltype", "default", "delete", "double", "enum", "explicit", "extern", "false",
+	"final", "float", "friend", "inline", "int", "long", "mutable", "namespace", "noexcept", "nullptr", "operator", "override", "private", "protected",
+	"public", "requires", "short", "signed", "sizeof", "static", "static_assert", "struct", "template", "this", "thread_local", "true", "typedef",
+	"typename", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t" };
+
 struct Fuente {
 	fs::path ruta; // relativa al juego
 	string txt;
 	vector<Tok> t;
-	vector<vector<Tok>> otras_ramas; // de un #if cuyas llaves no cuadran: ver el final de lex()
 
 	[[noreturn]] void error(size_t i, const string &m) const {
 		throw Error{ ruta.generic_string() + ":" + std::to_string(i < t.size() ? t[i].linea : 1) + ": error: " + m };
@@ -107,6 +112,13 @@ struct Fuente {
 		// Cuánto ocupa un '\\' que une esta línea con la siguiente; 0 si no lo es.
 		auto union_linea = [&](size_t j) -> size_t {
 			return txt[j] != '\\' ? 0 : !txt.compare(j, 2, "\\\n") ? 2 : !txt.compare(j, 3, "\\\r\n") ? 3 : 0;
+		};
+		auto fin_cadena = [&](size_t j) { // j está en la comilla que abre
+			size_t e = j + 1;
+			while (e < n && txt[e] != txt[j] && txt[e] != '\n') {
+				e += txt[e] == '\\' ? 2 : 1;
+			}
+			return e < n && txt[e] == txt[j] ? e + 1 : std::min(e, n);
 		};
 		struct Directiva {
 			string nombre, resto;
@@ -138,13 +150,12 @@ struct Fuente {
 			}
 			if (c == '#' && inicio) {
 				const size_t desde = i;
-				while (i < n && txt[i] != '\n' && txt.compare(i, 2, "/*") && txt.compare(i, 2, "//")) {
-					if (txt[i] == '"') { // #define URL "http://..." no abre un comentario
-						size_t e = i + 1;
-						while (e < n && txt[e] != '"' && txt[e] != '\n') {
-							e += txt[e] == '\\' ? 2 : 1;
-						}
-						avanzar(e < n && txt[e] == '"' ? e + 1 : e);
+				while (i < n && txt[i] != '\n' && txt.compare(i, 2, "//")) {
+					if (!txt.compare(i, 2, "/*")) {
+						const size_t e = txt.find("*/", i + 2);
+						avanzar(e == string::npos ? n : e + 2);
+					} else if (txt[i] == '"') { // #define URL "http://..." no abre un comentario
+						avanzar(fin_cadena(i));
 					} else {
 						avanzar(i + std::max<size_t>(1, union_linea(i)));
 					}
@@ -157,11 +168,7 @@ struct Fuente {
 			}
 			inicio = false;
 			if (c == '"' || c == '\'') {
-				size_t e = i + 1;
-				while (e < n && txt[e] != c && txt[e] != '\n') {
-					e += txt[e] == '\\' ? 2 : 1;
-				}
-				tok(e + 1);
+				tok(fin_cadena(i));
 			} else if (palabra(c)) {
 				size_t e = i;
 				bool num = isdigit((unsigned char)c);
@@ -184,9 +191,7 @@ struct Fuente {
 		}
 
 		// #if / #else: gdt no sabe qué rama se compilará. Si las llaves cuadran dentro de cada
-		// una se miran todas (el compilador descarta lo que no exista). Si no cuadran, como en
-		//     #ifdef X / class A : public B { / #else / class A : public C { / #endif
-		// solo se mira la primera. Lo que está en un `#if 0` nunca.
+		// una se miran todas (el compilador descarta lo que no exista). Si no, solo la primera. Lo que está en un `#if 0` nunca.
 		struct Grupo {
 			vector<size_t> cortes; // dónde empieza cada rama
 			bool cero;
@@ -217,9 +222,6 @@ struct Fuente {
 				for (size_t b = 0; b + 1 < g.cortes.size(); b++) {
 					const bool quitar = (g.cero && b == 0) || (!cuadran && usada);
 					usada = usada || !quitar;
-					if (quitar && !(g.cero && b == 0)) {
-						otras_ramas.emplace_back(t.begin() + g.cortes[b], t.begin() + g.cortes[b + 1]);
-					}
 					for (size_t k = g.cortes[b]; quitar && k < g.cortes[b + 1]; k++) {
 						fuera[k] = true;
 					}
@@ -235,23 +237,40 @@ struct Fuente {
 		t.swap(v);
 	}
 
+	// Vale con cualquier índice: fuera de rango no es nada.
 	bool es(size_t i, const char *s) const { return i < t.size() && t[i].s == s; }
+	bool es(size_t i, const std::set<string> &l) const { return i < t.size() && l.count(t[i].s); }
+	bool ident(size_t i) const { return i < t.size() && t[i].ident() && !RESERVADAS.count(t[i].s); }
+	bool acceso(size_t i) const { return (es(i, "public") || es(i, "private") || es(i, "protected")) && es(i + 1, ":"); }
 
-	// i está en un abridor; devuelve su cierre.
+	// i está en un abridor; devuelve su cierre, o t.size() si no lo tiene.
 	size_t cierre(size_t i) const {
-		const string ab = t[i].s, ce = ab == "{" ? "}" : ab == "(" ? ")" : "]";
+		const string &ab = t[i].s, ce = ab == "{" ? "}" : ab == "(" ? ")" : ab == "<" ? ">" : "]";
 		int d = 0;
 		for (size_t k = i; k < t.size(); k++) {
-			if (ab == "[" || ab == "[[") {
+			if (ab == "<" && (es(k, "(") || es(k, "{") || es(k, "["))) {
+				k = cierre(k);
+			} else if (ab == "<" && (es(k, ";") || es(k, ")") || es(k, "}"))) {
+				break; // era un "menor que"
+			} else if (ce == "]") {
 				d += es(k, "[[") ? 2 : es(k, "[") ? 1 : es(k, "]") ? -1 : 0;
 			} else {
-				d += t[k].s == ab ? 1 : t[k].s == ce ? -1 : 0;
+				d += es(k, ab.c_str()) ? 1 : es(k, ce.c_str()) ? -1 : 0;
 			}
 			if (d == 0) {
 				return k;
 			}
 		}
-		error(i, "falta el cierre de '" + ab + "'");
+		return t.size();
+	}
+	// El token que sigue a i, saltando entero lo que vaya entre (), {}, [] o <>.
+	size_t sig(size_t i) const {
+		const bool menor = es(i, "<") && i && (t[i - 1].ident());
+		if (menor || es(i, "(") || es(i, "{") || es(i, "[") || es(i, "[[")) {
+			const size_t c = cierre(i);
+			return menor && c == t.size() ? i + 1 : std::min(c + 1, t.size());
+		}
+		return i + 1;
 	}
 	// El texto de los tokens [a,b), en una línea y sin comentarios: acaba dentro de una macro.
 	string trozo(size_t a, size_t b) const {
@@ -279,14 +298,8 @@ struct Clase {
 };
 
 using Attrs = std::map<string, string>;
-static const std::set<string> ATRIBUTOS = { "Signal", "Tool", "Global", "Getter", "Setter", "Storage", "Hidden", "Group", "Subgroup", "Category",
+static const std::set<string> ATRIBUTOS = { "Signal", "Tool", "Global", "Getter", "Setter", "Storage", "Hidden", "Group", "Subgroup",
 	"Items", "Flags", "Range", "File", "Dir", "Multiline", "Password" };
-static const std::set<string> RESERVADAS = { "alignas", "alignof", "asm", "auto", "bool", "char", "char8_t", "char16_t", "char32_t", "class",
-	"concept", "const", "consteval", "constexpr", "constinit", "decltype", "default", "delete", "double", "enum", "explicit", "extern", "false",
-	"final", "float", "friend", "inline", "int", "long", "mutable", "namespace", "noexcept", "nullptr", "operator", "override", "private", "protected",
-	"public", "requires", "short", "signed", "sizeof", "static", "static_assert", "struct", "template", "this", "thread_local", "true", "typedef",
-	"typename", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t" };
-
 // Para un literal que gdt escribe: godot-cpp lee los `const char *` como latin1, y rompería los acentos.
 static string nombre_godot(const string &s) {
 	const bool ascii = std::all_of(s.begin(), s.end(), [](char c) { return (unsigned char)c < 0x80; });
@@ -323,7 +336,7 @@ static Attrs atributos(const Fuente &F, size_t &i) {
 				F.error(aqui, "no existe el atributo [[" + n + "]]. Los de gdt son: " + l);
 			}
 		}
-		i = fin + 1;
+		i = std::min(fin + 1, F.t.size());
 	}
 	return r;
 }
@@ -413,7 +426,7 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 			hint = "PROPERTY_HINT_" + h, txt = comillas(at[a]);
 		}
 	}
-	for (const char *a : { "Items", "Flags", "Range", "Group", "Subgroup", "Category", "Getter", "Setter" }) {
+	for (const char *a : { "Items", "Flags", "Range", "Group", "Subgroup", "Getter", "Setter" }) {
 		if (at.count(a) && at[a].empty()) {
 			F.error(i, string("a [[") + a + "]] le falta el valor entre paréntesis");
 		}
@@ -423,324 +436,204 @@ static string info_propiedad(const Fuente &F, size_t i, Attrs &at) {
 			nombre("Setter") + ", " + nombre("Getter") + " }";
 }
 
+// Los parámetros de par..cpar: sus nombres ("" si no tienen) y sus valores por defecto.
+static void parametros(const Fuente &F, size_t par, size_t cpar, vector<string> &nombres, vector<string> &defs) {
+	for (size_t i = par + 1; i < cpar;) {
+		size_t fin = i, igual = 0;
+		for (; fin < cpar && !F.es(fin, ","); fin = F.sig(fin)) {
+			igual = !igual && F.es(fin, "=") ? fin : igual;
+		}
+		fin = std::min(fin, cpar);
+		if (fin == i + 1 && F.es(i, "void")) {
+			return;
+		}
+		const size_t u = (igual ? igual : fin) - 1; // "int", "const String &" y "godot::Vector2" no tienen nombre
+		nombres.push_back(u > i && F.ident(u) && !F.es(u - 1, "::") && !F.es(u - 1, "const") ? F.t[u].s : "");
+		if (igual && F.es(igual + 1, "{")) {
+			defs.clear(); // {} no tiene tipo propio: ese argumento queda obligatorio
+		} else if (igual) {
+			const string v = F.trozo(igual + 1, fin);
+			defs.push_back(v == "nullptr" ? "::godot::Variant()" : v);
+		}
+		i = fin + 1;
+	}
+}
+
+// Recorre los miembros de una clase. Anota en `ed` los cambios de tu fichero y devuelve _bind_methods.
 static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, const string &ruta_abs) {
+	static const std::set<string> OTRAS = { "using", "typedef", "enum", "struct", "class", "union", "static_assert" };
+	static const std::set<string> CON_PARENTESIS = { "decltype", "alignas", "explicit", "noexcept", "requires" };
+	static const std::set<string> CORTES = { "=", "{", "[", ",", ";", ":" };
+	static const std::set<string> TRAS_PARENTESIS = { ";", "{", ":", "=", "->", "&", "[[", "const", "volatile", "noexcept", "override", "final", "requires" };
 	std::ostringstream o, props; // las propiedades, al final: su [[Setter]] puede ir después del campo
 	const string C = c.completo();
-	const string fich = utf8(F.ruta);
-	string donde; // "cpp/x.hpp:12", para gdt/not_exposed.txt
-	// Cuántas veces sale cada nombre seguido de '(' al nivel de la clase: más de una, sobrecarga.
-	std::map<string, int> veces;
-	for (size_t i = c.llave + 1; i < c.fin; i++) {
-		if (F.es(i, "{")) {
-			i = F.cierre(i);
-		} else if (F.es(i, "(")) {
-			veces[F.t[i - 1].s]++;
-			i = F.cierre(i);
-		}
-	}
-	bool publico = c.es_struct, crear = false, destruir = false, ctor = false, dtor_propio = false;
-	std::set<string> expuestos; // métodos que Godot verá
-	vector<std::pair<string, size_t>> accesos; // los de [[Getter]] y [[Setter]], para comprobarlos
-	size_t k = c.llave + 1;
-	auto fin_decl = [&](size_t i) { // tras una declaración que no interesa
-		for (; i < c.fin && !F.es(i, ";"); i++) {
-			if (F.es(i, "{") || F.es(i, "(")) {
-				i = F.cierre(i);
-			}
-		}
-		return i + 1;
-	};
-	string pos; // para que un error de register.cpp señale la línea de tu .hpp
-	while (k < c.fin) {
+	bool publico = c.es_struct, crear = false, destruir = false, ctor = false, dtor = false;
+
+	for (size_t k = c.llave + 1; k < c.fin;) {
 		if (F.es(k, ";")) {
 			k++;
 			continue;
 		}
-		donde = "\"" + fich + ":" + std::to_string(F.t[k].linea) + "\"";
-		pos = "#line " + std::to_string(F.t[k].linea) + " \"" + ruta_abs + "\"\n";
-		if ((F.es(k, "public") || F.es(k, "private") || F.es(k, "protected")) && F.es(k + 1, ":")) {
+		if (F.acceso(k)) {
 			publico = F.es(k, "public");
 			k += 2;
 			continue;
 		}
 		const size_t ini = k;
+		const string donde = "\"" + utf8(F.ruta) + ":" + std::to_string(F.t[k].linea) + "\""; // para gdt/not_exposed.txt
+		const string pos = "#line " + std::to_string(F.t[k].linea) + " \"" + ruta_abs + "\"\n"; // y para los errores
 		Attrs at = atributos(F, k);
-		static const std::set<string> OTRAS = { "using", "typedef", "friend", "enum", "struct", "class", "union", "static_assert" };
-		if (OTRAS.count(F.t[k].s)) {
-			k = fin_decl(k);
+		const bool plantilla = F.es(k, "template"), amiga = F.es(k, "friend"), oculto = at.count("Hidden");
+		if (plantilla) {
+			k = F.sig(k + 1);
+		}
+
+		// El primer '(' antes de un corte es el de un método. En "operator<(" el símbolo no abre nada.
+		size_t p = k;
+		bool es_oper = false;
+		while (p < c.fin && !F.es(p, "(") && !F.es(p, CORTES) && !F.acceso(p)) {
+			es_oper = F.es(p, "operator");
+			if (es_oper) {
+				for (p += F.es(p + 1, "(") ? 3 : 1; p < c.fin && !F.es(p, "("); p++) {
+				}
+				break;
+			}
+			p = F.es(p, CON_PARENTESIS) && F.es(p + 1, "(") ? F.sig(p + 1) : F.sig(p);
+		}
+		const size_t cpar = F.es(p, "(") ? F.cierre(p) : 0;
+
+		if (F.es(k, OTRAS) || (amiga && !cpar)) {
+			while (k < c.fin && !F.es(k, ";")) {
+				k = F.sig(k);
+			}
 			continue;
 		}
-		bool plantilla = F.es(k, "template");
-		if (plantilla) { // template<...> : se salta la lista y se trata como método no exponible
-			int d = 0;
-			for (k++; k < c.fin; k++) {
-				d += F.es(k, "<") ? 1 : F.es(k, ">") ? -1 : 0;
-				if (d == 0) {
-					break;
-				}
-			}
-			k++;
-		}
 
-		// ¿Método o campo? Lo decide el primer '(' fuera de '<>' y antes de '=' o '{'.
-		size_t par = 0, p = k;
-		int ang = 0;
-		for (; p < c.fin; p++) {
-			if (F.es(p, "operator")) { // operator<, operator<<, operator()...: su símbolo no abre nada
-				p += F.es(p + 1, "(") ? 3 : 1;
-				while (p < c.fin && !F.es(p, "(")) {
-					p++;
-				}
-				par = p;
-				break;
-			}
-			if (F.es(p, "<")) {
-				ang++;
-			} else if (F.es(p, ">")) {
-				ang--;
-			} else if (F.es(p, "[[")) {
-				p = F.cierre(p);
-			} else if (F.es(p, "(") && ang <= 0) {
-				if (F.es(p - 1, "decltype") || F.es(p - 1, "alignas") || F.es(p - 1, "explicit") || F.es(p - 1, "noexcept") || F.es(p - 1, "requires")) {
-					p = F.cierre(p);
-					continue;
-				}
-				par = p;
-				break;
-			} else if ((F.es(p, "=") || F.es(p, "{") || F.es(p, ";")) && ang <= 0) {
-				break;
-			}
-		}
-
-		if (par) {
-			const size_t cpar = F.cierre(par);
-			const string N = F.t[par - 1].s;
-			const bool dtor = F.es(par - 2, "~"), es_ctor = N == c.nombre && !dtor;
-			bool nombre_ok = F.t[par - 1].ident() && !RESERVADAS.count(N) && par - 1 > k && !dtor && !es_ctor;
-			for (size_t q = k; q < par; q++) {
-				nombre_ok = nombre_ok && !F.es(q, "operator");
-			}
-			// MACRO(x) sin ';' detrás: no es una declaración, y no debe llevarse la siguiente.
-			static const std::set<string> SIGUE = { ";", "{", ":", "=", "->", "const", "noexcept", "override", "final", "&", "[[", "requires", "volatile" };
-			if (par - 1 == k && !es_ctor && cpar + 1 < c.fin && !SIGUE.count(F.t[cpar + 1].s)) {
-				k = cpar + 1;
+		if (cpar) {
+			const string N = F.t[p - 1].s;
+			const bool suelto = p - 1 == k; // sin tipo delante: constructor o macro
+			const bool es_dtor = F.es(p - 2, "~"), es_ctor = N == c.nombre && !es_dtor && !es_oper;
+			if (cpar < c.fin && suelto && !es_ctor && !F.es(cpar + 1, TRAS_PARENTESIS)) {
+				k = cpar + 1; // MACRO(x) sin ';'
 				continue;
 			}
-			ctor = ctor || es_ctor;
-			dtor_propio = dtor_propio || dtor;
-
 			// Fin: ';' o el cuerpo. En "X() : a{1} { }" la primera llave es de un inicializador.
 			size_t e = cpar + 1, cuerpo = 0;
-			bool inits = false;
-			for (; e < c.fin && !F.es(e, ";"); e++) {
-				if (F.es(e, ":")) {
-					inits = true;
-				} else if (F.es(e, "(") || F.es(e, "[[")) {
-					e = F.cierre(e);
-				} else if (F.es(e, "{")) {
-					if (inits && (F.t[e - 1].ident() || F.es(e - 1, ">"))) {
-						e = F.cierre(e);
-						continue;
-					}
+			for (bool inits = false; e < c.fin && !F.es(e, ";") && !F.acceso(e); e = F.sig(e)) {
+				inits = inits || F.es(e, ":");
+				if (F.es(e, "{") && !(inits && (F.t[e - 1].ident() || F.es(e - 1, ">")))) {
 					cuerpo = e;
 					e = F.cierre(e);
 					break;
 				}
 			}
-
-			if (nombre_ok) {
-				vector<string> args, defs;
-				int d = 0;
-				size_t desde = par + 1, igual = 0;
-				for (size_t q = par + 1; q <= cpar; q++) {
-					if (q < cpar && (F.es(q, "(") || F.es(q, "{") || F.es(q, "[") || F.es(q, "[["))) {
-						q = F.cierre(q);
-						continue;
-					}
-					// En un valor por defecto, `max<int>(1, 2)` abre; `a < b` no: exige que cierre.
-					if (F.es(q, "<")) {
-						int h = 0;
-						size_t w = q;
-						for (; w < cpar; w++) {
-							h += F.es(w, "<") ? 1 : F.es(w, ">") ? -1 : 0;
-							if (h == 0) {
-								break;
-							}
-						}
-						d += h == 0 && w < cpar ? 1 : 0;
-					} else if (F.es(q, ">") && d > 0) {
-						d--;
-					}
-					if (F.es(q, "=") && d == 0 && !igual) {
-						igual = q;
-					}
-					if (q == cpar || (F.es(q, ",") && d == 0)) {
-						if (q > desde && !(q == desde + 1 && F.es(desde, "void"))) {
-							size_t u = (igual ? igual : q) - 1;
-							string n = F.t[u].s;
-							// Sin nombre ("int", "const String &", "godot::Vector2") se inventa uno.
-							const bool tiene = F.t[u].ident() && !RESERVADAS.count(n) && u > desde && !F.es(u - 1, "::") && !F.es(u - 1, "const") && !F.es(u - 1, "]");
-							args.push_back(tiene ? n : "arg" + std::to_string(args.size()));
-							if (igual) {
-								string v = F.trozo(igual + 1, q);
-								if (v[0] == '{') {
-									defs.clear(); // {} no tiene tipo propio: ese argumento queda obligatorio
-								} else {
-									defs.push_back(v == "nullptr" ? "::godot::Variant()" : v);
-								}
-							}
-						}
-						desde = q + 1, igual = 0;
-					}
-				}
-				string nombres = "{";
-				for (auto &a : args) {
-					nombres += " \"" + a + "\",";
-				}
-				nombres += " }";
-
-				if (at.count("Signal")) {
-					if (veces[N] > 1) {
-						F.error(par - 1, "la señal '" + N + "' está repetida: en Godot cada nombre tiene una sola");
-					}
-					if (par - 1 == k || !F.es(par - 2, "void")) {
-						F.error(par - 1, "la señal '" + N + "' tiene que devolver void");
-					}
-					string b = " { emit_signal(" + nombre_godot(N);
-					for (size_t q = 0; q < args.size(); q++) {
-						if (args[q] == "arg" + std::to_string(q)) {
-							bool existe = false;
-							for (size_t w = par; w < cpar; w++) {
-								existe |= F.t[w].s == args[q];
-							}
-							if (!existe) {
-								F.error(par - 1, "ponle nombre a todos los parámetros de la señal '" + N + "'");
-							}
-						}
-						b += ", " + args[q];
-					}
-					b += "); }";
-					size_t a = cuerpo ? cuerpo : e;
-					b += string(std::count(F.txt.begin() + F.t[a].a, F.txt.begin() + F.t[e].b, '\n'), '\n');
-					ed.push_back({ F.t[a].a, F.t[e].b, b });
-					o << pos << "\tGDT_SIGNAL(" << C << ", " << N << ", " << nombres << ")\n";
-				} else if (N == "_create" || N == "_destroy") {
-					(N == "_create" ? crear : destruir) = true;
-					// No son virtuales de Godot. Se admite el "override" por comodidad.
-					for (size_t q = cpar; q < (cuerpo ? cuerpo : e); q++) {
-						if (F.es(q, "override")) {
-							ed.push_back({ F.t[q].a, F.t[q].b, string(8, ' ') });
-						}
-					}
-				} else if (publico && N[0] != '_' && plantilla && !at.count("Hidden")) {
-					o << pos << "\tGDT_NOTE(" << C << ", " << N << ", " << donde << ", \"it is a template\")\n";
-				} else if (publico && N[0] != '_' && !at.count("Hidden")) {
-					expuestos.insert(N);
-					o << pos << "\tGDT_METHOD(" << C << ", " << N << ", " << donde << ", "
-					  << (veces[N] > 1 ? "\"it is overloaded, and in Godot a name has one method\"" : "\"an #if removes it\"") << ", " << nombres;
-					for (auto &v : defs) {
-						o << ", " << v;
-					}
-					o << ")\n";
-				}
+			if (e >= c.fin) {
+				F.error(ini, "esta declaración no termina: falta un ';', un ')' o una '}'");
 			}
-			k = e + 1;
+			k = F.acceso(e) ? e : e + 1;
+			ctor = ctor || es_ctor;
+			dtor = dtor || es_dtor;
+			// "Error (*f)(int)" es un puntero a función.
+			if (es_ctor || es_dtor || es_oper || amiga || suelto || !F.ident(p - 1) || F.es(p + 1, "*")) {
+				continue;
+			}
+
+			vector<string> args, defs;
+			parametros(F, p, cpar, args, defs);
+			if (at.count("Signal")) {
+				if (!F.es(p - 2, "void")) {
+					F.error(p - 1, "la señal '" + N + "' tiene que devolver void");
+				}
+				string b = " { emit_signal(" + nombre_godot(N);
+				for (auto &a : args) {
+					if (a.empty()) {
+						F.error(p - 1, "ponle nombre a todos los parámetros de la señal '" + N + "'");
+					}
+					b += ", " + a;
+				}
+				const Tok &a = F.t[cuerpo ? cuerpo : e], &z = F.t[e];
+				const string viejo = F.txt.substr(a.a, z.b - a.a);
+				ed.push_back({ a.a, z.b, b + "); }" + string(std::count(viejo.begin(), viejo.end(), '\n'), '\n') });
+			} else if (args.empty() && (N == "_create" || N == "_destroy")) {
+				(N == "_create" ? crear : destruir) = true;
+				for (size_t q = cpar; q < e; q++) { // no son virtuales de Godot: se admite el "override" por comodidad
+					if (F.es(q, "override") && !(cuerpo && q > cuerpo)) {
+						ed.push_back({ F.t[q].a, F.t[q].b, string(8, ' ') });
+					}
+				}
+				continue;
+			} else if (!publico || N[0] == '_' || oculto) {
+				continue;
+			}
+			string nombres = "{";
+			for (size_t i = 0; i < args.size(); i++) {
+				nombres += " \"" + (args[i].empty() ? "arg" + std::to_string(i) : args[i]) + "\",";
+			}
+			nombres += " }";
+			if (at.count("Signal")) {
+				o << pos << "\tGDT_SIGNAL(" << C << ", " << N << ", " << nombres << ")\n";
+			} else if (plantilla) {
+				o << pos << "\tGDT_NOTE(" << C << ", " << N << ", " << donde << ", \"it is a template\")\n";
+			} else {
+				o << pos << "\tGDT_METHOD(" << C << ", " << N << ", " << donde << ", " << nombres;
+				for (auto &v : defs) {
+					o << ", " << v;
+				}
+				o << ")\n";
+			}
 			continue;
 		}
 
-		// Campo(s): "T a = 1, b{2}, c[3];" El nombre es lo que precede a = { [ , ; :
+		// Campo(s): "T a = 1, b{2}, c[3];" El nombre es lo que precede al primer corte de cada uno.
+		if (at.count("Signal")) {
+			F.error(ini, "[[Signal]] va en un método: [[Signal]] void nombre(int valor);");
+		}
 		vector<string> campos;
+		bool visto = false, estatico = false;
 		size_t e = k;
-		bool valor = false, estatico = false;
-		ang = 0;
-		for (; e < c.fin; e++) {
-			estatico |= !valor && F.es(e, "static");
-			bool corte = F.es(e, "=") || F.es(e, "{") || F.es(e, "[") || F.es(e, ",") || F.es(e, ";") || (F.es(e, ":") && !valor);
-			if (!valor && ang <= 0 && corte && e > k && F.t[e - 1].ident() && !RESERVADAS.count(F.t[e - 1].s)) {
-				campos.push_back(F.t[e - 1].s);
-				valor = true;
+		for (; e < c.fin && !F.acceso(e); e = F.sig(e)) {
+			estatico = estatico || F.es(e, "static");
+			if (!visto && e > k + 1 && F.es(e, CORTES)) {
+				if (F.ident(e - 1)) {
+					campos.push_back(F.t[e - 1].s);
+				}
+				visto = true;
 			}
 			if (F.es(e, ";")) {
 				break;
 			}
-			if (F.es(e, ",") && ang <= 0) {
-				valor = false;
-			} else if (F.es(e, "{") || F.es(e, "(") || F.es(e, "[") || F.es(e, "[[")) {
-				e = F.cierre(e);
-			} else if (!valor) {
-				ang += F.es(e, "<") ? 1 : F.es(e, ">") ? -1 : 0;
+			visto = visto && !F.es(e, ",");
+		}
+		k = e; // si es un ';' lo salta la vuelta siguiente
+		const bool marcado = !at.empty();
+		if (oculto || !(marcado || (publico && !estatico))) {
+			continue;
+		}
+		for (const char *a : { "Getter", "Setter" }) {
+			if (const string v = at.count(a) ? at[a] : ""; !v.empty()) {
+				props << pos << "\tGDT_ACCESSOR(" << C << ", " << (v[0] == '"' ? v.substr(1, v.size() - 2) : v) << ")\n";
 			}
 		}
-		const bool marcado = !at.empty() && !at.count("Hidden");
-		if (at.count("Signal")) {
-			F.error(ini, "[[Signal]] va en un método: [[Signal]] void nombre(int valor);");
+		for (const char *g : { "Group", "Subgroup" }) {
+			if (at.count(g)) {
+				props << "\t::gdt::internal::section(get_class_static(), " << (g[0] == 'S' ? "true" : "false") << ", " << comillas(at[g]) << ");\n";
+			}
 		}
-		if ((publico || marcado) && !at.count("Hidden") && !(estatico && !marcado)) {
-			for (const char *a : { "Getter", "Setter" }) {
-				if (at.count(a)) {
-					const string v = at[a];
-					accesos.push_back({ v.empty() || v[0] != '"' ? v : v.substr(1, v.size() - 2), ini });
-				}
-			}
-			for (const char *g : { "Category", "Group", "Subgroup" }) {
-				if (at.count(g)) {
-					const string s = "::godot::String::utf8(" + comillas(at[g]) + ")";
-					props << (string(g) == "Category" ? "\t::godot::ClassDB::add_property_category(get_class_static(), " + s + ");\n"
-												  : "\t::godot::ClassDB::add_property_" + string(g == string("Group") ? "group" : "subgroup") +
-										"(get_class_static(), " + s + ", \"\");\n");
-				}
-			}
-			for (auto &n : campos) {
-				if (n[0] == '_' && !marcado) {
-					continue; // como los métodos: _x es cosa tuya
-				}
+		for (auto &n : campos) {
+			if (n[0] != '_' || marcado) { // como los métodos: _x es cosa tuya
 				props << pos << "\tGDT_PROPERTY(" << C << ", " << n << ", " << donde << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
 			}
 		}
-		k = e + 1;
 	}
 
-	if ((crear && ctor) || (destruir && dtor_propio)) {
+	if ((crear && ctor) || (destruir && dtor)) {
 		F.error(c.llave, "la clase '" + c.nombre + "' tiene " + (crear && ctor ? "constructor propio y _create" : "destructor propio y _destroy") + ": usa solo uno");
 	}
-	for (auto &[n, i] : accesos) {
-		if (expuestos.count(n) && veces[n] == 1) {
-			continue;
-		}
-		if (veces.count(n)) {
-			F.error(i, "'" + n + "', de [[Getter]] o [[Setter]], tiene que ser un método público, sin '_' delante ni sobrecargas");
-		}
-		// No está aquí: puede ser heredado. Lo comprueba el compilador.
-		o << "#line " << F.t[i].linea << " \"" << ruta_abs << "\"\n\tGDT_INHERITED(" << C << ", " << n << ")\n";
-	}
-	string ins;
+	string ins = " GDT_CLASS(" + c.nombre + ", " + c.base_txt + ")";
 	if (crear || destruir) {
-		ins += " public:" + (crear ? " " + c.nombre + "() { _create(); }" : string()) + (destruir ? " ~" + c.nombre + "() { _destroy(); }" : string()) +
-				" private:";
+		ins += " public:" + (crear ? " " + c.nombre + "() { _create(); }" : string()) + (destruir ? " ~" + c.nombre + "() { _destroy(); }" : string()) + " private:";
 	}
-	ins += c.es_struct ? " public:" : "";
-	auto marcar = [&](size_t donde_va, const string &base) { ed.push_back({ donde_va, donde_va, " GDT_CLASS(" + c.nombre + ", " + base + ")" + ins }); };
-	marcar(F.t[c.llave].b, c.base_txt);
-	for (auto &rama : F.otras_ramas) { // la misma clase, con otra cabecera en el #else
-		for (size_t i = 0; i + 1 < rama.size(); i++) {
-			if (rama[i].s != c.nombre || rama[i + 1].s != ":") {
-				continue;
-			}
-			string base;
-			bool fin_base = false;
-			for (size_t q = i + 2; q < rama.size(); q++) {
-				if (rama[q].s == "{") {
-					marcar(rama[q].b, base);
-					break;
-				}
-				if (rama[q].s == ",") { // solo la primera base
-					fin_base = true;
-				} else if (!fin_base && rama[q].s != "public" && rama[q].s != "virtual") {
-					base += rama[q].s;
-				}
-			}
-		}
-	}
+	ed.push_back({ F.t[c.llave].b, F.t[c.llave].b, ins + (c.es_struct ? " public:" : "") });
 	return "void " + C + "::_bind_methods() {\n" + o.str() + props.str() + "}\n";
 }
 
@@ -905,7 +798,7 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		if (!txt.compare(0, 3, "\xEF\xBB\xBF")) { // BOM: solo vale al principio, y ahí va el #line
 			txt.erase(0, 3);
 		}
-		F.push_back({ fs::relative(p, juego), txt, {}, {} });
+		F.push_back({ fs::relative(p, juego), txt, {} });
 		F.back().lex();
 		buscar(F.back(), F.size() - 1, 0, F.back().t.size(), "", cand, tipos);
 	}
@@ -923,6 +816,9 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		cambio = false;
 		for (auto &c : cand) {
 			if (!c.nombre.empty() && (de_godot_es(c) || mias.count(c.base))) {
+				if (c.fin >= F[c.f].t.size()) {
+					F[c.f].error(c.llave, "falta el cierre de '{'");
+				}
 				if (!c.publica) {
 					F[c.f].error(c.llave, "'" + c.nombre + "' tiene que heredar con public: class " + c.nombre + " : public " + c.base_txt);
 				}

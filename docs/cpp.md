@@ -1546,7 +1546,7 @@ renombra `gdt/bin` un momento: Godot abre sin tus clases. **No guardes** las esc
 | `[[Flags("A,B,C")]]` | Casillas, sobre un `int` |
 | `[[File("*.json")]]`, `[[Dir]]` | Elegir un archivo o una carpeta |
 | `[[Multiline]]`, `[[Password]]` | Tipo de texto |
-| `[[Group("X")]]`, `[[Subgroup("X")]]`, `[[Category("X")]]` | Agrupa las propiedades desde ahí |
+| `[[Group("X")]]`, `[[Subgroup("X")]]` | Agrupa las propiedades desde ahí |
 | `[[Getter(f)]]`, `[[Setter(f)]]` | Usa ese método público, tuyo o heredado |
 | `[[Storage]]` | Se guarda, no se ve. También en privados |
 

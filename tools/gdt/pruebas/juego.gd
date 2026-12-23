@@ -29,8 +29,11 @@ func _ready() -> void:
 	ok(u.tras_menor == 1 and u.tras_desplaza == 2, "miembros despues de un operator< y operator<<")
 	ok(u.tamaño == 3 and u.f() == 6 and u.g(Vector2(), "") == 1, "eñes, valores por defecto con plantillas y parametros sin nombre")
 	ok(not "_interno" in u, "los campos con _ no se exponen")
-	ok(u.get_property_list().any(func(p): return p.name == "Números"), "[[Group]] con acentos")
-	ok(_nodo("RaraDos").publico == 1 and _nodo("RaraTres").x == 1 and _nodo("RaraCuatro").y == 1, "struct, cabecera en un #if y alignas")
+	ok(u.get_property_list().any(func(p): return p.name == "Números") and u.get_property_list().any(func(p): return p.name == "Más" and p.usage == PROPERTY_USAGE_SUBGROUP), "[[Group]] con acentos")
+	ok(_nodo("RaraDos").publico == 1 and _nodo("RaraTres").x == 1 and _nodo("RaraCuatro").y == 1, "struct y alignas")
+	var u3 := _nodo("RaraTres"); u3.privados = 5
+	ok("tras_amiga" in u3 and "tras_puntero" in u3 and "tras_plantilla" in u3 and u3.uso_final() == 1, "friend con cuerpo, puntero a funcion y plantilla dentro")
+	ok(u3.privados == 11, "[[Getter]] y [[Setter]] privados")
 	ok(not ClassDB.can_instantiate("Base5") and _nodo("Hija5").h() == 5, "clase abstracta")
 	ok(_nodo("RaraSeis").k == 6, "_create con destructor propio")
 	var s7 := _nodo("RaraSiete")

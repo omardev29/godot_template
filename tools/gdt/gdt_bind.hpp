@@ -83,13 +83,13 @@ void method(F f, const char *name, Names args, D... defaults) {
 	}
 }
 
-// A [[Getter]] or [[Setter]] inherited from a Godot class (set_z_index...). godot-cpp only looks for
-// them among the classes of the game, so it is bound again as if it were yours.
+// godot-cpp needs the methods of a property to be bound in a class of the game. These may not be:
+// private ones, and those inherited from Godot (set_z_index...). They are bound here.
 template <class T, class C, class R, class... A> auto as_own(R (C::*f)(A...)) { return static_cast<R (T::*)(A...)>(f); }
 template <class T, class C, class R, class... A> auto as_own(R (C::*f)(A...) const) { return static_cast<R (T::*)(A...) const>(f); }
 
 template <class T, class F>
-void inherited(F f, const char *name) {
+void accessor(F f, const char *name) {
 	const ::godot::StringName n = text(name);
 	if (!::godot::ClassDB::get_method(T::get_class_static(), n)) {
 		::godot::ClassDB::bind_method(::godot::MethodDefinition{ n }, as_own<T>(drop_noexcept(f)));
@@ -137,6 +137,14 @@ template <class C, class V>
 struct Field<V C::*> : FieldTypes<V, field_ok<V>> {
 	static constexpr bool ok = field_ok<V>, is_const = std::is_const_v<V>, is_array = std::is_array_v<V>;
 };
+
+inline void section(const ::godot::StringName &cls, bool sub, const char *title) {
+	if (sub) {
+		::godot::ClassDB::add_property_subgroup(cls, text(title), "");
+	} else {
+		::godot::ClassDB::add_property_group(cls, text(title), "");
+	}
+}
 
 struct Options {
 	::godot::PropertyHint hint = ::godot::PROPERTY_HINT_NONE;
@@ -239,7 +247,7 @@ void global_free() {
 #endif
 
 // `requires { &T::N; }` is false when N is overloaded, or does not exist because of an #if.
-#define GDT_METHOD(C, N, WHERE, UNNAMEABLE, ...) \
+#define GDT_METHOD(C, N, WHERE, ...) \
 	[]<class T>() { \
 		constexpr bool exists = requires { &T::N; }; \
 		if constexpr (exists) { \
@@ -249,17 +257,17 @@ void global_free() {
 				GDT_NOTE(C, N, WHERE, "a parameter or the return type is not a type Godot understands") \
 			} \
 		} else { \
-			GDT_NOTE(C, N, WHERE, UNNAMEABLE) \
+			GDT_NOTE(C, N, WHERE, "it is overloaded (in Godot a name has one method), or an #if removes it") \
 		} \
 	}.template operator()<C>();
 
-// A [[Getter]] or [[Setter]] that is not in the class: it must come from a parent.
-#define GDT_INHERITED(C, N) \
+// A method used by [[Getter]] or [[Setter]]. It can be private, or come from a parent.
+#define GDT_ACCESSOR(C, N) \
 	[]<class T>() { \
 		constexpr bool exists = requires { &T::N; }; \
-		static_assert(exists, "gdt: there is no public method '" #N "' for this [[Getter]] or [[Setter]]"); \
+		static_assert(exists, "gdt: '" #N "', used by [[Getter]] or [[Setter]], is not a method, or is overloaded"); \
 		if constexpr (exists) { \
-			::gdt::internal::inherited<T>(&T::N, #N); \
+			::gdt::internal::accessor<T>(&T::N, #N); \
 		} \
 	}.template operator()<C>();
 

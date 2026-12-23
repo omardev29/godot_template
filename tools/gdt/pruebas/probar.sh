@@ -22,8 +22,8 @@ error '#include <map>\nclass A : public godot::Node {\npublic:\n\t[[Range(0, 1)]
 error 'class A : public godot::Node {\n' "falta el cierre de '{'"
 
 error 'class A : godot::Node {};\n' "tiene que heredar con public"
-error 'class A : public godot::Node {\npublic:\n\t[[Setter(poner)]] int x = 0;\nprivate:\n\tvoid poner(int) {}\n};\n' "tiene que ser un método público"
-error 'class A : public godot::Node {\npublic:\n\t[[Setter(no_esta)]] int x = 0;\n};\n' "there is no public method 'no_esta'"
+error 'class A : public godot::Node {\npublic:\n\tint f(int a;\n};\n' "cpp/mal.hpp:3: error: esta declaración no termina"
+error 'class A : public godot::Node {\npublic:\n\t[[Setter(no_esta)]] int x = 0;\n};\n' "'no_esta', used by [[Getter]] or [[Setter]], is not a method"
 error 'class A : public godot::Node {\npublic:\n\t[[Range]] int x = 0;\n};\n' "le falta el valor"
 error 'class A : public godot::Node {\npublic:\n\t[[Signal]] int x();\n};\n' "tiene que devolver void"
 fi
