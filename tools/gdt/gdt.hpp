@@ -1,6 +1,6 @@
-// gdx.hpp — lo que gdx necesita en tiempo de compilación. Se incluye solo.
+// gdt.hpp — lo que gdt necesita en tiempo de compilación. Se incluye solo.
 //
-// gdx apenas analiza C++: pasa los NOMBRES de los miembros públicos y es el compilador,
+// gdt apenas analiza C++: pasa los NOMBRES de los miembros públicos y es el compilador,
 // aquí, quien decide cuáles se pueden exponer a Godot. Lo que no encaja (sobrecargas,
 // plantillas, std::vector, bitfields...) no se expone y compila igual.
 #pragma once
@@ -15,7 +15,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace gdx {
+namespace gdt {
 
 template <class T>
 concept Tipo = requires { sizeof(::godot::GetTypeInfo<T>); };
@@ -57,7 +57,7 @@ void metodo(F f, const char *nombre, Nombres args, D... defectos) {
 // ── Señales ──────────────────────────────────────────────────────────────────
 template <class T, class C, class... A>
 void senal(void (C::*)(A...), const char *nombre, Nombres args) {
-	static_assert((Tipo<A> && ...), "gdx: un parametro de esta [[Signal]] no es un tipo que Godot entienda");
+	static_assert((Tipo<A> && ...), "gdt: un parametro de esta [[Signal]] no es un tipo que Godot entienda");
 	::godot::MethodInfo m;
 	m.name = nombre;
 	[[maybe_unused]] auto n = args.begin();
@@ -115,8 +115,8 @@ void propiedad(M, const char *nombre, G get, S set, const Info &i) {
 	}
 	p.usage = i.uso;
 	const ::godot::String n(nombre);
-	const ::godot::StringName g = i.getter ? ::godot::StringName(i.getter) : ::godot::StringName("_gdx_get_" + n);
-	const ::godot::StringName s = i.setter ? ::godot::StringName(i.setter) : ::godot::StringName("_gdx_set_" + n);
+	const ::godot::StringName g = i.getter ? ::godot::StringName(i.getter) : ::godot::StringName("_gdt_get_" + n);
+	const ::godot::StringName s = i.setter ? ::godot::StringName(i.setter) : ::godot::StringName("_gdt_set_" + n);
 	if (!i.getter) {
 		::godot::ClassDB::bind_method(::godot::MethodDefinition{ g }, get);
 	}
@@ -128,39 +128,39 @@ void propiedad(M, const char *nombre, G get, S set, const Info &i) {
 	::godot::ClassDB::add_property(T::get_class_static(), p, s, g);
 }
 
-} // namespace gdx
+} // namespace gdt
 
-// Lo único que gdx inserta en tu clase, justo después de la '{'. En una sola línea para
+// Lo único que gdt inserta en tu clase, justo después de la '{'. En una sola línea para
 // no mover las tuyas.
-#define GDX_CLASE(C, B) \
+#define GDT_CLASE(C, B) \
 	GDCLASS(C, B) \
 	template <auto M> \
-	typename ::gdx::Campo<decltype(M)>::Fuera _gdx_get() const { return ::gdx::fuera(this->*M); } \
+	typename ::gdt::Campo<decltype(M)>::Fuera _gdt_get() const { return ::gdt::fuera(this->*M); } \
 	template <auto M> \
-	void _gdx_set(typename ::gdx::Campo<decltype(M)>::Fuera v) { this->*M = static_cast<typename ::gdx::Campo<decltype(M)>::Tipo_>(v); } \
+	void _gdt_set(typename ::gdt::Campo<decltype(M)>::Fuera v) { this->*M = static_cast<typename ::gdt::Campo<decltype(M)>::Tipo_>(v); } \
 	static void _bind_methods();
 
 // `requires { &T::N; }` es falso si N está sobrecargado, es plantilla o no existe (por un
 // #if, por ejemplo): entonces no se expone y ya está.
-#define GDX_METODO(C, N, ...) \
+#define GDT_METODO(C, N, ...) \
 	[]<class T>() { \
 		if constexpr (requires { &T::N; }) { \
-			::gdx::metodo<T>(&T::N, #N, __VA_ARGS__); \
+			::gdt::metodo<T>(&T::N, #N, __VA_ARGS__); \
 		} \
 	}.template operator()<C>();
 
-#define GDX_SENAL(C, N, ...) \
-	[]<class T>() { ::gdx::senal<T>(&T::N, #N, __VA_ARGS__); }.template operator()<C>();
+#define GDT_SENAL(C, N, ...) \
+	[]<class T>() { ::gdt::senal<T>(&T::N, #N, __VA_ARGS__); }.template operator()<C>();
 
-// OBLIGA: el campo lleva atributos de gdx, así que no exponerlo sería tragarse un error.
-#define GDX_PROPIEDAD(C, N, OBLIGA, ...) \
+// OBLIGA: el campo lleva atributos de gdt, así que no exponerlo sería tragarse un error.
+#define GDT_PROPIEDAD(C, N, OBLIGA, ...) \
 	[]<class T>() { \
 		constexpr bool existe = requires { &T::N; }; \
 		if constexpr (existe) { \
-			if constexpr (::gdx::Campo<decltype(&T::N)>::ok) { \
-				::gdx::propiedad<T>(&T::N, #N, &T::template _gdx_get<&T::N>, &T::template _gdx_set<&T::N>, ::gdx::Info __VA_ARGS__); \
+			if constexpr (::gdt::Campo<decltype(&T::N)>::ok) { \
+				::gdt::propiedad<T>(&T::N, #N, &T::template _gdt_get<&T::N>, &T::template _gdt_set<&T::N>, ::gdt::Info __VA_ARGS__); \
 			} else { \
-				static_assert(!OBLIGA, "gdx: '" #N "' lleva atributos de gdx, pero su tipo no se puede exponer a Godot"); \
+				static_assert(!OBLIGA, "gdt: '" #N "' lleva atributos de gdt, pero su tipo no se puede exponer a Godot"); \
 			} \
 		} \
 	}.template operator()<C>();

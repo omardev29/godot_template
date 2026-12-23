@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 
-config/name="gdx pruebas"
+config/name="gdt pruebas"
 run/main_scene="res://juego.tscn"
 
 [editor_plugins]

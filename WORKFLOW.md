@@ -686,7 +686,7 @@ El script va copiado y fijado en `godot_custom/godot-secure/` (allí se explica 
 
 ### Añadir una plataforma
 Una entrada en `PLATAFORMAS` de `.github/scripts/config.py`, su preset en `export_presets.cfg`, y el
-job que compile su template. Si admite C++, su objetivo en `toolchain()` y `EXTENSION` de `gdx.cpp`.
+job que compile su template. Si admite C++, su objetivo en `toolchain()` y `EXTENSION` de `gdt.cpp`.
 
 ### Cambiar flags de SCons
 En `game.toml`: `[build.opciones]`.
@@ -694,7 +694,7 @@ En `game.toml`: `[build.opciones]`.
 ### Cambiar la versión de Godot
 1. `build_engine.yml` en `godot_custom` con la nueva versión.
 2. `[godot] version` en `game.toml`, y *Build Export Templates*.
-3. `tools/gdx/actualizar-godot-cpp.sh`, si quieres la API nueva en C++.
+3. `tools/gdt/actualizar-godot-cpp.sh`, si quieres la API nueva en C++.
 
 ### Usar otro método de protección PCK
 - Reemplazar el paso "Apply Godot Secure" del job `prepare-source` de

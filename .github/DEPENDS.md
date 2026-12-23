@@ -84,7 +84,7 @@ y luego falla con un mensaje explícito.
 | emsdk | `4.0.11` | Web | (en la imagen de build) |
 | butler | `15.24.0` | `deploy.yml` | broth.itch.zone |
 | Godot | `4.7-stable` | `game.toml` | `godot_custom` (release propio) |
-| godot-cpp | `7d69bf2`, generado para 4.7 | `tools/gdx/godot-cpp` | copiado en el repo |
+| godot-cpp | `7d69bf2`, generado para 4.7 | `tools/gdt/godot-cpp` | copiado en el repo |
 | Godot Secure | `03c51a9` | `godot_custom/godot-secure` | copiado en el repo |
 
 **El Vulkan SDK merece una nota.** El script `install_vulkan_sdk_macos.sh` que trae Godot pide

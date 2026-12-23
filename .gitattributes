@@ -1,2 +1,2 @@
-tools/gdx/godot-cpp/** linguist-vendored
+tools/gdt/godot-cpp/** linguist-vendored
 *.sh text eol=lf

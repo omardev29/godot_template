@@ -1,26 +1,30 @@
-// gdx — C++ para Godot sin boilerplate.
+// gdt — la herramienta de godot_template.
 //
-//   gdx build [objetivo] [debug|release]   transpila y compila (por defecto: este PC, debug)
-//   gdx watch                              recompila al guardar; el editor recarga solo
-//   gdx gen                                solo transpila
-//   gdx nuevo <carpeta>                    crea un juego
+//   gdt new <carpeta>                      crea un juego
+//   gdt build [objetivo] [debug|release]   compila el C++ (por defecto: este PC, debug)
+//   gdt watch                              recompila al guardar; el editor recarga solo
+//   gdt update [rama|commit]               pone los workflows del juego a la última versión
+//   gdt eject                              copia los workflows dentro, para personalizarlos
+//   gdt gen                                solo transpila
 //
-// Se ejecuta en la raíz del juego. Compilarlo:  c++ -std=c++20 -O2 gdx.cpp -o gdx
+// Se ejecuta en la raíz del juego. Compilarlo:  c++ -std=c++20 -O2 gdt.cpp -o gdt
 //
-// REGLA DE DISEÑO: el C++ del juego llega TAL CUAL al compilador. gdx solo mira las clases
-// que heredan de una de Godot, y ahí hace dos cosas: insertar GDX_CLASE(...) tras la '{' y
+// REGLA DE DISEÑO DEL TRANSPILADOR: el C++ del juego llega TAL CUAL al compilador. gdt solo mira las clases
+// que heredan de una de Godot, y ahí hace dos cosas: insertar GDT_CLASE(...) tras la '{' y
 // poner cuerpo a las [[Signal]]. Los nombres de los miembros públicos van a registro.cpp,
-// y es el compilador quien decide cuáles se pueden exponer (ver gdx.hpp). Ante la duda, no
+// y es el compilador quien decide cuáles se pueden exponer (ver gdt.hpp). Ante la duda, no
 // tocar: un miembro sin exponer se ve enseguida; un C++ mal reescrito, no.
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -195,7 +199,7 @@ static string comillas(const string &s) {
 	return !s.empty() && s[0] == '"' ? s : "\"" + s + "\"";
 }
 
-// Lee los [[...]] desde i y lo deja detrás. Los que no son de gdx se ignoran: son del compilador.
+// Lee los [[...]] desde i y lo deja detrás. Los que no son de gdt se ignoran: son del compilador.
 static Attrs atributos(const Fuente &F, size_t &i) {
 	Attrs r;
 	while (F.es(i, "[[")) {
@@ -218,7 +222,7 @@ static Attrs atributos(const Fuente &F, size_t &i) {
 				for (auto &a : ATRIBUTOS) {
 					l += (l.empty() ? "" : ", ") + a;
 				}
-				F.error(aqui, "no existe el atributo [[" + n + "]]. Los de gdx son: " + l);
+				F.error(aqui, "no existe el atributo [[" + n + "]]. Los de gdt son: " + l);
 			}
 		}
 		i = fin + 1;
@@ -452,7 +456,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 					size_t a = cuerpo ? cuerpo : e;
 					b += string(std::count(F.txt.begin() + F.t[a].a, F.txt.begin() + F.t[e].b, '\n'), '\n');
 					ed.push_back({ F.t[a].a, F.t[e].b, b });
-					o << pos << "\tGDX_SENAL(" << C << ", " << N << ", " << nombres << ")\n";
+					o << pos << "\tGDT_SENAL(" << C << ", " << N << ", " << nombres << ")\n";
 				} else if (N == "_create" || N == "_destroy") {
 					(N == "_create" ? crear : destruir) = true;
 					// No son virtuales de Godot. Se admite el "override" por comodidad.
@@ -462,7 +466,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 						}
 					}
 				} else if (publico && N[0] != '_' && !plantilla && !at.count("Hidden")) {
-					o << pos << "\tGDX_METODO(" << C << ", " << N << ", " << nombres;
+					o << pos << "\tGDT_METODO(" << C << ", " << N << ", " << nombres;
 					for (auto &v : defs) {
 						o << ", " << v;
 					}
@@ -510,7 +514,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				}
 			}
 			for (auto &n : campos) {
-				o << pos << "\tGDX_PROPIEDAD(" << C << ", " << n << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
+				o << pos << "\tGDT_PROPIEDAD(" << C << ", " << n << ", " << (marcado ? "true" : "false") << ", " << info_propiedad(F, ini, at) << ")\n";
 			}
 		}
 		k = e + 1;
@@ -519,7 +523,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 	if ((crear || destruir) && ctor) {
 		F.error(c.llave, "la clase '" + c.nombre + "' tiene constructor o destructor propios: usa esos en vez de _create/_destroy");
 	}
-	string ins = " GDX_CLASE(" + c.nombre + ", " + c.base_txt + ")";
+	string ins = " GDT_CLASE(" + c.nombre + ", " + c.base_txt + ")";
 	if (crear || destruir) {
 		ins += " public:" + (crear ? " " + c.nombre + "() { _create(); }" : string()) + (destruir ? " ~" + c.nombre + "() { _destroy(); }" : string()) +
 				" private:";
@@ -537,7 +541,7 @@ struct Config {
 
 static Config leer_config(const fs::path &juego) {
 	if (!fs::exists(juego / "game.toml")) {
-		throw Error{ "aquí no hay game.toml: ejecuta gdx en la raíz del juego" };
+		throw Error{ "aquí no hay game.toml: ejecuta gdt en la raíz del juego" };
 	}
 	Config c;
 	std::istringstream in(leer(juego / "game.toml"));
@@ -600,11 +604,11 @@ static Config leer_config(const fs::path &juego) {
 }
 
 // ─── Generación ──────────────────────────────────────────────────────────────
-// Dónde se compiló: así gdx se encuentra aunque lo copies a tu PATH.
-#ifndef GDX_CASA
-#define GDX_CASA (fs::path(__FILE__).parent_path())
+// Dónde se compiló: así gdt se encuentra aunque lo copies a tu PATH.
+#ifndef GDT_CASA
+#define GDT_CASA (fs::path(__FILE__).parent_path())
 #endif
-static fs::path casa; // tools/gdx
+static fs::path casa; // tools/gdt
 
 static bool ext(const fs::path &p, std::initializer_list<const char *> l) {
 	return std::any_of(l.begin(), l.end(), [&](const char *e) { return p.extension() == e; });
@@ -622,7 +626,7 @@ static vector<fs::path> fuentes(const fs::path &dir) {
 }
 
 static const char *EXTENSION = R"([configuration]
-entry_symbol = "gdx_entrada"
+entry_symbol = "gdt_entrada"
 compatibility_minimum = "4.7"
 reloadable = true
 
@@ -652,7 +656,7 @@ ios.release = "bin/juego.ios.release.xcframework"
 )";
 
 static void generar(const fs::path &juego, const Config &cfg) {
-	const fs::path dir = juego / cfg.carpeta, sal = juego / "gdx", gen = sal / "gen";
+	const fs::path dir = juego / cfg.carpeta, sal = juego / "gdt", gen = sal / "gen";
 	if (cfg.activo != "true") {
 		throw Error{ "[cpp] activo = false en game.toml" };
 	}
@@ -737,17 +741,17 @@ static void generar(const fs::path &juego, const Config &cfg) {
 		poner(gen / "src" / F[i].ruta.lexically_relative(cfg.carpeta), (e.empty() ? "" : "#pragma once\n") + cab + r);
 	}
 
-	string inc = "// Generado por gdx.\n#pragma once\n#include <godot_cpp/classes/node.hpp>\n";
+	string inc = "// Generado por gdt.\n#pragma once\n#include <godot_cpp/classes/node.hpp>\n";
 	for (auto &h : cabeceras) {
 		inc += "#include <godot_cpp/classes/" + h + ">\n";
 	}
-	poner(gen / "comun.hpp", inc + "#include \"gdx.hpp\"\n");
+	poner(gen / "comun.hpp", inc + "#include \"gdt.hpp\"\n");
 
-	string r = "// Generado por gdx.\n#include \"comun.hpp\"\n#include <godot_cpp/godot.hpp>\n";
+	string r = "// Generado por gdt.\n#include \"comun.hpp\"\n#include <godot_cpp/godot.hpp>\n";
 	for (auto &h : incluir) {
 		r += "#include \"src/" + h + "\"\n";
 	}
-	r += "\n" + bind + R"(extern "C" GDExtensionBool GDE_EXPORT gdx_entrada(GDExtensionInterfaceGetProcAddress p_get, GDExtensionClassLibraryPtr p_lib, GDExtensionInitialization *r_ini) {
+	r += "\n" + bind + R"(extern "C" GDExtensionBool GDE_EXPORT gdt_entrada(GDExtensionInterfaceGetProcAddress p_get, GDExtensionClassLibraryPtr p_lib, GDExtensionInitialization *r_ini) {
 	::godot::GDExtensionBinding::InitObject o(p_get, p_lib, r_ini);
 	o.register_initializer([](::godot::ModuleInitializationLevel p_nivel) {
 		if (p_nivel != ::godot::MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -768,8 +772,8 @@ static void generar(const fs::path &juego, const Config &cfg) {
 	// (4.7, visto con --import). Si ya está en su lista, no.
 	const fs::path lista = juego / ".godot/extension_list.cfg";
 	string l = fs::exists(lista) ? leer(lista) : "";
-	if (l.find("res://gdx/juego.gdextension") == string::npos) {
-		escribir(lista, l + (l.empty() || l.back() == '\n' ? "" : "\n") + "res://gdx/juego.gdextension\n");
+	if (l.find("res://gdt/juego.gdextension") == string::npos) {
+		escribir(lista, l + (l.empty() || l.back() == '\n' ? "" : "\n") + "res://gdt/juego.gdextension\n");
 	}
 
 	// Autocompletado: clangd (VS Code, CLion, Zed...) lee esto sin configurar nada.
@@ -790,7 +794,7 @@ static void generar(const fs::path &juego, const Config &cfg) {
 			fs::remove(p);
 		}
 	}
-	std::cout << "gdx: " << clases.size() << (clases.size() == 1 ? " clase" : " clases") << " en " << F.size()
+	std::cout << "gdt: " << clases.size() << (clases.size() == 1 ? " clase" : " clases") << " en " << F.size()
 			  << (F.size() == 1 ? " fichero\n" : " ficheros\n");
 }
 
@@ -880,12 +884,12 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	if (tipo != "debug" && tipo != "release") {
 		throw Error{ "el tipo es debug o release, no '" + tipo + "'" };
 	}
-	const string base = " -DGDX_TIPO=" + tipo + " -DGDX_OBJETIVO=" + obj + " -DCMAKE_BUILD_TYPE=Release" + toolchain(obj);
+	const string base = " -DGDT_TIPO=" + tipo + " -DGDT_OBJETIVO=" + obj + " -DCMAKE_BUILD_TYPE=Release" + toolchain(obj);
 	const unsigned nj = std::max(1u, std::thread::hardware_concurrency());
 	auto cmake = [&](const fs::path &src, const fs::path &out, const string &extra) {
 		// La configuración se guarda: solo se repite si cambia algo.
 		const string orden = "cmake -S " + q(src) + " -B " + q(out) + base + extra + " -Wno-dev";
-		const fs::path marca = out / "gdx-orden.txt";
+		const fs::path marca = out / "gdt-orden.txt";
 		if (!fs::exists(marca) || leer(marca) != orden) {
 			fs::remove_all(out);
 #ifdef _WIN32
@@ -899,10 +903,10 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	};
 
 	// godot-cpp se compila una vez por objetivo y lo comparten todos tus juegos.
-	const fs::path cache = entorno("GDX_CACHE").empty() ? casa / ".cache" : fs::path(entorno("GDX_CACHE"));
+	const fs::path cache = entorno("GDT_CACHE").empty() ? casa / ".cache" : fs::path(entorno("GDT_CACHE"));
 	const fs::path cpp = cache / (obj + "-" + tipo);
 	if (!fs::exists(cpp / "listo")) {
-		std::cout << "gdx: compilando godot-cpp para " << obj << " (" << tipo << "). Solo la primera vez, unos minutos.\n";
+		std::cout << "gdt: compilando godot-cpp para " << obj << " (" << tipo << "). Solo la primera vez, unos minutos.\n";
 		cmake(casa / "godot-cpp", cpp, "");
 		escribir(cpp / "listo", "");
 	}
@@ -914,10 +918,10 @@ static void compilar(const fs::path &juego, const Config &cfg, const string &obj
 	for (auto &d : cfg.includes) {
 		incs += (incs.empty() ? "" : ";") + (juego / d).generic_string();
 	}
-	cmake(casa, juego / "gdx" / "obj" / (obj + "-" + tipo),
-			" -DGDX_JUEGO=" + q(juego) + " -DGDX_CPP=" + q(cpp) + " -DGDX_STD=" + cfg.estandar + " \"-DGDX_DEFS=" + defs + "\" \"-DGDX_INCS=" + incs + "\"");
-	escribir(juego / "gdx" / "obj" / ".gdignore", "");
-	std::cout << "gdx: listo, " << obj << " " << tipo << "\n";
+	cmake(casa, juego / "gdt" / "obj" / (obj + "-" + tipo),
+			" -DGDT_JUEGO=" + q(juego) + " -DGDT_CPP=" + q(cpp) + " -DGDT_STD=" + cfg.estandar + " \"-DGDT_DEFS=" + defs + "\" \"-DGDT_INCS=" + incs + "\"");
+	escribir(juego / "gdt" / "obj" / ".gdignore", "");
+	std::cout << "gdt: listo, " << obj << " " << tipo << "\n";
 }
 
 static void vigilar(const fs::path &juego) {
@@ -933,7 +937,7 @@ static void vigilar(const fs::path &juego) {
 		}
 		return h;
 	};
-	std::cout << "gdx: vigilando. Guarda un fichero y vuelve a la ventana de Godot. Ctrl+C para salir.\n";
+	std::cout << "gdt: vigilando. Guarda un fichero y vuelve a la ventana de Godot. Ctrl+C para salir.\n";
 	string antes;
 	for (;; std::this_thread::sleep_for(std::chrono::milliseconds(200))) {
 		try {
@@ -946,7 +950,7 @@ static void vigilar(const fs::path &juego) {
 			Config c = leer_config(juego);
 			generar(juego, c);
 			compilar(juego, c, este_pc(), "debug");
-			std::cout << "gdx: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
+			std::cout << "gdt: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
 		} catch (const Error &e) {
 			std::cerr << e.msg << "\n"; // se sigue vigilando: lo normal es estar a medias
 		} catch (const fs::filesystem_error &) { // el editor de texto estaba guardando
@@ -954,8 +958,274 @@ static void vigilar(const fs::path &juego) {
 	}
 }
 
+// ─── Versión de los workflows: new, update, eject ────────────────────────────
+// Un juego usa los workflows de godot_template de una de estas dos formas:
+//   fijado    sus .yml los llaman con `uses: .../export.yml@<commit>`
+//   ejectado  los lleva copiados, y .github/gdt.lock dice de qué commit salieron
+static fs::path repo_gdt() { return casa.parent_path().parent_path(); }
+
+static string salida(const string &c) {
+#ifdef _WIN32
+	FILE *p = _popen(("\"" + c + "\"").c_str(), "rb");
+#else
+	FILE *p = popen(c.c_str(), "r");
+#endif
+	if (!p) {
+		throw Error{ "no se pudo ejecutar: " + c };
+	}
+	string r;
+	char b[4096];
+	for (size_t n; (n = fread(b, 1, sizeof b, p)) > 0;) {
+		r.append(b, n);
+	}
+#ifdef _WIN32
+	int e = _pclose(p);
+#else
+	int e = pclose(p);
+#endif
+	if (e != 0) {
+		throw Error{ "falló: " + c };
+	}
+	while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) {
+		r.pop_back();
+	}
+	return r;
+}
+static string git(const string &c) { return salida("git -C " + q(repo_gdt()) + " " + c); }
+
+// Va a una línea de comandos y a un .yml.
+static void validar_ref(const string &r) {
+	if (r.empty() || r[0] == '-' || r.find("..") != string::npos ||
+			r.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-") != string::npos) {
+		throw Error{ "'" + r + "' no es una rama ni un commit válidos" };
+	}
+}
+
+static string traer(const string &ref) {
+	validar_ref(ref);
+	git("fetch -q origin " + ref);
+	return git("rev-parse FETCH_HEAD");
+}
+
+// Los ficheros de un commit, sin tocar tu copia de godot_template.
+struct Version {
+	fs::path dir;
+	explicit Version(const string &sha) {
+		validar_ref(sha);
+		dir = fs::temp_directory_path() / ("gdt-" + sha.substr(0, 12) + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		git("worktree add -q --detach " + q(dir) + " " + sha);
+	}
+	~Version() {
+		try {
+			git("worktree remove --force " + q(dir));
+		} catch (const Error &) { // es temporal: que se quede no rompe nada
+		}
+	}
+	Version(const Version &) = delete;
+
+	// Lo que se lleva un juego ejectado: todo lo que usan los workflows.
+	std::set<string> ficheros() const {
+		std::set<string> r;
+		for (const char *raiz : { ".github", "tools", "_ci" }) {
+			if (!fs::exists(dir / raiz)) {
+				continue;
+			}
+			for (auto &e : fs::recursive_directory_iterator(dir / raiz)) {
+				string p = e.path().lexically_relative(dir).generic_string();
+				if (e.is_regular_file() && p.rfind("tools/gdt/pruebas/", 0) != 0) {
+					r.insert(p);
+				}
+			}
+		}
+		return r;
+	}
+};
+
+static string sin_cr(string s) { // git en Windows puede cambiar los finales de línea
+	s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+	return s;
+}
+static bool iguales(const fs::path &a, const fs::path &b) {
+	return fs::exists(a) && fs::exists(b) && sin_cr(leer(a)) == sin_cr(leer(b));
+}
+static void copiar(const fs::path &a, const fs::path &b) {
+	fs::create_directories(b.parent_path());
+	fs::copy_file(a, b, fs::copy_options::overwrite_existing);
+}
+
+static const std::regex USES(R"((uses:[ \t]*[\w.-]+/godot_template/\.github/workflows/[\w.-]+@)([\w./-]+)([ \t]*#[^\r\n]*)?)");
+
+static vector<fs::path> workflows(const fs::path &juego) {
+	vector<fs::path> v;
+	if (fs::is_directory(juego / ".github/workflows")) {
+		for (auto &e : fs::directory_iterator(juego / ".github/workflows")) {
+			if (ext(e.path(), { ".yml", ".yaml" })) {
+				v.push_back(e.path());
+			}
+		}
+	}
+	return v;
+}
+
+// Fija los `uses:` a un commit. Devuelve el que había antes; "" si no hay ninguno.
+static string fijar(const fs::path &juego, const string &sha) {
+	string antes;
+	for (auto &p : workflows(juego)) {
+		string t = leer(p);
+		std::smatch m;
+		if (std::regex_search(t, m, USES)) {
+			antes = m[2];
+			escribir(p, std::regex_replace(t, USES, "$1" + sha + "  # " + git("log -1 --format=%cs " + sha)));
+		}
+	}
+	return antes;
+}
+
+static fs::path lock(const fs::path &juego) { return juego / ".github/gdt.lock"; }
+
+static void escribir_lock(const fs::path &juego, const string &sha) {
+	escribir(lock(juego), "# Commit de godot_template del que salen los workflows. Lo usa `gdt update`.\n" + sha + "\n");
+}
+static string leer_lock(const fs::path &juego) {
+	std::istringstream in(leer(lock(juego)));
+	string l;
+	while (std::getline(in, l)) {
+		l = sin_cr(l);
+		if (!l.empty() && l[0] != '#') {
+			validar_ref(l);
+			return l;
+		}
+	}
+	throw Error{ ".github/gdt.lock no dice de qué commit salen los workflows" };
+}
+
+static void novedades(const string &antes, const string &sha) {
+	try {
+		validar_ref(antes);
+		const string l = git("log --no-merges --format=\"  %s\" -20 " + antes + ".." + sha);
+		std::cout << (l.empty() ? "" : l + "\n");
+	} catch (const Error &) { // venía de una rama, o de un commit que ya no existe
+	}
+}
+
+static void actualizar_herramienta(const string &sha) {
+	// El C++ se compila aquí con esta copia y en la CI con la fijada: que sean la misma.
+	const string fuente = leer(casa / "gdt.cpp");
+	try {
+		if (git("rev-parse HEAD") != sha) {
+			git("merge -q --ff-only " + sha);
+		}
+	} catch (const Error &) {
+		std::cout << "gdt: aviso: no he podido actualizar " << repo_gdt().generic_string() << " (¿otra rama o cambios sin guardar?).\n"
+				  << "     Tu PC y la CI compilarán el C++ con versiones distintas.\n";
+		return;
+	}
+	if (leer(casa / "gdt.cpp") != fuente) {
+		std::cout << "gdt: hay una versión nueva de gdt. Recompílala como cuando la instalaste (tools/gdt/README.md).\n";
+	}
+}
+
+static void actualizar(const fs::path &juego, const string &ref) {
+	const bool ejectado = fs::exists(lock(juego));
+	const string sha = traer(ref);
+
+	if (!ejectado) {
+		const string antes = fijar(juego, sha);
+		if (antes.empty()) {
+			throw Error{ "este juego no usa los workflows de godot_template: no hay ningún `uses:` en .github/workflows" };
+		}
+		std::cout << (antes == sha ? "gdt: ya estaba en la última versión, " : "gdt: workflows fijados a ") << sha.substr(0, 7) << "\n";
+		if (antes != sha) {
+			novedades(antes, sha);
+		}
+		actualizar_herramienta(sha);
+		return;
+	}
+
+	const string antes = leer_lock(juego);
+	if (antes == sha) {
+		std::cout << "gdt: ya estaba en la última versión, " << sha.substr(0, 7) << "\n";
+		return;
+	}
+	try {
+		git("cat-file -e " + antes);
+	} catch (const Error &) {
+		git("fetch -q origin " + antes);
+	}
+	Version vieja(antes), nueva(sha);
+	std::set<string> todos = vieja.ficheros();
+	todos.merge(nueva.ficheros());
+	int cambiados = 0;
+	vector<string> tuyos;
+	for (auto &f : todos) {
+		const fs::path v = vieja.dir / f, n = nueva.dir / f, m = juego / f;
+		if (iguales(v, n) || iguales(m, n)) {
+			continue; // aquí no ha cambiado, o ya lo tienes
+		}
+		const bool intacto = fs::exists(v) ? iguales(m, v) : !fs::exists(m);
+		if (!intacto) {
+			if (fs::exists(m) || fs::exists(n)) {
+				tuyos.push_back(f);
+			}
+		} else if (fs::exists(n)) {
+			copiar(n, m);
+			cambiados++;
+		} else {
+			fs::remove(m);
+			cambiados++;
+		}
+	}
+	escribir_lock(juego, sha);
+	std::cout << "gdt: " << antes.substr(0, 7) << " -> " << sha.substr(0, 7) << ", " << cambiados << " ficheros actualizados\n";
+	novedades(antes, sha);
+	if (!tuyos.empty()) {
+		std::cout << "gdt: estos los has cambiado tú y también han cambiado aquí. NO los he tocado:\n";
+		for (auto &f : tuyos) {
+			std::cout << "  " << f << "\n     git -C " << q(repo_gdt()) << " diff " << antes.substr(0, 12) << " " << sha.substr(0, 12) << " -- " << f << "\n";
+		}
+	}
+	actualizar_herramienta(sha);
+}
+
+static void ejectar(const fs::path &juego) {
+	if (fs::exists(lock(juego))) {
+		throw Error{ "este juego ya tiene los workflows copiados" };
+	}
+	vector<fs::path> llaman;
+	string sha;
+	for (auto &p : workflows(juego)) {
+		const string t = leer(p);
+		std::smatch m;
+		if (std::regex_search(t, m, USES)) {
+			llaman.push_back(p);
+			sha = m[2];
+		}
+	}
+	if (llaman.empty()) {
+		throw Error{ "este juego no usa los workflows de godot_template" };
+	}
+	sha = traer(sha); // la versión que ya usas, no la última: ejectar no cambia nada
+	Version v(sha);
+	const auto fich = v.ficheros();
+	for (auto &f : fich) {
+		const fs::path d = juego / f;
+		if (fs::exists(d) && !iguales(d, v.dir / f) && std::find(llaman.begin(), llaman.end(), d) == llaman.end()) {
+			throw Error{ "ya existe " + f + " y es distinto: muévelo antes de seguir. No he tocado nada" };
+		}
+	}
+	for (auto &p : llaman) {
+		fs::remove(p); // los sustituyen los completos
+	}
+	for (auto &f : fich) {
+		copiar(v.dir / f, juego / f);
+	}
+	escribir_lock(juego, sha);
+	std::cout << "gdt: " << fich.size() << " ficheros copiados (" << sha.substr(0, 7) << "). Los workflows ya son tuyos:\n"
+			  << "     cambia lo que quieras, y `gdt update` seguirá actualizando lo que no toques.\n";
+}
+
 static void nuevo(const fs::path &dst) {
-	const fs::path repo = casa.parent_path().parent_path();
+	const fs::path repo = repo_gdt();
 	if (fs::exists(dst) && !fs::is_empty(dst)) {
 		throw Error{ dst.string() + " ya existe y no está vacía" };
 	}
@@ -965,14 +1235,21 @@ static void nuevo(const fs::path &dst) {
 	for (const char *f : { "game.toml", "export_presets.cfg", "icon.svg" }) {
 		fs::copy_file(repo / f, dst / f, fs::copy_options::overwrite_existing);
 	}
-	std::cout << "gdx: juego creado en " << dst.string() << "\n     cd " << dst.string() << " && gdx build, y ábrelo con Godot\n";
+	string sha;
+	try {
+		sha = traer("main");
+	} catch (const Error &) { // sin red
+		sha = git("rev-parse origin/main");
+	}
+	fijar(dst, sha);
+	std::cout << "gdt: juego creado en " << dst.string() << "\n     cd " << dst.string() << " && gdt build, y ábrelo con Godot\n";
 }
 
 int main(int argc, char **argv) {
 	vector<string> a(argv + 1, argv + argc);
 	try {
-		if (!entorno("GDX_HOME").empty()) {
-			casa = entorno("GDX_HOME");
+		if (!entorno("GDT_HOME").empty()) {
+			casa = entorno("GDT_HOME");
 		} else {
 			std::error_code ec;
 #ifdef __linux__
@@ -981,11 +1258,11 @@ int main(int argc, char **argv) {
 			casa = fs::weakly_canonical(fs::absolute(argv[0]), ec).parent_path();
 #endif
 			if (!fs::exists(casa / "godot-cpp")) {
-				casa = GDX_CASA;
+				casa = GDT_CASA;
 			}
 		}
 		if (!fs::exists(casa / "godot-cpp/clases.txt")) {
-			throw Error{ "no encuentro tools/gdx. Define GDX_HOME con su ruta" };
+			throw Error{ "no encuentro tools/gdt. Define GDT_HOME con su ruta" };
 		}
 		const fs::path juego = fs::current_path();
 		const string orden = a.empty() ? "" : a[0];
@@ -1001,17 +1278,25 @@ int main(int argc, char **argv) {
 			compilar(juego, c, obj, tipo);
 		} else if (orden == "watch") {
 			vigilar(juego);
-		} else if (orden == "nuevo" && a.size() == 2) {
+		} else if (orden == "new" && a.size() == 2) {
 			nuevo(a[1]);
+		} else if (orden == "update" && a.size() <= 2) {
+			actualizar(juego, a.size() == 2 ? a[1] : "main");
+		} else if (orden == "eject" && a.size() == 1) {
+			ejectar(juego);
 		} else {
-			std::cout << "gdx build [objetivo] [debug|release]\ngdx watch\ngdx gen\ngdx nuevo <carpeta>\n";
+			std::cout << "gdt new <carpeta>                      crea un juego\n"
+						 "gdt build [objetivo] [debug|release]   compila el C++\n"
+						 "gdt watch                              recompila al guardar\n"
+						 "gdt update [rama|commit]               actualiza los workflows del juego\n"
+						 "gdt eject                              los copia dentro, para personalizarlos\n";
 			return orden.empty() || orden == "help" || orden == "--help" ? 0 : 2;
 		}
 	} catch (const Error &e) {
 		std::cerr << e.msg << "\n";
 		return 1;
 	} catch (const std::exception &e) {
-		std::cerr << "gdx: " << e.what() << "\n";
+		std::cerr << "gdt: " << e.what() << "\n";
 		return 1;
 	}
 }

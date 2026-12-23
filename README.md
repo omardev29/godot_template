@@ -10,7 +10,7 @@ godot_ci_images ──► imágenes Docker ──┐
 godot_custom ──► editor + source      │      (una vez por versión de Godot)
    parcheado con Godot Secure ────────┤
                                       ▼
-godot_template ── workflows, gdx, godot-cpp      (este repo: una sola copia para todos)
+godot_template ── workflows, gdt, godot-cpp      (este repo: una sola copia para todos)
                                       ▲
    tu-juego ── game.toml ── uses: ────┘
 ```
@@ -22,9 +22,9 @@ Los juegos **no copian** los workflows: los llaman. Un arreglo aquí llega a tod
 ## Crear un juego
 
 ```bash
-c++ -std=c++20 -O2 tools/gdx/gdx.cpp -o ~/.local/bin/gdx    # una vez en tu PC
-gdx nuevo ../mi-juego && cd ../mi-juego
-gdx build          # compila el C++; luego ábrelo con el editor de godot_custom
+c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o ~/.local/bin/gdt    # una vez en tu PC
+gdt nuevo ../mi-juego && cd ../mi-juego
+gdt build          # compila el C++; luego ábrelo con el editor de godot_custom
 ```
 
 Crea el repositorio en GitHub, súbelo, y configura lo de abajo. Después:
@@ -100,7 +100,7 @@ Versión del juego: un tag `v1.2.3` la escribe en Windows, macOS, iOS y Android 
 
 ## C++
 
-[**Guía de gdx**](tools/gdx/README.md). En resumen: una clase en `cpp/`, `gdx watch`, y aparece en Godot.
+[**Guía de gdt**](tools/gdt/README.md). En resumen: una clase en `cpp/`, `gdt watch`, y aparece en Godot.
 
 ---
 

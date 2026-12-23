@@ -46,7 +46,7 @@ on:
         type: string
         default: 'arm64-v8a armeabi-v7a x86_64 x86'
       cpp:
-        description: 'El juego lleva C++ (gdx): comprobar que su libreria viaja en el export'
+        description: 'El juego lleva C++ (gdt): comprobar que su libreria viaja en el export'
         required: false
         type: boolean
         default: false
@@ -83,7 +83,7 @@ on:
         type: string
         default: 'arm64-v8a armeabi-v7a x86_64 x86'
       cpp:
-        description: 'El juego lleva C++ (gdx): comprobar que su libreria viaja en el export'
+        description: 'El juego lleva C++ (gdt): comprobar que su libreria viaja en el export'
         required: false
         type: boolean
         default: false
@@ -356,7 +356,7 @@ jobs:
 
           if [ "$CPP" = true ]; then
             echo
-            echo "══════ C++: la libreria de gdx viaja con el juego ══════"
+            echo "══════ C++: la libreria de gdt viaja con el juego ══════"
             # Sin ella el juego arranca y sale con 0, con los nodos en C++ vacios.
             lib() { # $1=artifact  $2=fichero
               [ -d "artifacts/$1-$V" ] || { skip "$1 — no exportado en este run"; return; }

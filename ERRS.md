@@ -99,14 +99,14 @@ es **solo metadato de documentación**: quitarlo no cambia el código generado.
 |---|---|
 | **De quién** | **Godot** 4.7, al cerrarse el editor |
 | **Nos rompió** | La primera importación de un proyecto con C++: exit 134 (`SIGABRT`) tras importar bien |
-| **Lo arreglamos en** | `gdx` y el paso *Registrar la extension* de `export.yml` |
+| **Lo arreglamos en** | `gdt` y el paso *Registrar la extension* de `export.yml` |
 
 Si `.godot/extension_list.cfg` no existe, el editor encuentra la extensión durante el escaneo,
 la carga sobre la marcha y aborta al salir. Con la extensión ya en la lista antes de arrancar,
 sale con 0. En CI `.godot/` nunca existe, así que pasaría siempre.
 
 **Cómo saber si sigue haciendo falta**: borra `.godot/` en un juego con C++ y lanza
-`godot --headless --import; echo $?`. Lo cubre `tools/gdx/pruebas/probar.sh`.
+`godot --headless --import; echo $?`. Lo cubre `tools/gdt/pruebas/probar.sh`.
 
 ---
 

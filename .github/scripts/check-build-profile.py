@@ -110,9 +110,9 @@ RX_CPP_COMENTARIO = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"', re.S)
 #              puede romper el juego exportado. Ademas el barrido hace cargas dinamicas
 #              por definicion, y contarlas seria pedir una allowlist para el propio test.
 #   _ci     -> los smoke tests, que SI se exportan pero solo en el preset "Smoke".
-#   gdx     -> copias generadas del C++ del juego.
+#   gdt     -> copias generadas del C++ del juego.
 #   tools, plantilla -> godot_template cuando se prueba a si mismo.
-IGNORADAS = {".godot", ".github", ".gdci", "_ci", "gdx", "tools", "plantilla"}
+IGNORADAS = {".godot", ".github", ".gdci", "_ci", "gdt", "tools", "plantilla"}
 
 
 def ignorado(f: Path, root: Path) -> bool:

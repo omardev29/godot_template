@@ -187,17 +187,17 @@ jobs:
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           pattern: cpp-*
-          path: gdx
+          path: gdt
           merge-multiple: true
 
       # Godot 4.7 aborta al cerrarse si descubre una extension durante --import. Con la
-      # extension ya en su lista, no (es lo que hace gdx en local).
+      # extension ya en su lista, no (es lo que hace gdt en local).
       - name: Registrar la extension
         if: needs.resolve-config.outputs.cpp == 'true'
         shell: bash
         run: |
           mkdir -p .godot
-          echo 'res://gdx/juego.gdextension' >> .godot/extension_list.cfg
+          echo 'res://gdt/juego.gdextension' >> .godot/extension_list.cfg
 
       # Este paso y los siguientes estan en bash, no en pwsh, a proposito: los jobs
       # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB

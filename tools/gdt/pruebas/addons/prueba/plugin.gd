@@ -18,7 +18,7 @@ func props(n: Object) -> Dictionary:
 	return r
 
 func _ready() -> void:
-	if OS.get_environment("GDX_RECARGA") == "":
+	if OS.get_environment("GDT_RECARGA") == "":
 		return
 	await get_tree().create_timer(0.5).timeout
 
@@ -62,9 +62,9 @@ func _ready() -> void:
 	ok(r.valor() == 1 and r.get_creado() == 1, "antes")
 	var t := Time.get_ticks_msec()
 	var salida := []
-	ok(OS.execute("bash", ["-c", OS.get_environment("GDX_RECARGA")], salida, true) == 0, "recompila en %d ms" % (Time.get_ticks_msec() - t))
+	ok(OS.execute("bash", ["-c", OS.get_environment("GDT_RECARGA")], salida, true) == 0, "recompila en %d ms" % (Time.get_ticks_msec() - t))
 	t = Time.get_ticks_msec()
-	ok(GDExtensionManager.reload_extension("res://gdx/juego.gdextension") == OK, "recarga en %d ms" % (Time.get_ticks_msec() - t))
+	ok(GDExtensionManager.reload_extension("res://gdt/juego.gdextension") == OK, "recarga en %d ms" % (Time.get_ticks_msec() - t))
 	ok(r.valor() == 2, "el código nuevo está en el nodo que ya existía")
 	ok(r.expuesto == 50 and r.guardado == 60, "conserva lo expuesto y lo [[Storage]]")
 	ok(r.get_interno() == 0, "lo privado se reinicia")

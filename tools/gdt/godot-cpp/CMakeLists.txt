@@ -1,4 +1,4 @@
-# godot-cpp vendorizado y ya generado: compilarlo no necesita Python. Lo invoca gdx.
+# godot-cpp vendorizado y ya generado: compilarlo no necesita Python. Lo invoca gdt.
 cmake_minimum_required(VERSION 3.20)
 project(godot-cpp CXX)
 set(CMAKE_CXX_STANDARD 17)

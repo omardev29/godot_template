@@ -10,4 +10,4 @@ D="$AQUI/godot-cpp"; cp "$D/CMakeLists.txt" "$T/"; rm -rf "$D"; mkdir "$D"; mv "
 tar cf - LICENSE.md $(find include src gen -type f \( -name '*.hpp' -o -name '*.cpp' -o -name '*.h' -o -name '*.inc' \)) | tar xf - -C "$D"
 grep -oE '^class \w+ : public \w+ \{' -r gen/include/godot_cpp/classes include/godot_cpp/classes --with-filename \
 	| sed -E 's|^.*/([^/]+\.hpp):class (\w+) .*|\2 \1|' | grep -v '^Wrapped ' | sort > "$D/clases.txt"
-echo "Listo: $(wc -l < "$D/clases.txt") clases. Cambia compatibility_minimum en gdx.cpp y pasa pruebas/probar.sh"
+echo "Listo: $(wc -l < "$D/clases.txt") clases. Cambia compatibility_minimum en gdt.cpp y pasa pruebas/probar.sh"

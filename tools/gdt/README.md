@@ -1,4 +1,4 @@
-# gdx — C++ en Godot sin boilerplate
+# gdt — C++ en Godot sin boilerplate
 
 ```cpp
 // cpp/jugador.hpp
@@ -34,14 +34,14 @@ editor, `Jugador` sale en **Añadir nodo**, con sus propiedades, métodos y señ
 Hace falta un compilador de C++20, CMake y, si lo tienes, Ninja. Python no.
 
 ```bash
-c++ -std=c++20 -O2 tools/gdx/gdx.cpp -o ~/.local/bin/gdx     # Linux y macOS
+c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o ~/.local/bin/gdt     # Linux y macOS
 ```
 ```powershell
-cmake -S tools/gdx/herramienta -B build; cmake --build build --config Release   # Windows (VS 2022)
+cmake -S tools/gdt/herramienta -B build; cmake --build build --config Release   # Windows (VS 2022)
 ```
 
-No muevas ni borres este repositorio después: `gdx` usa el godot-cpp que hay aquí. Si lo
-mueves, recompílalo o define `GDX_HOME` con la ruta de `tools/gdx`.
+No muevas ni borres este repositorio después: `gdt` usa el godot-cpp que hay aquí. Si lo
+mueves, recompílalo o define `GDT_HOME` con la ruta de `tools/gdt`.
 
 ## Usar
 
@@ -49,13 +49,13 @@ En la raíz del juego, con `[cpp] activo = true` en `game.toml`:
 
 | | |
 |---|---|
-| `gdx watch` | Recompila al guardar. Vuelve a la ventana de Godot y **recarga sola** |
-| `gdx build` | Una vez, para este PC |
-| `gdx build web release` | Otra plataforma |
-| `gdx nuevo mi-juego` | Un juego nuevo con todo montado |
+| `gdt watch` | Recompila al guardar. Vuelve a la ventana de Godot y **recarga sola** |
+| `gdt build` | Una vez, para este PC |
+| `gdt build web release` | Otra plataforma |
+| `gdt nuevo mi-juego` | Un juego nuevo con todo montado |
 
 La primera compilación tarda unos minutos (godot-cpp, compartido por todos tus juegos). Después,
-uno o dos segundos. El autocompletado de clangd funciona sin configurar nada tras el primer `gdx build`.
+uno o dos segundos. El autocompletado de clangd funciona sin configurar nada tras el primer `gdt build`.
 
 ## Qué se expone
 
@@ -93,17 +93,17 @@ un constructor normal, sin parámetros.
 
 ## Cómo funciona
 
-`gdx` copia tu C++ a `gdx/gen/` **tal cual** y toca dos cosas: inserta `GDX_CLASE(...)` tras la `{`
+`gdt` copia tu C++ a `gdt/gen/` **tal cual** y toca dos cosas: inserta `GDT_CLASE(...)` tras la `{`
 de tus clases y pone cuerpo a las `[[Signal]]`. Los nombres de los miembros públicos van a
-`registro.cpp`, y es el compilador (`gdx.hpp`) quien decide cuáles se pueden exponer. Por eso el
+`registro.cpp`, y es el compilador (`gdt.hpp`) quien decide cuáles se pueden exponer. Por eso el
 C++ raro no lo rompe: ante la duda, un miembro se queda sin exponer. Los errores salen con tu
 fichero y tu línea.
 
-- `gdx.cpp` — el transpilador y el lanzador de CMake
-- `gdx.hpp` — lo que decide qué se expone
+- `gdt.cpp` — el transpilador y el lanzador de CMake
+- `gdt.hpp` — lo que decide qué se expone
 - `comun.cmake` — flags que deben coincidir con el template (`deprecated=no`, hilos en Web)
 - `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.7
-- `pruebas/probar.sh <gdx> <editor>` — lo prueba todo contra un editor de verdad
+- `pruebas/probar.sh <gdt> <editor>` — lo prueba todo contra un editor de verdad
 
 **Actualizar godot-cpp** (al subir de Godot): `./actualizar-godot-cpp.sh 4.8 <commit>`. Es lo
 único que necesita Python y SCons.

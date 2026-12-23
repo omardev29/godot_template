@@ -32,7 +32,7 @@ REVISION = 1
 #   job      job de build_templates.yml que produce su template
 #   fichero  nombre con el que Godot busca su template
 #   humo     tiene test de arranque, asi que se exporta tambien el build de humo
-#   cpp      objetivos de gdx cuya libreria necesita
+#   cpp      objetivos de gdt cuya libreria necesita
 PLATAFORMAS = {
     "windows":       dict(preset="Windows",       job="windows", fichero="windows_release_x86_64.exe", salida="game-windows.exe",       art="game-windows",       humo=True,  cpp=["windows-x86_64"]),
     "windows-arm64": dict(preset="Windows ARM64", job="windows", fichero="windows_release_arm64.exe",  salida="game-windows-arm64.exe", art="game-windows-arm64", humo=False, cpp=["windows-arm64"]),
@@ -193,7 +193,7 @@ MINIMOS = "gdscript text_server_fb freetype svg webp godot_physics_2d tilemap".s
 def opciones_scons(cfg, proj):
     b = cfg["build"]
     o = {"production": "yes", "use_llvm": "yes", "optimize": b["optimizar"],
-         # godot-cpp se compila con lo mismo (tools/gdx/CMakeLists.txt): si divergen, la
+         # godot-cpp se compila con lo mismo (tools/gdt/CMakeLists.txt): si divergen, la
          # extension pide funciones que el template no tiene y NO carga.
          "deprecated": "no",
          "disable_xr": "yes", "accesskit": "no"}
