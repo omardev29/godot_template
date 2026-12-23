@@ -6,6 +6,8 @@ iOS, prueba que el juego **arranca y dibuja**, y lo publica. Todo se configura e
 
 ```cpp
 // cpp/jugador.hpp — aparece en Godot como un nodo más, sin GDCLASS ni _bind_methods
+using namespace godot;
+
 class Jugador : public CharacterBody2D {
 public:
 	[[Range(0, 1000, 10)]] double velocidad = 300;

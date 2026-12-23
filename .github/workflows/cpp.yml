@@ -11,6 +11,7 @@ on:
         type: string
         default: ''
   push:
+    branches: [main]
     paths:
       - 'tools/gdt/**'
       - '.github/workflows/cpp.yml'

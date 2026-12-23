@@ -49,7 +49,7 @@ con él. Lo que genera va a `gdt/`, que no se sube a git:
 |---|---|
 | `gdt/not_exposed.txt` | Los miembros públicos que Godot no ve, y por qué |
 | `gdt/bin/` | Las librerías compiladas |
-| `gdt/gen/` | Tu C++ copiado, y `register.cpp` |
+| `gdt/gen/` | Tu C++ copiado, y el código que lo registra |
 | `gdt/obj/` | Temporales de CMake. Se puede borrar |
 
 La primera compilación tarda unos minutos: es godot-cpp, que comparten todos tus juegos. Después, uno

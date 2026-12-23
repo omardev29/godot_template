@@ -1,4 +1,6 @@
 #include "de_extra.h"
+using namespace godot;
+
 class [[Tool]] Recarga : public Node {
 	static_assert(PRUEBA == 1 && DE_EXTRA == 1);
 public:

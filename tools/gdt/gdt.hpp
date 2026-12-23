@@ -280,5 +280,3 @@ void global_free() {
 			GDT_NOTE(C, N, WHERE, "it is a reference or a bit-field, or an #if removes it") \
 		} \
 	}.template operator()<C>();
-
-using namespace godot;

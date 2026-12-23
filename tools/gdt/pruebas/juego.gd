@@ -19,6 +19,12 @@ func _ready() -> void:
 	ok($Recarga.doble == 8, "[[Setter]] declarado despues del campo")
 	ok(ClassDB.instantiate("Jefe").base() == 1, "herencia entre clases propias")
 	ok(_mc().playerName == "Untitled", "valores por defecto")
+	var su: Node = ClassDB.instantiate("SinUsing")
+	var oido := []
+	su.avisa.connect(func(a, b): oido.append([a, b]))
+	su.lanza()
+	ok(su.suma() == 6 and su.n == 3 and oido == [[su, "hola"]], "una clase sin using namespace godot")
+	su.free()
 	ok(Partida.lista and Partida.puntos == 7, "[[Global]] lista antes que la escena principal")
 	ok(get_node("/root/Partida") == Partida, "esta en /root, como un autoload")
 	ok(Sonido.visto == 7, "un global ve a otro anterior desde _ready")

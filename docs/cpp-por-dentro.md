@@ -15,7 +15,8 @@ equivoca produce errores incomprensibles. Así que gdt no lo intenta: apunta nom
 
 ```
 cpp/moneda.hpp ──► gdt ──► gdt/gen/src/moneda.hpp   tu código, casi igual
-                      └──► gdt/gen/register.cpp     el boilerplate
+                      └──► gdt/gen/bind/moneda.hpp.cpp   el boilerplate de esa cabecera
+                      └──► gdt/gen/register.cpp     la entrada de la librería
                       └──► gdt/gen/common.hpp       los #include de Godot que usas
                                     │
                           CMake + compilador + godot-cpp
@@ -48,7 +49,7 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 De esto:
 
 ```cpp
-class [[Global]] Partida : public Node {
+class [[Global]] Partida : public godot::Node {
 public:
 	[[Range(0, 100)]] int puntos = 0;
 	void sumar(int n = 1) { puntos += n; }
@@ -56,7 +57,7 @@ public:
 };
 ```
 
-sale este `register.cpp` (resumido):
+salen dos archivos (resumidos). `bind/partida.hpp.cpp`, uno por cada cabecera tuya:
 
 ```cpp
 void Partida::_bind_methods() {
@@ -64,14 +65,23 @@ void Partida::_bind_methods() {
 	GDT_SIGNAL(Partida, ganada, { })
 	GDT_PROPERTY(Partida, puntos, "cpp/partida.hpp:3", true, { PROPERTY_HINT_RANGE, "0, 100", ... })
 }
+void register_Partida() { GDREGISTER_RUNTIME_CLASS(Partida) }
+void create_Partida() { gdt::internal::global_create<Partida>(); }
+```
 
-extern "C" GDExtensionBool GDE_EXPORT gdt_entry(...) {   // por aquí entra Godot
+y `register.cpp`, por donde entra Godot:
+
+```cpp
+extern "C" GDExtensionBool GDE_EXPORT gdt_entry(...) {
 	...
-	GDREGISTER_RUNTIME_CLASS(Partida)
-	gdt::internal::global_create<Partida>();
+	register_Partida();
+	create_Partida();
 	...
 }
 ```
+
+Van separados por dos motivos: tocar una clase no recompila las demás, y lo que declare una cabecera
+(como un `using namespace godot;`) no se cuela en las otras. gdt nunca añade ese `using` por su cuenta.
 
 Puedes abrir el de verdad en `gdt/gen/`. No lo edites: se rehace en cada compilación.
 
@@ -81,7 +91,7 @@ Puedes abrir el de verdad en `gdt/gen/`. No lo edites: se rehace en cada compila
 |---|---|
 | `GDCLASS(...)` | Dentro de `GDT_CLASS` |
 | Un getter y un setter por propiedad | Dos plantillas, `_gdt_get<&X::campo>` y `_gdt_set<&X::campo>`, para todas |
-| `_bind_methods()` | `register.cpp` |
+| `_bind_methods()` | `bind/` |
 | `ADD_SIGNAL` y `emit_signal` | De `[[Signal]]` |
 | `register_types.cpp` y la función de entrada | `register.cpp` |
 | Los `#include` de cada clase de Godot | `common.hpp`, con las que aparecen en tu código |

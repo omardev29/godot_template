@@ -38,6 +38,8 @@ Crea `cpp/saludo.hpp`:
 
 ```cpp
 // cpp/saludo.hpp
+using namespace godot;
+
 class Saludo : public Node {
 public:
 	String nombre = "mundo";
@@ -48,6 +50,9 @@ public:
 };
 ```
 
+**El `using namespace godot;` es opcional.** gdt no lo pone por ti: sin él, escribe `godot::Node`,
+`godot::String`... Como en cualquier `.hpp`, afecta también a quien lo incluya.
+
 Vuelve a la ventana de Godot. **Añadir nodo → Saludo**, y `nombre` está en el inspector. Cuando
 cambies el `.hpp` y guardes, al volver a Godot ya tiene el código nuevo.
 
@@ -55,6 +60,8 @@ cambies el `.hpp` y guardes, al volver a Godot ya tiene el código nuevo.
 
 ```cpp
 // cpp/jugador.hpp
+using namespace godot;
+
 class Jugador : public CharacterBody2D {
 public:
 	[[Group("Movimiento")]]
@@ -142,6 +149,8 @@ Todo campo **público** que Godot entienda sale en el inspector y se guarda en l
 
 ```cpp
 // cpp/arma.hpp
+using namespace godot;
+
 class Arma : public Node2D {
 public:
 	enum class Tipo { Espada, Arco, Baston };
@@ -193,6 +202,8 @@ no se ejecute nunca.
 
 ```cpp
 // cpp/reloj.hpp
+using namespace godot;
+
 class Reloj : public Node {
 public:
 	void _ready() override { restante = duracion; }
@@ -236,6 +247,8 @@ Declárala con `[[Signal]]` y **emítela llamándola**. Para conectar desde C++,
 
 ```cpp
 // cpp/meta.hpp
+using namespace godot;
+
 class Meta : public Area2D {
 public:
 	int faltan = 3;
@@ -267,6 +280,8 @@ Pon `[[Global]]` en la clase. No hay que tocar *Ajustes del proyecto*:
 
 ```cpp
 // cpp/partida.hpp
+using namespace godot;
+
 class [[Global]] Partida : public Node {
 public:
 	int puntos = 0;
@@ -311,6 +326,8 @@ Partida.puntos_cambiados.connect(_actualizar)
 // cpp/moneda.hpp
 #include "partida.hpp"
 
+using namespace godot;
+
 class Moneda : public Area2D {
 public:
 	int valor = 1;
@@ -343,6 +360,8 @@ editor (una interfaz, un reproductor de música con sus nodos): su raíz puede s
 
 ```cpp
 // cpp/generador.hpp
+using namespace godot;
+
 class Generador : public Node2D {
 public:
 	Ref<PackedScene> enemigo;
@@ -385,6 +404,8 @@ private:
 
 ```cpp
 // cpp/objeto.hpp
+using namespace godot;
+
 class Objeto : public Resource {
 public:
 	String nombre;
@@ -416,6 +437,8 @@ si es un nodo. Un nodo dentro del árbol lo libera su padre. Un `Ref<T>` no se l
 
 ```cpp
 // cpp/misil.hpp
+using namespace godot;
+
 class Misil : public Node2D {
 public:
 	double velocidad = 400;
@@ -454,6 +477,8 @@ de C++ en un método con nombre normal y llámalo desde el script.
 
 ```cpp
 // cpp/puente.hpp
+using namespace godot;
+
 class Puente : public Node {
 public:
 	void avisar(Node *otro) {
@@ -488,6 +513,8 @@ menús y pegar piezas.
 #pragma once
 #include "ruido.hpp"
 #include <vector>
+
+using namespace godot;
 
 class Mapa : public Node2D {
 public:
@@ -580,6 +607,8 @@ cpp/enemigo.hpp:31  Enemigo::tabla   its type is not one Godot understands
 
 Si es a propósito, ponle `[[Hidden]]` y sale de la lista. No aparece lo privado, lo que empieza por `_`
 ni lo que genere una macro tuya: gdt lee el código antes de que se expandan.
+
+**«'Node' was not declared in this scope».** Falta `using namespace godot;`, o el `godot::` delante.
 
 **«Cannot get class 'X'» al abrir el proyecto.** Falta compilar: `gdt build`.
 

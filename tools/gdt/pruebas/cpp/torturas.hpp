@@ -3,6 +3,8 @@
 #include <map>
 #include <string>
 #include <vector>
+using namespace godot;
+
 // class Falsa : public Node { }; /* { */
 #define CUADRADO(x) ((x) * (x))
 struct Datos : public std::vector<int> { int n = 3; };

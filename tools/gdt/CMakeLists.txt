@@ -6,7 +6,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/comun.cmake)
 
 set(GEN ${GDT_JUEGO}/gdt/gen)
 set(BIN ${GDT_JUEGO}/gdt/bin)
-file(GLOB_RECURSE FUENTES CONFIGURE_DEPENDS ${GEN}/src/*.cpp ${GEN}/src/*.cc ${GEN}/src/*.c)
+file(GLOB_RECURSE FUENTES CONFIGURE_DEPENDS ${GEN}/bind/*.cpp ${GEN}/src/*.cpp ${GEN}/src/*.cc ${GEN}/src/*.c)
 
 if(GDT_OBJETIVO STREQUAL "web")
     # Para Emscripten un módulo lateral es un "ejecutable".

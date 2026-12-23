@@ -1,3 +1,5 @@
+using namespace godot;
+
 class MyClass : public Node2D
 {
 public:

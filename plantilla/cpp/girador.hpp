@@ -1,4 +1,6 @@
 // Ejemplo: un nodo que gira. En Godot sale en "Añadir nodo", como cualquier otro.
+using namespace godot;
+
 class Girador : public Node2D {
 public:
 	[[Range(-10, 10, 0.1)]] double velocidad = 1.0;
