@@ -51,7 +51,6 @@ jobs:
       matrix: ${{ steps.cfg.outputs.matrix }}
       plataformas: ${{ steps.cfg.outputs.plataformas }}
       cpp: ${{ steps.cfg.outputs.cpp }}
-      cpp_matrix: ${{ steps.cfg.outputs.cpp_matrix }}
       android_abis: ${{ steps.cfg.outputs.android_abis }}
       upx: ${{ steps.cfg.outputs.upx }}
       ci_image: ${{ steps.cfg.outputs.ci_image }}
@@ -112,124 +111,18 @@ jobs:
             exit 1; }
           echo "✅ $TAG"
 
-  # ═══════════════════════════════════════════════════════════════════════════
-  # C++ del juego con gdx: una libreria por plataforma, mas la de debug para el editor
-  # que exporta. godot-cpp se compila una vez y queda en cache.
-  # ═══════════════════════════════════════════════════════════════════════════
+  # C++ del juego: una libreria por plataforma, mas la de debug para el editor que exporta.
   cpp:
-    name: C++ ${{ matrix.objetivo }}
+    name: C++
     needs: resolve-config
     if: needs.resolve-config.outputs.cpp == 'true'
-    runs-on: ${{ matrix.os }}
-    container:
-      image: ${{ matrix.container }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.resolve-config.outputs.cpp_matrix) }}
-    defaults:
-      run:
-        shell: bash
-    env:
-      OBJETIVO: ${{ matrix.objetivo }}
-    steps:
-      - name: Checkout project
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-
-      - name: Herramientas del pipeline
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .gdci
-          token: ${{ job.workflow_repository == github.repository && secrets.GITHUB_TOKEN || secrets.GODOT_CUSTOM_TOKEN }}
-          persist-credentials: false
-
-      - name: CMake y Ninja
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          command -v cmake >/dev/null && command -v ninja >/dev/null && exit 0
-          source .gdci/.github/scripts/retry.sh
-          retry_apt apt-get update -qq
-          retry_apt apt-get install -y -qq --no-install-recommends cmake ninja-build
-
-      # Las rutas absolutas de CMake cambian entre contenedor y runner: la clave lleva el
-      # sistema, y la carpeta es siempre la misma dentro de cada uno.
-      - name: Cache de godot-cpp
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
-        with:
-          path: .gdx-cache
-          key: gdx-${{ matrix.objetivo }}-${{ matrix.tipos }}-${{ runner.os }}-${{ hashFiles('.gdci/tools/gdx/godot-cpp/**', '.gdci/tools/gdx/comun.cmake', '.gdci/tools/gdx/gdx.cpp', '.gdci/.github/ci-images.json') }}
-
-      - name: Compilar
-        env:
-          TIPOS: ${{ matrix.tipos }}
-          ABIS: ${{ needs.resolve-config.outputs.android_abis }}
-        run: |
-          set -euo pipefail
-          export GDX_HOME="$PWD/.gdci/tools/gdx" GDX_CACHE="$PWD/.gdx-cache"
-          GDX="$PWD/.gdx-bin"; mkdir -p "$GDX"
-
-          # gdx se compila para ESTE runner, antes de tocar CC/CXX.
-          if [ "$RUNNER_OS" = Windows ]; then
-            GDX_HOME=$(cygpath -m "$GDX_HOME"); GDX_CACHE=$(cygpath -m "$GDX_CACHE")
-            cmake -S "$GDX_HOME/herramienta" -B .gdx-obj > /dev/null
-            cmake --build .gdx-obj --config Release
-            cp .gdx-obj/Release/gdx.exe "$GDX/"
-          else
-            CX=$(command -v c++ || command -v g++ || command -v clang++ \
-                 || echo "$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot/bin/x86_64-godot-linux-gnu-g++")
-            # Estatico en Linux: el g++ del SDK puede ser mas nuevo que la libstdc++ de aqui.
-            "$CX" -std=c++20 -O2 $([ "$RUNNER_OS" = Linux ] && echo -static) "$GDX_HOME/gdx.cpp" -o "$GDX/gdx"
-          fi
-
-          OBJS="$OBJETIVO"
-          case "$OBJETIVO" in
-            linux-*)
-              # El toolchain oficial de Godot: glibc 2.34, igual que los templates.
-              A=x86_64; [ "$OBJETIVO" = linux-x86_64 ] || A=aarch64
-              SDK="$BUILDROOT_ROOT/${A}-godot-linux-gnu_sdk-buildroot/bin/${A}-godot-linux-gnu"
-              export CC="$SDK-gcc" CXX="$SDK-g++" ;;
-            android)
-              if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
-                ANDROID_NDK_ROOT=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d -print -quit); export ANDROID_NDK_ROOT
-              fi
-              OBJS=""
-              for abi in $ABIS; do
-                case "$abi" in
-                  arm64-v8a) OBJS="$OBJS android-arm64" ;; armeabi-v7a) OBJS="$OBJS android-arm32" ;;
-                  x86_64) OBJS="$OBJS android-x86_64" ;;   x86) OBJS="$OBJS android-x86_32" ;;
-                esac
-              done ;;
-          esac
-          for o in $OBJS; do for t in $TIPOS; do "$GDX/gdx" build "$o" "$t"; done; done
-          find gdx/bin -maxdepth 1 -mindepth 1 -exec du -sh {} +
-
-      - name: Verificar arquitectura y glibc
-        if: startsWith(matrix.objetivo, 'linux')
-        run: |
-          set -euo pipefail
-          for f in gdx/bin/*.so; do
-            M=$(readelf -h "$f" | sed -n 's/.*Machine: *//p')
-            G=$(readelf -W --dyn-syms "$f" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | sed -n '$p')
-            echo "$f: $M, $G"
-            case "$OBJETIVO:$M" in linux-x86_64:*X86-64*|linux-arm64:*AArch64*) ;; *) echo "::error::arquitectura equivocada"; exit 1 ;; esac
-            [ "$(printf '%s\nGLIBC_2.34\n' "$G" | sort -V | sed -n '$p')" = GLIBC_2.34 ] \
-              || { echo "::error::$f exige $G: no arrancaria en Ubuntu 22.04 ni Debian 12"; exit 1; }
-          done
-
-      - name: Subir la libreria
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
-        with:
-          name: cpp-${{ matrix.objetivo }}
-          path: |
-            gdx/juego.gdextension
-            gdx/bin/
-          retention-days: 1
-          if-no-files-found: error
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/cpp.yml
+    with:
+      solo: ${{ inputs.solo || '' }}
+    secrets: inherit
 
   export-game:
     name: Export ${{ matrix.name }}

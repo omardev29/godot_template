@@ -275,7 +275,8 @@ jobs:
     if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'linux')
     env:
       GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
-      LTO: ${{ needs.resolve-config.outputs.lto }}
+      # GCC no tiene ThinLTO: Godot aborta.
+      LTO: ${{ needs.resolve-config.outputs.lto == 'none' && 'none' || 'full' }}
       GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
     needs: [resolve-config, preflight]
     runs-on: ubuntu-24.04
@@ -665,7 +666,7 @@ jobs:
           $bp = ""
           if (Test-Path "profile.gdbuild" -PathType Leaf) { $bp = "build_profile=profile.gdbuild" }
           scons platform=windows target=template_release production=yes `
-            arch=arm64 use_llvm=no lto=$env:LTO d3d12=no $bp `
+            arch=arm64 use_llvm=no lto=$($env:LTO -replace "thin", "full") d3d12=no $bp `
             num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
@@ -859,7 +860,9 @@ jobs:
     if: contains(fromJSON(needs.resolve-config.outputs.templates_jobs), 'android')
     env:
       GODOT_VERSION: ${{ needs.resolve-config.outputs.godot_version }}
-      LTO: ${{ needs.resolve-config.outputs.lto }}
+      # Nunca full: enlazar el motor entero de una vez no cabe en los 7 GB de los runners de
+      # repos privados ("clang++: unable to execute command: Killed").
+      LTO: ${{ needs.resolve-config.outputs.lto == 'none' && 'none' || 'thin' }}
       GDBUILD: ${{ needs.resolve-config.outputs.gdbuild }}
     needs: [resolve-config, preflight]
     runs-on: ubuntu-24.04

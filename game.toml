@@ -29,7 +29,8 @@ quitar_modulos = []     # módulos que quitarle:                   ["theora"]
 gdbuild   = ""          # build profile del editor que recorta clases: "profile.gdbuild"
 clases_dinamicas = []   # con gdbuild: clases que creas por nombre calculado (ClassDB.instantiate(x))
 optimizar = "speed"     # "speed" | "size"   (Web usa siempre size_extra)
-lto       = "full"      # "full" | "thin" | "none"
+lto       = "full"      # "full" | "thin" (compila antes) | "none"
+                        # Android usa siempre thin; Linux y Windows ARM64, siempre full
 
 [build.opciones]        # cualquier opción de SCons, tal cual: disable_advanced_gui = "yes"
 
