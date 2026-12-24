@@ -8,6 +8,7 @@ Escribes una clase en `cpp/`, guardas, y aparece en Godot como un nodo más. Sin
 - [De GDScript a C++](#de-gdscript-a-c)
 - [Imprimir, avisar y fallar bien](#imprimir-avisar-y-fallar-bien)
 - [Tipos, textos y conversiones](#tipos-textos-y-conversiones)
+- [Nacer, entrar, salir y morir](#nacer-entrar-salir-y-morir): `_ready`, `_enter_tree`, `_exit_tree`, constructores
 - [Propiedades](#propiedades) · [Métodos](#métodos) · [Señales](#señales)
 - [Globales, el equivalente a un autoload](#globales-el-equivalente-a-un-autoload)
 - [Escenas, nodos y recursos](#escenas-nodos-y-recursos)
@@ -109,7 +110,7 @@ juego.
   clangd; tu juego se compila únicamente con las que usa.
 - El primer archivo tarda unos 3 segundos en abrirse y clangd ocupa unos 300 MB, porque lee toda la API. Después,
   completar es instantáneo.
-- Conoce los `[[atributos]]`, las señales y `_create`/`_destroy`. Si marca un `override` en rojo, hay una errata o
+- Conoce los `[[atributos]]` y las señales. Si marca un `override` en rojo, hay una errata o
   los parámetros no son esos: Godot nunca llamaría a ese método.
 - `compile_flags.txt` lleva rutas de tu PC, así que no se sube a git. Tras clonar el juego, `gdt build`.
 - **Si no reconoce nada**, comprueba que existe ese archivo y reinicia clangd (`:LspRestart` en Neovim).
@@ -318,6 +319,81 @@ public:
 Los nombres sí pueden llevar acentos (`int daño`), y también lo que va dentro de `[[...]]`: gdt se
 encarga.
 
+## Nacer, entrar, salir y morir
+
+| Método | Cuándo | Para |
+|---|---|---|
+| `_enter_tree()` | **Cada vez** que el nodo entra en el árbol. Primero el padre, luego los hijos | Apuntarse a algo: un grupo, una señal de un global |
+| `_ready()` | Una vez, con todos los hijos listos | Casi todo: buscar nodos, conectar, empezar |
+| `_exit_tree()` | **Cada vez** que sale. Primero los hijos, luego el padre | Deshacer lo de `_enter_tree` |
+
+Son los de Godot, iguales que en GDScript. Un nodo entra y sale varias veces si lo cambias de padre, y sale también
+al borrarlo o al cambiar de escena. Por eso van **en pareja**: lo que hagas en uno, deshazlo en el otro.
+
+```cpp
+// cpp/visitante.hpp
+#pragma once
+using namespace godot;
+
+class Visitante : public Node2D {
+public:
+	int entradas = 0, salidas = 0, listos = 0;
+
+	void _enter_tree() override {
+		entradas++;
+		get_window()->connect("size_changed", callable_mp(this, &Visitante::al_cambiar_ventana));
+	}
+
+	void _ready() override { listos++; } // solo la primera vez, aunque entre veinte
+
+	void _exit_tree() override {
+		salidas++;
+		get_window()->disconnect("size_changed", callable_mp(this, &Visitante::al_cambiar_ventana));
+	}
+
+private:
+	void al_cambiar_ventana() { UtilityFunctions::print("Ventana: ", get_window()->get_size()); }
+};
+```
+
+Sin el `disconnect`, la segunda vez que entrase daría el error «already connected».
+
+### Constructores y destructores
+
+Son los de C++, y gdt no los toca. **Casi nunca hacen falta**: para los valores iniciales basta `int vida = 3;`, y
+para los nodos están los de arriba. Tienen sentido en objetos que no van en el árbol, como un `RefCounted`:
+
+```cpp
+// cpp/diario.hpp
+#pragma once
+using namespace godot;
+
+class Diario : public RefCounted {
+public:
+	Diario() { lineas.append("inicio"); } // sin parametros: Godot no sabria que pasarle
+
+	~Diario() { // al soltarlo el ultimo que lo usaba
+		if (ruta.is_empty()) {
+			return;
+		}
+		Ref<FileAccess> f = FileAccess::open(ruta, FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(String("\n").join(lineas));
+		}
+	}
+
+	String ruta;
+	void anotar(const String &t) { lineas.append(t); }
+
+private:
+	PackedStringArray lineas;
+};
+```
+
+- El constructor **no lleva parámetros**, y se ejecuta [también en el editor](#el-constructor-se-ejecuta-en-el-editor).
+- En ninguno de los dos hay árbol: nada de `get_node`, `get_tree` ni señales.
+- Un nodo que tenga que limpiar algo lo hace en `_exit_tree`, no en el destructor: ahí aún existen sus vecinos.
+
 ## Propiedades
 
 Todo campo **público** que Godot entienda sale en el inspector y se guarda en la escena.
@@ -455,6 +531,142 @@ private:
 ```
 
 También puedes conectarlas en el editor, en la pestaña *Nodo → Señales*, como siempre.
+
+### Entre dos objetos
+
+`callable_mp(quien, &Clase::metodo)`: el primer argumento es **quién recibe**. Con `.bind(...)` añades datos tuyos
+detrás de los de la señal, para saber cuál de varios ha avisado:
+
+```cpp
+// cpp/palanca.hpp
+#pragma once
+using namespace godot;
+
+class Palanca : public Node2D {
+public:
+	bool activa = false;
+
+	[[Signal]] void movida(bool activa);
+
+	void mover() {
+		activa = !activa;
+		movida(activa);
+	}
+};
+
+// Se abre cuando todas las palancas que tiene como hijas estan activas.
+class Porton : public Node2D {
+public:
+	[[Signal]] void abierto();
+
+	void _ready() override {
+		for (int i = 0; i < get_child_count(); i++) {
+			if (Palanca *p = Object::cast_to<Palanca>(get_child(i))) {
+				p->connect("movida", callable_mp(this, &Porton::al_mover).bind(palancas)); // el numero de palanca
+				palancas++;
+			}
+		}
+	}
+
+	int ultima = -1; // la ultima que se ha tocado
+
+private:
+	void al_mover(bool activa, int cual) { // primero lo de la señal, luego lo del bind
+		ultima = cual;
+		activas += activa ? 1 : -1;
+		if (activas == palancas) {
+			abierto();
+		}
+	}
+
+	int palancas = 0, activas = 0;
+};
+```
+
+### Una sola vez, al final del frame, y desconectar
+
+```cpp
+// cpp/escucha.hpp
+#pragma once
+using namespace godot;
+
+class Escucha : public Node {
+public:
+	int veces = 0, una = 0, tarde = 0;
+
+	[[Signal]] void pulso();
+
+	void _ready() override {
+		connect("pulso", callable_mp(this, &Escucha::contar));
+		connect("pulso", callable_mp(this, &Escucha::solo_una), CONNECT_ONE_SHOT); // se desconecta sola
+		connect("pulso", callable_mp(this, &Escucha::al_final), CONNECT_DEFERRED); // cuando acabe el frame
+	}
+
+	void callar() {
+		const Callable c = callable_mp(this, &Escucha::contar);
+		if (is_connected("pulso", c)) { // desconectar lo que no esta conectado es un error
+			disconnect("pulso", c);
+		}
+	}
+
+private:
+	void contar() { veces++; }
+	void solo_una() { una++; }
+	void al_final() { tarde++; }
+};
+```
+
+`CONNECT_DEFERRED` es lo que necesitas si al recibir la señal vas a **borrar o mover nodos con física**: dentro de
+`body_entered`, Godot está recorriendo las colisiones y no deja cambiarlas.
+
+### Un tablón de anuncios para todo el juego
+
+Cuando quien avisa y quien escucha no se conocen, pon las señales en un `[[Global]]`. El enemigo no sabe que existe
+un marcador, ni al revés:
+
+```cpp
+// cpp/eventos.hpp
+#pragma once
+using namespace godot;
+
+class [[Global]] Eventos : public Node {
+public:
+	[[Signal]] void enemigo_derrotado(const String &nombre, int puntos);
+	[[Signal]] void pausa_pedida();
+};
+
+class Marcador : public Label {
+public:
+	int total = 0;
+
+	void _enter_tree() override {
+		gdt::global<Eventos>()->connect("enemigo_derrotado", callable_mp(this, &Marcador::sumar));
+	}
+	void _exit_tree() override {
+		gdt::global<Eventos>()->disconnect("enemigo_derrotado", callable_mp(this, &Marcador::sumar));
+	}
+
+private:
+	void sumar(const String &nombre, int puntos) {
+		total += puntos;
+		set_text(vformat("%s: +%d (%d)", nombre, puntos, total));
+	}
+};
+```
+
+Desde cualquier sitio, `gdt::global<Eventos>()->enemigo_derrotado("Slime", 10);`, o en GDScript
+`Eventos.enemigo_derrotado.emit("Slime", 10)`.
+
+### Lo que conviene saber
+
+- **Emitir es llamar.** Los métodos conectados se ejecutan ahí mismo, uno detrás de otro en el orden en que se
+  conectaron, y tu código sigue cuando acaban todos. No es otro hilo ni el frame siguiente.
+- **Si se borra quien escucha, la conexión desaparece sola.** No hace falta desconectar en `_exit_tree` por eso;
+  hace falta si el nodo puede volver a entrar, o si fuera del árbol no quieres enterarte.
+- **Conectar dos veces lo mismo es un error.** Suele pasar por conectar en `_enter_tree` y no desconectar.
+- **Las señales de Godot se emiten por su nombre:** `emit_signal("pressed")`. Llamarlas solo vale para las tuyas.
+- **Los nombres van entre comillas**, así que una errata no la ve el compilador: sale en rojo al ejecutar.
+- Los parámetros pueden ser de cualquier tipo que Godot entienda, también tus clases: `[[Signal]] void tocado(Jugador *quien);`.
 
 ## Globales, el equivalente a un autoload
 
@@ -1049,14 +1261,14 @@ Para textos que verá el jugador, mejor `tr("CLAVE")` y un archivo de traducció
 ### El constructor se ejecuta en el editor
 
 El inspector necesita saber qué valor trae cada propiedad para mostrar la flecha de «restablecer». La única
-forma es crear un objeto y mirarlo. Por eso **Godot llama a tu constructor (y a `_create`) también en el
+forma es crear un objeto y mirarlo. Por eso **Godot llama a tu constructor también en el
 editor**, aunque la clase no sea `[[Tool]]`, y sin meter el objeto en ninguna escena.
 
 En el constructor, además, no hay nada: ni padre, ni hijos, ni los valores del inspector. Este es el orden:
 
 | | Qué hay ya |
 |---|---|
-| Constructor, `_create` | Nada. Solo da valores iniciales |
+| Constructor | Nada. Solo da valores iniciales |
 | Setters | Godot aplica lo guardado en la escena, de una propiedad en una. Los hijos aún no están |
 | `_enter_tree` | Estás en el árbol. Se ejecuta primero en el padre |
 | `_ready` | Todo. Se ejecuta **primero en los hijos**, así que puedes usarlos |
@@ -1639,9 +1851,6 @@ Usa dos programas, que ven cosas distintas. **Son opcionales**: con uno basta, y
 
 Se pueden juntar: `[[Range(0, 10), Group("Ajustes")]]`. Los estándar de C++ (`[[nodiscard]]`...)
 funcionan con normalidad. Uno mal escrito da error y te dice cuáles hay.
-
-`void _create()` y `void _destroy()` se ejecutan al crear y destruir el objeto. También puedes usar un
-constructor normal, sin parámetros, pero no los dos a la vez.
 
 ## Errores típicos
 

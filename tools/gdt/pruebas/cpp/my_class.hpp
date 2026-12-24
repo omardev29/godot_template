@@ -4,8 +4,8 @@ using namespace godot;
 class MyClass : public Node2D
 {
 public:
-    void _create() override { UtilityFunctions::print("create"); }
-    void _destroy() override {}
+    MyClass() { UtilityFunctions::print("create"); }
+    ~MyClass() {}
 
     // Methods (Gets Exposed to Engine)
     int MyFunction(Dictionary data) { return data.size() * 1000; }

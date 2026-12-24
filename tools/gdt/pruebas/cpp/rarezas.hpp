@@ -38,7 +38,7 @@ public:
 	int tras_puntero = 1;
 	template <class T> struct Par { T a, b; };
 	int tras_plantilla = 1;
-	void _create(int con_parametros) { x = con_parametros; } // no es el _create de gdt
+	void _create(int con_parametros) { x = con_parametros; }
 	int x = 1;
 	[[Setter(poner), Getter(_leer)]] int privados = 0;
 	int uso_final() { return 1; }
@@ -78,8 +78,8 @@ public:
 // 9. no es la Timer de Godot, sino la suya
 namespace propio { class Timer { public: virtual ~Timer() {} int t = 9; }; }
 class NoEsNodo : public propio::Timer { public: int q = 0; };
-// 6. destructor propio y _create
-class RaraSeis : public Node { public: void _create() { k = 6; } ~RaraSeis() {} int k = 0; };
+// 6. constructor con inicializadores y destructor
+class RaraSeis : public Node { public: RaraSeis() : k{ 6 } {} ~RaraSeis() {} int k = 0; };
 // 10. declaraciones retorcidas: ninguna debe perderse ni llevarse a la siguiente
 #define HACE(x) x
 struct Mixin { int de_mixin = 1; };

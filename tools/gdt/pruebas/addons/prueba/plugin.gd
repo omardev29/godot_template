@@ -62,7 +62,7 @@ func _ready() -> void:
 	ok(r.valor() == 1 and r.get_creado() == 1, "antes")
 	var t := Time.get_ticks_msec()
 	var salida := []
-	ok(OS.execute("bash", ["-c", OS.get_environment("GDT_RECARGA")], salida, true) == 0, "recompila en %d ms" % (Time.get_ticks_msec() - t))
+	ok(OS.execute(OS.get_environment("GDT_BASH"), ["-c", "cd '%s' && . ./recarga.sh" % ProjectSettings.globalize_path("res://")], salida, true) == 0, "recompila en %d ms" % (Time.get_ticks_msec() - t))
 	t = Time.get_ticks_msec()
 	ok(GDExtensionManager.reload_extension("res://gdt/game.gdextension") == OK, "recarga en %d ms" % (Time.get_ticks_msec() - t))
 	ok(r.valor() == 2, "el código nuevo está en el nodo que ya existía")

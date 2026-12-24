@@ -14,7 +14,7 @@ func ok(cond: bool, que: String) -> void:
 func _ready() -> void:
 	var e := $Enemigo
 	ok(e.get("vida") == 40 and e.get("estado") == 0 and e.doble(2) == 4, "la escena guarda sus propiedades")
-	ok($Recarga.valor() > 0 and $Recarga.get_creado() == 1, "_create")
+	ok($Recarga.valor() > 0 and $Recarga.get_creado() == 1, "constructor")
 	$Recarga.doble = 4
 	ok($Recarga.doble == 8, "[[Setter]] declarado despues del campo")
 	ok(ClassDB.instantiate("Jefe").base() == 1, "herencia entre clases propias")
@@ -35,7 +35,7 @@ func _ready() -> void:
 	ok("tras_amiga" in u3 and "tras_puntero" in u3 and "tras_plantilla" in u3 and u3.uso_final() == 1, "friend con cuerpo, puntero a funcion y plantilla dentro")
 	ok(u3.privados == 11, "[[Getter]] y [[Setter]] privados")
 	ok(not ClassDB.can_instantiate("Base5") and _nodo("Hija5").h() == 5, "clase abstracta")
-	ok(_nodo("RaraSeis").k == 6, "_create con destructor propio")
+	ok(_nodo("RaraSeis").k == 6, "constructor y destructor propios")
 	var s7 := _nodo("RaraSiete")
 	var a7 := []
 	s7.connect("terminó", func(x): a7.append(x))

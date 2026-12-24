@@ -36,6 +36,16 @@ func _ready():
 	var b = ClassDB.instantiate("Barra"); b.valor = 7; ok(b.valor == 1.0, "setter que limita"); b.free()
 	ok(Contador.total == 0 and ClassDB.can_instantiate("Pulso"), "el ejemplo con includes explicitos")
 	var av = ClassDB.instantiate("Avisos"); ok(av.has_method("trampa") and av.curar(self, 1), "avisos"); av.free()
+	var vi = ClassDB.instantiate("Visitante"); add_child(vi); remove_child(vi); add_child(vi)
+	ok(vi.entradas == 2 and vi.salidas == 1 and vi.listos == 1, "_enter_tree y _exit_tree, cada vez; _ready, una")
+	var di = ClassDB.instantiate("Diario"); di.ruta = "user://diario.txt"; di.anotar("algo"); di = null
+	ok(FileAccess.get_file_as_string("user://diario.txt") == "inicio\nalgo", "constructor y destructor")
+	var po = ClassDB.instantiate("Porton"); var pl := []; var ab := []
+	for i in 2: pl.append(ClassDB.instantiate("Palanca")); po.add_child(pl[i])
+	add_child(po); po.abierto.connect(func(): ab.append(po.ultima)); pl[1].mover(); pl[0].mover(); ok(ab == [0], "senales entre objetos, con bind")
+	var ec = ClassDB.instantiate("Escucha"); add_child(ec); ec.pulso.emit(); ec.pulso.emit(); ec.callar(); ec.callar(); ec.pulso.emit(); var ya: int = ec.tarde
+	await get_tree().process_frame; ok(ec.veces == 2 and ec.una == 1 and ya == 0 and ec.tarde == 3, "ONE_SHOT, DEFERRED y desconectar")
+	var mr = ClassDB.instantiate("Marcador"); add_child(mr); remove_child(mr); add_child(mr); Eventos.enemigo_derrotado.emit("Slime", 10); ok(mr.total == 10 and mr.text == "Slime: +10 (10)", "tablon de anuncios global")
 	var gu = ClassDB.instantiate("Guardia"); var pre := Node2D.new(); add_child(pre); gu.objetivo = pre; add_child(gu)
 	var es := []; gu.estado_cambiado.connect(func(x): es.append(x)); await get_tree().create_timer(0.8).timeout
 	ok(es == [1, 2] and gu.estado_actual() == 2, "maquina de estados"); gu.free()

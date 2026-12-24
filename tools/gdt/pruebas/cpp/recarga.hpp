@@ -10,7 +10,7 @@ public:
 	[[Setter(set_doble)]] int doble = 1; // el metodo va despues, a proposito
 	void set_doble(int v) { doble = v * 2; }
 	[[Storage]] int guardado = 6;
-	void _create() override { creado = 1; }
+	Recarga() { creado = 1; }
 	int get_creado() const { return creado; }
 	int get_interno() const { return interno; }
 	void set_interno(int v) { interno = v; }

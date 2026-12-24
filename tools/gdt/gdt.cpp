@@ -474,7 +474,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 	static const std::set<string> TRAS_PARENTESIS = { ";", "{", ":", "=", "->", "&", "[[", "const", "volatile", "noexcept", "override", "final", "requires" };
 	std::ostringstream o, props; // las propiedades, al final: su [[Setter]] puede ir después del campo
 	const string C = c.completo();
-	bool publico = c.es_struct, crear = false, destruir = false, ctor = false, dtor = false;
+	bool publico = c.es_struct;
 
 	for (size_t k = c.llave + 1; k < c.fin;) {
 		if (F.es(k, ";")) {
@@ -538,8 +538,6 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				F.error(ini, "esta declaración no termina: falta un ';', un ')' o una '}'");
 			}
 			k = F.acceso(e) ? e : e + 1;
-			ctor = ctor || es_ctor;
-			dtor = dtor || es_dtor;
 			// "Error (*f)(int)" es un puntero a función.
 			if (es_ctor || es_dtor || es_oper || amiga || suelto || !F.ident(p - 1) || F.es(p + 1, "*")) {
 				continue;
@@ -561,14 +559,6 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 				const Tok &a = F.t[cuerpo ? cuerpo : e], &z = F.t[e];
 				const string viejo = F.txt.substr(a.a, z.b - a.a);
 				ed.push_back({ a.a, z.b, b + "); }" + string(std::count(viejo.begin(), viejo.end(), '\n'), '\n') });
-			} else if (args.empty() && (N == "_create" || N == "_destroy")) {
-				(N == "_create" ? crear : destruir) = true;
-				for (size_t q = cpar; q < e; q++) { // no son virtuales de Godot: se admite el "override" por comodidad
-					if (F.es(q, "override") && !(cuerpo && q > cuerpo)) {
-						ed.push_back({ F.t[q].a, F.t[q].b, string(8, ' ') });
-					}
-				}
-				continue;
 			} else if (!publico || N[0] == '_' || oculto) {
 				continue;
 			}
@@ -633,14 +623,7 @@ static string procesar(const Fuente &F, const Clase &c, vector<Edicion> &ed, con
 		}
 	}
 
-	if ((crear && ctor) || (destruir && dtor)) {
-		F.error(c.llave, "la clase '" + c.nombre + "' tiene " + (crear && ctor ? "constructor propio y _create" : "destructor propio y _destroy") + ": usa solo uno");
-	}
-	string ins = " GDT_CLASS(" + c.nombre + ", " + c.base_txt + ")";
-	if (crear || destruir) {
-		ins += " public:" + (crear ? " " + c.nombre + "() { _create(); }" : string()) + (destruir ? " ~" + c.nombre + "() { _destroy(); }" : string()) + " private:";
-	}
-	ed.push_back({ F.t[c.llave].b, F.t[c.llave].b, ins + (c.es_struct ? " public:" : "") });
+	ed.push_back({ F.t[c.llave].b, F.t[c.llave].b, " GDT_CLASS(" + c.nombre + ", " + c.base_txt + ")" + (c.es_struct ? " public:" : "") });
 	return "void " + C + "::_bind_methods() {\n" + o.str() + props.str() + "}\n";
 }
 
@@ -990,7 +973,7 @@ protected:
 		cf += "-D" + d + "\n";
 	}
 	escribir(gen / "compile_flags.txt", cf + (automatico ? "-include\ncommon.hpp\n" : ""));
-	escribir(dir / "compile_flags.txt", cf + "-DGDT_CLANGD\n-Wno-pragma-once-outside-header\n" + (automatico ? "-include\ngodot-cpp/clangd.hpp\n" : ""));
+	escribir(dir / "compile_flags.txt", cf + "-Wno-pragma-once-outside-header\n" + (automatico ? "-include\ngodot-cpp/clangd.hpp\n" : ""));
 
 	for (auto &p : fuentes(gen)) { // restos de ficheros que ya no existen
 		if (!escritos.contains(p.lexically_normal())) {
@@ -1048,7 +1031,8 @@ static string capturar(const string &c, int &codigo) {
 #else
 	codigo = pclose(p);
 #endif
-	while (!r.empty() && (r.back() == '\n' || r.back() == '\r')) {
+	r.erase(std::remove(r.begin(), r.end(), '\r'), r.end()); // Windows
+	while (!r.empty() && r.back() == '\n') {
 		r.pop_back();
 	}
 	return r;
@@ -1323,7 +1307,7 @@ static void vigilar(const fs::path &juego) {
 			Config const c = leer_config(juego);
 			generar(juego, c);
 			compilar(juego, c, este_pc(), "debug");
-			std::cout << "gdt: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
+			std::cout << "gdt: " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
 		} catch (const Error &e) {
 			avisar(e.what()); // se sigue vigilando: lo normal es estar a medias
 		} catch (const fs::filesystem_error &e) { // el editor de texto puede estar guardando
@@ -1355,6 +1339,12 @@ static void validar_ref(const string &r) {
 
 static string traer(const string &ref) {
 	validar_ref(ref);
+	if (ref.size() >= 7 && ref.find_first_not_of("0123456789abcdef") == string::npos) {
+		try { // un commit que ya está aquí. Corto, como los que enseña gdt, el servidor no lo aceptaría
+			return git("log -1 --format=%H " + ref + " --");
+		} catch (const Error &) { // habrá que traerlo
+		}
+	}
 	git("fetch -q origin " + ref);
 	return git("rev-parse FETCH_HEAD");
 }
@@ -1384,7 +1374,7 @@ struct Version {
 			}
 			for (const auto &e : fs::recursive_directory_iterator(dir / raiz)) {
 				string const p = e.path().lexically_relative(dir).generic_string();
-				if (e.is_regular_file() && !p.starts_with("tools/gdt/pruebas/")) {
+				if (e.is_regular_file() && !p.starts_with("tools/gdt/pruebas/") && p != ".github/workflows/gdt.yml") { // las pruebas de gdt
 					r.insert(p);
 				}
 			}
@@ -1465,15 +1455,21 @@ static void actualizar_herramienta(const string &sha) {
 	const string fuente = leer(casa / "gdt.cpp");
 	try {
 		if (git("rev-parse HEAD") != sha) {
+			git("cat-file -e " + sha + ":tools/gdt/gdt.cpp");
 			git("merge -q --ff-only " + sha);
 		}
+		if (git("rev-parse HEAD") != sha) { // más antiguo que tu copia: retrocede, si no tiene commits tuyos
+			git("merge-base --is-ancestor HEAD origin/main");
+			git("reset -q --keep " + sha); // se niega si pisaría cambios sin guardar
+			std::cout << "gdt: tu copia de godot_template también ha vuelto a " << sha.substr(0, 7) << "\n";
+		}
 	} catch (const Error &) {
-		std::cout << "gdt: aviso: no he podido actualizar " << repo_gdt().generic_string() << " (¿otra rama o cambios sin guardar?).\n"
+		std::cout << "gdt: aviso: no he podido actualizar " << repo_gdt().generic_string() << " (¿otra rama, commits tuyos o cambios sin guardar?).\n"
 				  << "     Tu PC y la CI compilarán el C++ con versiones distintas.\n";
 		return;
 	}
 	if (leer(casa / "gdt.cpp") != fuente) {
-		std::cout << "gdt: hay una versión nueva de gdt. Recompílala como cuando la instalaste (docs/gdt.md).\n";
+		std::cout << "gdt: gdt.cpp ha cambiado. Recompílalo como cuando la instalaste (docs/gdt.md).\n";
 	}
 }
 

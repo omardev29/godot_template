@@ -30,8 +30,9 @@ mueves, recompílalo o define `GDT_HOME` con la ruta de `tools/gdt`.
 
 Un juego llama a los workflows de aquí **fijados a un commit**. Un cambio en godot_template no le
 afecta hasta que ejecutas `gdt update`, que enseña qué ha cambiado y actualiza también tu copia
-local. Revisa el diff, haz commit, y listo. Para volver atrás, deshaz ese commit o
-`gdt update <commit>`.
+local. Revisa el diff, haz commit, y listo. Para volver atrás, `gdt update <commit>`: también
+devuelve tu copia local a ese commit, para que tu PC y la CI compilen igual. Si tienes en ella commits tuyos no la
+toca, y te lo dice. **Si `gdt.cpp` ha cambiado, te pide que lo recompiles.**
 
 Los jobs se ejecutan siempre en el repositorio del juego: si es privado, sus logs y sus exports
 también.
@@ -65,11 +66,15 @@ o dos segundos. El [autocompletado de clangd](cpp.md#tu-editor-neovim-vs-code) f
 - `gdt.hpp` — lo que puede usar tu código: `gdt::global<T>()`
 - `gdt_class.hpp` y `gdt_bind.hpp` — solo para el código generado. El segundo decide qué se expone
 - `comun.cmake` — flags que deben coincidir con el template (`deprecated=no`, hilos en Web)
-- `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.7, con dos cambios pequeños que aplica el script de abajo
+- `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.7, con un cambio de tres líneas que aplica el script de abajo
 - `pruebas/probar.sh <gdt> <editor> [errores|juego|includes|analisis]` — prueba el C++ contra un editor de verdad.
   `pruebas/cpp/rarezas.hpp` guarda el C++ que alguna vez falló: añade ahí cada caso nuevo
 - `pruebas/versiones.sh <gdt>` — prueba `new`, `update` y `eject`
 - `pruebas/docs.sh <gdt> [editor]` — compila los ejemplos de esta documentación, y los ejecuta
+
+Funcionan en Linux, macOS y Git Bash. `.github/workflows/gdt.yml` las lanza al tocar gdt o la documentación, en los
+tres sistemas y cada una en su propio runner (18 a la vez), con el editor **oficial** de Godot: no necesitan secretos
+ni los repos privados. `cpp.yml` compila además el C++ de este repo para todas las plataformas.
 
 **Actualizar godot-cpp** (al subir de Godot): `./actualizar-godot-cpp.sh 4.8 <commit>`. Es lo
 único que necesita Python y SCons.

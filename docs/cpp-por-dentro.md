@@ -39,7 +39,6 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 |---|---|
 | `GDT_CLASS(Moneda, Area2D)` detrás de la `{` | Lo que toda clase de GDExtension necesita |
 | `{ emit_signal(...); }` en las `[[Signal]]` | Que llamarlas las emita |
-| Constructor y destructor, si hay `_create` o `_destroy` | Que se llamen |
 | `#line` al principio | Que los errores señalen tu archivo y tu línea |
 | `#include "gdt_class.hpp"` | Solo define `GDT_CLASS`: no trae nada de Godot |
 
@@ -161,12 +160,10 @@ con soporte para cargarlo.
 ## Qué ve clangd
 
 Tu archivo, no la copia de `gdt/gen/`. Así «ir a la definición» y renombrar trabajan sobre tu código. Para que lo
-entienda sin haber pasado por gdt, `cpp/compile_flags.txt` le dice tres cosas:
+entienda sin haber pasado por gdt, `cpp/compile_flags.txt` le dice dos cosas:
 
 - que incluya `godot-cpp/clangd.hpp`, con las 1.036 clases. El juego usa `gdt/gen/common.hpp`, que solo lleva las
   que aparecen en tu código, porque compilarlas todas sería lento;
-- que defina `GDT_CLANGD`, con el que `Wrapped` tiene unos `_create` y `_destroy` virtuales. En la compilación no
-  existen: gdt quita ese `override` en la copia;
 - que no avise de los atributos que no conoce.
 
 `gdt analyze` sí mira la copia, y traduce las líneas a las de tu archivo.

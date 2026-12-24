@@ -2,8 +2,9 @@
 # Compila todos los ejemplos de docs/*.md que empiezan por "// cpp/...", y con un editor
 # comprueba que hacen lo que dice la guía.  Uso: docs.sh <gdt> [editor-de-godot]
 set -euo pipefail
-GDT=$(realpath "$1"); RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; cd "$T"
+. "$(dirname "$0")/comun.sh"
+GDT=$(ruta "$1"); RAIZ=$(cd "$(dirname "$0")/../../.." && pwd)
+T=$(mktemp -d); trap 'cd /; rm -rf "$T" || true' EXIT; cd "$T"
 python3 - "$RAIZ"/docs/*.md <<'PY'
 import re, sys
 from pathlib import Path
@@ -26,7 +27,7 @@ printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\nauto_includes = fals
 (cd solo && "$GDT" build)
 [ $# -gt 1 ] || exit 0
 
-GODOT=$(realpath "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
-timeout 60 "$GODOT" --headless --path . --import >/dev/null 2>&1 </dev/null
-timeout 30 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
-[ "$(grep -c '✅' salida.txt)" -ge 29 ] && ! grep -qE '❌|ERROR' salida.txt
+GODOT=$(ruta "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
+importar
+limite 60 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
+[ "$(grep -c '✅' salida.txt)" -ge 34 ] && ! grep -qE '❌|ERROR' salida.txt || { echo "  ❌ algo no cuadra"; cat salida.txt; exit 1; }

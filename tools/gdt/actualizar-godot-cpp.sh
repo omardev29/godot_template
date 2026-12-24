@@ -16,10 +16,6 @@ sed -i -e 's/static void register_abstract_class();/static void register_abstrac
 	-e 's/_register_class<T, true>();/_register_class<T, true>(false, true, p_runtime);/' "$H"
 [ "$(grep -c 'p_runtime = false);\|abstract_class(bool p_runtime) {\|true>(false, true, p_runtime);' "$H")" = 4 ] \
 	|| { echo "register_abstract_class ha cambiado: revisa el parche"; exit 1; }
-# Y uno que solo ve clangd: que `void _create() override` no salga en rojo, sin callar los demás.
-H="$D/include/godot_cpp/classes/wrapped.hpp"
-sed -i 's|^\tvoid _notification(int p_what) {}$|#ifdef GDT_CLANGD\n\tvirtual void _create() {}\n\tvirtual void _destroy() {}\n#endif\n&|' "$H"
-[ "$(grep -c GDT_CLANGD "$H")" = 1 ] || { echo "Wrapped ha cambiado: revisa el parche"; exit 1; }
 grep -oE '^class \w+ : public \w+ \{' -r gen/include/godot_cpp/classes include/godot_cpp/classes --with-filename \
 	| sed -E 's|^.*/([^/]+\.hpp):class (\w+) .*|\2 \1|' | grep -v '^Wrapped ' | sort > "$D/clases.txt"
 # Qué clase devuelve cada método: en create_timer(1)->connect(...) no se nombra SceneTreeTimer.
