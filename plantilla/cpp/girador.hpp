@@ -1,4 +1,6 @@
 // Ejemplo: un nodo que gira. En Godot sale en "Añadir nodo", como cualquier otro.
+#pragma once
+
 using namespace godot;
 
 class Girador : public Node2D {

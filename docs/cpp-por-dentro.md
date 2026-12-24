@@ -40,7 +40,7 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 | `GDT_CLASS(Moneda, Area2D)` detrás de la `{` | Lo que toda clase de GDExtension necesita |
 | `{ emit_signal(...); }` en las `[[Signal]]` | Que llamarlas las emita |
 | Constructor y destructor, si hay `_create` o `_destroy` | Que se llamen |
-| `#pragma once` y `#line` al principio | Que los errores señalen tu archivo y tu línea |
+| `#line` al principio | Que los errores señalen tu archivo y tu línea |
 | `#include "gdt_class.hpp"` | Solo define `GDT_CLASS`: no trae nada de Godot |
 
 **5. Compilar.** `gdt build` llama a CMake. Solo se recompila lo que ha cambiado.
@@ -157,6 +157,34 @@ propiedades, y también sobrevive a la recarga.
 sin los textos de `not_exposed.txt`. En Linux y Windows la biblioteca de C++ va dentro, para que el
 jugador no tenga que instalar nada. En Web es un módulo WebAssembly aparte, y el motor se compila
 con soporte para cargarlo.
+
+## Qué ve clangd
+
+Tu archivo, no la copia de `gdt/gen/`. Así «ir a la definición» y renombrar trabajan sobre tu código. Para que lo
+entienda sin haber pasado por gdt, `cpp/compile_flags.txt` le dice tres cosas:
+
+- que incluya `godot-cpp/clangd.hpp`, con las 1.036 clases. El juego usa `gdt/gen/common.hpp`, que solo lleva las
+  que aparecen en tu código, porque compilarlas todas sería lento;
+- que defina `GDT_CLANGD`, con el que `Wrapped` tiene unos `_create` y `_destroy` virtuales. En la compilación no
+  existen: gdt quita ese `override` en la copia;
+- que no avise de los atributos que no conoce.
+
+`gdt analyze` sí mira la copia, y traduce las líneas a las de tu archivo.
+
+## Por qué GDExtension y no un módulo
+
+Un módulo de C++ va compilado dentro del motor, así que el compilador puede optimizar las llamadas entre los dos.
+Lo medimos con el mismo código y el mismo motor (4.7, Linux, ThinLTO). Hay ruido entre pasadas:
+
+| | GDExtension | Módulo |
+|---|---|---|
+| `get_position()` | 7,4 ns | 5,3 ns |
+| `set_position()` | 28 ns | 26 ns |
+| 50.000 nodos con `_process` | ~19 ms | ~13 ms |
+
+Con 1.000 nodos son unos 0,1 ms por fotograma. A cambio, un módulo obliga a recompilar el motor por juego (unos
+310 minutos de máquina entre todas las plataformas), no tiene `_ready` ni `_process` virtuales, y haría que lo que
+pruebas no fuera lo que publicas. No compensa: [agrupar llamadas](cpp.md#que-vaya-rápido) ahorra mucho más.
 
 ## Límites
 

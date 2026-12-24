@@ -1,5 +1,7 @@
 // Sin `using namespace godot`: ni hace falta, ni se cuela el de otros ficheros. Estos dos
 // nombres existen en Godot, y con un using serian ambiguos.
+#pragma once
+
 struct Timer {
 	int mio = 1;
 };

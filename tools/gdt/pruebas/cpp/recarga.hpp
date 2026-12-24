@@ -1,3 +1,4 @@
+#pragma once
 #include "de_extra.h"
 using namespace godot;
 

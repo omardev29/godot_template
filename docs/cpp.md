@@ -3,7 +3,7 @@
 Escribes una clase en `cpp/`, guardas, y aparece en Godot como un nodo más. Sin `GDCLASS`, sin
 `_bind_methods`, sin `register_types.cpp` y sin `#include` de Godot.
 
-- [Empezar](#empezar) · [El día a día](#el-día-a-día)
+- [Empezar](#empezar) · [El día a día](#el-día-a-día) · [Tu editor: Neovim, VS Code...](#tu-editor-neovim-vs-code)
 - [Lo básico: un personaje](#lo-básico-un-personaje)
 - [De GDScript a C++](#de-gdscript-a-c)
 - [Imprimir, avisar y fallar bien](#imprimir-avisar-y-fallar-bien)
@@ -49,6 +49,7 @@ Crea `cpp/saludo.hpp`:
 
 ```cpp
 // cpp/saludo.hpp
+#pragma once
 using namespace godot;
 
 class Saludo : public Node {
@@ -60,6 +61,9 @@ public:
 	}
 };
 ```
+
+**`#pragma once` va en la primera línea de cada `.hpp`.** Dice «si este archivo ya se ha incluido, sáltatelo».
+Un `#include` es copiar y pegar: sin él, dos archivos que incluyan el mismo darían la clase por duplicada.
 
 **El `using namespace godot;` es opcional.** gdt no lo pone por ti: sin él, escribe `godot::Node`,
 `godot::String`... Como en cualquier `.hpp`, afecta también a quien lo incluya.
@@ -88,10 +92,34 @@ cambies el `.hpp` y guardes, al volver a Godot ya tiene el código nuevo.
 
 A git se suben `cpp/` y `game.toml`. La carpeta `gdt/` no: se genera entera.
 
+## Tu editor: Neovim, VS Code...
+
+Cualquier editor con **clangd** autocompleta la API de Godot, enseña los errores al escribir y te lleva a la
+definición. gdt le deja la configuración hecha en `cpp/compile_flags.txt`: ejecuta `gdt build` una vez y abre el
+juego.
+
+| | |
+|---|---|
+| **LazyVim** | `:LazyExtras`, activa `lang.clangd` y reinicia |
+| **Neovim** | `vim.lsp.enable("clangd")`, con nvim-lspconfig |
+| **VS Code** | La extensión *clangd*. Desactiva IntelliSense de la de Microsoft: se pisan |
+| **CLion, Zed, Helix, Qt Creator** | Ya usan clangd |
+
+- **Ves todas las clases de Godot**, también las que aún no has usado: escribe `GPUPart` y salen. Son solo para
+  clangd; tu juego se compila únicamente con las que usa.
+- El primer archivo tarda unos 3 segundos en abrirse y clangd ocupa unos 300 MB, porque lee toda la API. Después,
+  completar es instantáneo.
+- Conoce los `[[atributos]]`, las señales y `_create`/`_destroy`. Si marca un `override` en rojo, hay una errata o
+  los parámetros no son esos: Godot nunca llamaría a ese método.
+- `compile_flags.txt` lleva rutas de tu PC, así que no se sube a git. Tras clonar el juego, `gdt build`.
+- **Si no reconoce nada**, comprueba que existe ese archivo y reinicia clangd (`:LspRestart` en Neovim).
+- Con `auto_includes = false` clangd ve lo mismo que el compilador: solo lo que incluyas tú.
+
 ## Lo básico: un personaje
 
 ```cpp
 // cpp/jugador.hpp
+#pragma once
 using namespace godot;
 
 class Jugador : public CharacterBody2D {
@@ -180,6 +208,7 @@ Tres reglas que lo cubren casi todo:
 
 ```cpp
 // cpp/avisos.hpp
+#pragma once
 using namespace godot;
 
 class Avisos : public Node {
@@ -238,6 +267,7 @@ funcionan, y son más rápidos en un bucle.
 
 ```cpp
 // cpp/textos.hpp
+#pragma once
 using namespace godot;
 
 class Textos : public Node {
@@ -294,6 +324,7 @@ Todo campo **público** que Godot entienda sale en el inspector y se guarda en l
 
 ```cpp
 // cpp/arma.hpp
+#pragma once
 using namespace godot;
 
 class Arma : public Node2D {
@@ -351,6 +382,7 @@ no se ejecute nunca.
 
 ```cpp
 // cpp/reloj.hpp
+#pragma once
 using namespace godot;
 
 class Reloj : public Node {
@@ -396,6 +428,7 @@ Declárala con `[[Signal]]` y **emítela llamándola**. Para conectar desde C++,
 
 ```cpp
 // cpp/meta.hpp
+#pragma once
 using namespace godot;
 
 class Meta : public Area2D {
@@ -429,6 +462,7 @@ Pon `[[Global]]` en la clase. No hay que tocar *Ajustes del proyecto*:
 
 ```cpp
 // cpp/partida.hpp
+#pragma once
 using namespace godot;
 
 class [[Global]] Partida : public Node {
@@ -477,6 +511,7 @@ Partida.puntos_cambiados.connect(_actualizar)
 
 ```cpp
 // cpp/moneda.hpp
+#pragma once
 #include "partida.hpp"
 
 using namespace godot;
@@ -513,6 +548,7 @@ editor (una interfaz, un reproductor de música con sus nodos): su raíz puede s
 
 ```cpp
 // cpp/generador.hpp
+#pragma once
 using namespace godot;
 
 class Generador : public Node2D {
@@ -557,6 +593,7 @@ private:
 
 ```cpp
 // cpp/objeto.hpp
+#pragma once
 using namespace godot;
 
 class Objeto : public Resource {
@@ -590,6 +627,7 @@ si es un nodo. Un nodo dentro del árbol lo libera su padre. Un `Ref<T>` no se l
 
 ```cpp
 // cpp/misil.hpp
+#pragma once
 using namespace godot;
 
 class Misil : public Node2D {
@@ -618,6 +656,7 @@ Una clase con métodos `= 0` es **abstracta**: Godot la conoce, pero no deja cre
 
 ```cpp
 // cpp/enemigo.hpp
+#pragma once
 using namespace godot;
 
 class Enemigo : public CharacterBody2D {
@@ -682,6 +721,7 @@ C++ no tiene `await`. En su lugar, di qué método se ejecuta después:
 
 ```cpp
 // cpp/cofre.hpp
+#pragma once
 using namespace godot;
 
 class Cofre : public Node2D {
@@ -723,6 +763,7 @@ private:
 
 ```cpp
 // cpp/barra.hpp
+#pragma once
 using namespace godot;
 
 class [[Tool]] Barra : public Control { // con [[Tool]] se ve tambien en el editor
@@ -763,6 +804,7 @@ de C++ en un método con nombre normal y llámalo desde el script.
 
 ```cpp
 // cpp/puente.hpp
+#pragma once
 using namespace godot;
 
 class Puente : public Node {
@@ -793,7 +835,7 @@ menús y pegar piezas.
 
 ## Archivos, módulos y tu propio C++
 
-- Las clases de Godot van en un **`.hpp`**. Puedes poner varias en el mismo, y subcarpetas en `cpp/`.
+- Las clases de Godot van en un **`.hpp`**, que empieza por `#pragma once`. Puedes poner varias en el mismo, y subcarpetas en `cpp/`.
 - Los métodos largos pueden ir en un **`.cpp`**:
 
 ```cpp
@@ -874,6 +916,7 @@ Entonces gdt **no añade nada**: cada archivo tiene lo que tú incluyas, como en
 
 ```cpp
 // cpp/explicito.hpp
+#pragma once
 #include "gdt.hpp" // solo si usas gdt::global<T>()
 
 #include <godot_cpp/classes/node.hpp>
@@ -1104,6 +1147,7 @@ Un `enum class`, un método para cambiar y un `switch`. Para la mayoría de pers
 
 ```cpp
 // cpp/guardia.hpp
+#pragma once
 using namespace godot;
 
 class Guardia : public CharacterBody2D {
@@ -1161,6 +1205,7 @@ private:
 
 ```cpp
 // cpp/guardado.hpp
+#pragma once
 using namespace godot;
 
 class Guardado : public Node {
@@ -1195,6 +1240,7 @@ Crear y borrar cientos de balas por segundo cuesta. Guárdalas y reutilízalas:
 
 ```cpp
 // cpp/reserva.hpp
+#pragma once
 #include <vector>
 
 using namespace godot;
@@ -1239,6 +1285,7 @@ Mide antes: con unas decenas de nodos no se nota.
 
 ```cpp
 // cpp/calculo.hpp
+#pragma once
 #include <atomic>
 
 using namespace godot;
@@ -1295,6 +1342,7 @@ principal, así que el código vale, pero el juego se para mientras dura.
 
 ```cpp
 // cpp/cargador.hpp
+#pragma once
 using namespace godot;
 
 class Cargador : public Node {
@@ -1337,6 +1385,7 @@ private:
 
 ```cpp
 // cpp/tablero.hpp
+#pragma once
 using namespace godot;
 
 class Tablero : public Node2D {
@@ -1371,6 +1420,7 @@ nodo**:
 
 ```cpp
 // cpp/enjambre.hpp
+#pragma once
 #include <vector>
 
 using namespace godot;
@@ -1430,6 +1480,7 @@ en el árbol de escenas. Los dos los usa el editor, así que la clase tiene que 
 
 ```cpp
 // cpp/trampilla.hpp
+#pragma once
 using namespace godot;
 
 class [[Tool]] Trampilla : public Node2D {
@@ -1548,6 +1599,7 @@ Usa dos programas, que ven cosas distintas. **Son opcionales**: con uno basta, y
 - **Pasa `gdt analyze` de vez en cuando**, sobre todo antes de publicar.
 - **Empieza en GDScript y pasa a C++ lo que lo merezca.** Una clase de C++ se usa igual que una de GDScript, así
   que el cambio no se nota desde fuera.
+- **`#pragma once` en cada `.hpp`**, aunque hoy solo lo incluya un archivo.
 - **Pon `override` siempre.** `void _ready(int)` sin él compila y no se ejecuta nunca.
 - **Pon `const` a los métodos que no cambian nada.** El compilador te avisa si te equivocas.
 - **Inicializa todo:** `int x = 0;`, `Node *n = nullptr;`. Un `int x;` no vale cero: vale lo que hubiera ahí.
@@ -1606,6 +1658,8 @@ ni lo que genere una macro tuya: gdt lee el código antes de que se expandan.
 
 **«'Node' was not declared in this scope».** Falta `using namespace godot;`, o el `godot::` delante. Con
 `auto_includes = false`, también puede faltar su `#include`.
+
+**«redefinition of 'class X'».** Falta `#pragma once` en la primera línea del `.hpp` donde está esa clase.
 
 **«Cannot get class 'X'» al abrir el proyecto.** Falta compilar: `gdt build`.
 

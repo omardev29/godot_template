@@ -92,6 +92,21 @@ public:
 CPP
 printf '#include "a.hpp"\n#include <godot_cpp/variant/utility_functions.hpp>\nvoid nada() { godot::UtilityFunctions::print(1); }\n' > cpp/b.cpp
 "$GDT" build > salida.txt 2>&1 || { cat salida.txt; exit 1; }
+if command -v clangd > /dev/null; then
+	sed -i 's/^auto_includes = false/auto_includes = true/' game.toml; mv cpp "$T/otra"; mkdir cpp
+	printf '#pragma once\nusing namespace godot;\nclass C : public Node {\npublic:\n\tvoid _create() override {}\n\t[[Signal]] void s(int x);\n};\n' > cpp/c.hpp; "$GDT" gen > /dev/null
+	sed -i 's/_create() override {}/_create() override { GPUParticles2D *g = nullptr; add_child(g); s(1); }/' cpp/c.hpp # sin pasar por gdt
+	errores() { # su código de salida no vale: cuenta como fallo las refactorizaciones que no aplican
+		clangd --check=cpp/c.hpp > todo.txt 2>&1 || true
+		grep -q 'All checks completed' todo.txt || { echo "  ❌ clangd no ha terminado"; exit 1; }
+		grep -E '\] Line [0-9]+: ' todo.txt > salida.txt
+	}
+	if errores; then echo "  ❌ clangd protesta"; cat salida.txt; exit 1; fi
+	sed -i 's/_create() override/_craete() override/' cpp/c.hpp
+	errores || { echo "  ❌ clangd no ve una errata en un override"; exit 1; }
+	echo "  ✅ clangd conoce clases sin usar, señales y _create, y ve las erratas"
+	sed -i 's/^auto_includes = true/auto_includes = false/' game.toml; rm -r cpp; mv "$T/otra" cpp
+fi
 for c in . .. ../fuera gdt; do
 	sed -i "s|^activo = true|activo = true\ncarpeta = \"$c\"|" game.toml
 	if "$GDT" gen > salida.txt 2>&1; then echo "  ❌ admite carpeta = $c"; exit 1; fi; sed -i '/^carpeta/d' game.toml
