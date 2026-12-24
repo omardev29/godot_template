@@ -38,7 +38,7 @@ public:
 	int tras_puntero = 1;
 	template <class T> struct Par { T a, b; };
 	int tras_plantilla = 1;
-	void _create(int con_parametros) { x = con_parametros; }
+	void _con_guion(int v) { x = v; }
 	int x = 1;
 	[[Setter(poner), Getter(_leer)]] int privados = 0;
 	int uso_final() { return 1; }

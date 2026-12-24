@@ -14,7 +14,7 @@ gdt build          # compila el C++; luego ábrelo con el editor de godot_custom
 Crea el repositorio en GitHub, súbelo, y configura lo de abajo. Después:
 
 1. **Actions → Build Export Templates**, solo si tu `[godot]`, `[build]` y `[cpp]` no coinciden con
-   una configuración ya compilada. Los templates se comparten entre todos tus juegos. Con todas las
+   una configuración ya compilada. [Los templates se comparten](templates.md) entre todos tus juegos. Con todas las
    plataformas tarda alrededor de hora y media. Si falla una, repite solo esa con `solo`; las demás ya
    quedan publicadas.
    Si este repo es público, compílalos aquí: los minutos son gratis y las máquinas, el doble de grandes.

@@ -3,7 +3,7 @@
 # Lo que no pongas toma el valor por defecto que se ve aquí. Una clave mal escrita es
 # un error, no se ignora. Comprobarlo en local:
 #
-#     python3 .github/scripts/config.py validar
+#     python3 ../godot_template/.github/scripts/config.py validar
 #
 # Lo único que NO va aquí son los secretos (tokens, keystore...): esos viven en
 # GitHub > Settings > Secrets and variables > Actions. La lista está en el README.

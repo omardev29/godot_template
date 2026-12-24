@@ -13,18 +13,17 @@ plataformas = ["windows", "linux", "web"]
 itch = "omardev29/mi-juego"
 ```
 
-- **Una clave mal escrita es un error**, con sugerencia. `python3 .github/scripts/config.py validar`
-  lo comprueba en local.
+- **Una clave mal escrita es un error**, con sugerencia. Para comprobarlo en local, en la raíz del juego:
+  `python3 ../godot_template/.github/scripts/config.py validar`
 - **`export_presets.cfg` sigue siendo tuyo**: lo editas en Godot. Al exportar, la CI le aplica encima
   lo que diga `game.toml`. Para pisar cualquier otra opción: `[presets.Web]`.
 - **`perfil = "2d"` no lleva 3D.** Si usas `Node3D`, `Camera3D` o `WorldEnvironment` (el *glow* de un
   juego 2D), la validación falla y te pide `"3d"`: sin eso el nodo desaparece del juego exportado sin
   dar error. El editor siempre lleva 3D, así que ahí no lo notarías.
 - **El motor va por hash.** La configuración da un código (`templates-4.7-stable-2673d072`) y el
-  export exige justo ese. Nunca exportas con un motor al que le falte algo, y volver a una
-  configuración anterior reutiliza sus templates.
-- **Recortar más:** el editor de Godot genera un build profile (*Proyecto → Herramientas → Editor de
-  configuración de compilación*). Guárdalo y ponlo en `[build] gdbuild`. Cada export comprueba que
-  no quita una clase que usas, también desde C++.
+  export exige justo ese. Nunca exportas con un motor al que le falte algo, y los juegos con la misma
+  configuración comparten templates. [Cómo reutilizarlos](templates.md).
+- **Recortar más:** un [`.gdbuild`](templates.md#el-gdbuild) hecho con el editor quita del motor las clases que no
+  usas. Cada export comprueba que no quita ninguna que uses, también desde C++.
 
 Versión del juego: un tag `v1.2.3` la escribe en Windows, macOS, iOS y Android (`version/code` 10203).

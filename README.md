@@ -40,6 +40,7 @@ En Windows y para lo de GitHub: [primeros pasos](docs/primeros-pasos.md).
 | [El C++ por dentro](docs/cpp-por-dentro.md) | Qué hace gdt con tu código, paso a paso |
 | [`gdt`](docs/gdt.md) | Los comandos, y cómo actualizar los workflows de un juego |
 | [`game.toml`](docs/game-toml.md) | La configuración |
+| [Export templates](docs/templates.md) | Qué son, cuándo se reutilizan y cuándo hay que compilarlos |
 | [Publicar](docs/publicar.md) | itch.io, Google Play, iOS, firma de Android |
 | [Tests](docs/tests.md) | Qué se comprueba de cada export, y qué no |
 | [El pipeline](docs/pipeline.md) | Qué garantiza y cuánto dura sin tocarlo |
