@@ -12,7 +12,7 @@ En los *releases* de **`godot_custom`**, que es privado siempre: llevan las clav
 ```
 godot_custom → Releases
   engine-4.7-stable                  el editor y el código del motor
-  templates-4.7-stable-2673d072      los templates de una configuración
+  templates-4.7-stable-afd49ccc      los templates de una configuración
      game.toml                         la que los generó, para saber qué es
      linux_release.x86_64.template.zip
      web_dlink_nothreads_release.zip.template.zip
@@ -24,7 +24,7 @@ apuntarlo en ningún sitio, porque sale de tu `game.toml`. Para verlo, en la ra�
 
 ```bash
 python3 ../godot_template/.github/scripts/config.py validar
-# ✅ game.toml correcto · perfil 2d · Godot 4.7-stable · configuración 2673d072
+# ✅ game.toml correcto · perfil 2d · Godot 4.7-stable · configuración afd49ccc
 ```
 
 ## Qué se puede reutilizar
@@ -36,24 +36,24 @@ python3 ../godot_template/.github/scripts/config.py validar
 | `[godot] version` | Nombre, versión, iconos, identificadores |
 | `[build] perfil`: `2d`, `2d-minimo` o `3d` | Tus escenas, scripts, imágenes y sonidos |
 | `modulos`, `quitar_modulos`, `optimizar`, `lto`, `[build.opciones]` | Tu C++, y sus `definiciones` o `estandar` |
-| El contenido del `.gdbuild` | `[export] plataformas`, salvo lo de Web de abajo |
+| El contenido del `.gdbuild` | `[export] plataformas`, en cualquier combinación |
 | El renderer de `project.godot`: *Compatibility*, o *Forward+* / *Mobile* | Las arquitecturas de Android: siempre se compilan las cuatro |
-| Usar C++ **y** exportar a Web a la vez, o no | `export_presets.cfg`, `[tests]` y `[deploy]` |
+| | `export_presets.cfg`, `[tests]` y `[deploy]` |
 
 Ejemplos, con lo que da cada uno hoy:
 
 | Configuración | Código |
 |---|---|
-| Un juego de `gdt new`, sin tocar nada | `2673d072`, el mismo que este repo |
-| Ese, con otro nombre, otro icono y sin Android | `2673d072` |
-| Ese, sin C++ o sin Web en `plataformas` | `332954cb` |
-| Con *Forward+* | `59e959a5` |
-| `perfil = "2d-minimo"` | `cbd7e9f0` |
-| `perfil = "3d"` | `17b47b7f` |
-| `perfil = "3d"` con *Forward+* | `ee2006fa` |
+| Un juego de `gdt new`, sin tocar nada | `afd49ccc`, el mismo que este repo |
+| Ese, con otro nombre, otro icono, sin C++ o solo para PC | `afd49ccc` |
+| Con *Forward+* | `6454f7e0` |
+| `perfil = "2d-minimo"` | `1e795259` |
+| `perfil = "3d"` | `2b3b6463` |
+| `perfil = "3d"` con *Forward+* | `83a9f543` |
 
-Lo de Web: para cargar C++, el motor de Web se compila de otra forma, y hoy eso cambia el código de **todas** las
-plataformas. Si haces un juego en C++ solo para PC, deja `"web"` en `plataformas` y reutilizarás los normales.
+**Web es el único caso especial:** para cargar C++ necesita un motor compilado de otra forma. Son dos archivos distintos
+(`web_dlink_nothreads_release` con C++, `web_nothreads_release` sin él) y caben en el mismo release. Si un juego necesita
+el que falta, se compila solo ese, con `solo` = `web`.
 
 **Para reutilizar al máximo, deja `[build]` como viene.** Con `2d` y `3d` cubres casi todo. Cada módulo que quites o
 pongas en un juego es otra hora y media de compilación que solo le sirve a él.
@@ -107,7 +107,7 @@ plataformas.
 Si faltan, el export para enseguida y dice cuáles:
 
 ```
-Faltan templates para la configuracion actual de game.toml (templates-4.7-stable-17b47b7f): linux_release.x86_64 ...
+Faltan templates para la configuracion actual de game.toml (templates-4.7-stable-2b3b6463): linux_release.x86_64 ...
 Lanza 'Build Export Templates' (con 'solo' si falta una plataforma) y repite.
 ```
 

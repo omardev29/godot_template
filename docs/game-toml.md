@@ -20,7 +20,7 @@ itch = "omardev29/mi-juego"
 - **`perfil = "2d"` no lleva 3D.** Si usas `Node3D`, `Camera3D` o `WorldEnvironment` (el *glow* de un
   juego 2D), la validación falla y te pide `"3d"`: sin eso el nodo desaparece del juego exportado sin
   dar error. El editor siempre lleva 3D, así que ahí no lo notarías.
-- **El motor va por hash.** La configuración da un código (`templates-4.7-stable-2673d072`) y el
+- **El motor va por hash.** La configuración da un código (`templates-4.7-stable-afd49ccc`) y el
   export exige justo ese. Nunca exportas con un motor al que le falte algo, y los juegos con la misma
   configuración comparten templates. [Cómo reutilizarlos](templates.md).
 - **Recortar más:** un [`.gdbuild`](templates.md#el-gdbuild) hecho con el editor quita del motor las clases que no

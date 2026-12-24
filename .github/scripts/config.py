@@ -235,9 +235,10 @@ def web_dlink(cfg):
 
 def hash_config(cfg, proj, proyecto):
     """Identifica el MOTOR que pide este juego. Las plataformas no entran a proposito:
-    quitar una no cambia los templates de las demas."""
+    quitar una no cambia los templates de las demas. Tampoco el dlink de Web: ese template
+    ya lleva otro nombre, y los dos caben en el mismo release."""
     h = hashlib.sha256()
-    h.update(f"{REVISION}\n{cfg['godot']['version']}\n{cfg['build']['lto']}\n{web_dlink(cfg)}\n".encode())
+    h.update(f"{REVISION}\n{cfg['godot']['version']}\n{cfg['build']['lto']}\n".encode())
     h.update(custom_py(cfg, proj).encode())
     if g := cfg["build"]["gdbuild"]:
         # JSON normalizado: un checkout con CRLF no debe cambiar el hash.
