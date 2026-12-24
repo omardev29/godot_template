@@ -108,6 +108,10 @@ sale con 0. En CI `.godot/` nunca existe, así que pasaría siempre.
 **Cómo saber si sigue haciendo falta**: borra `.godot/` en un juego con C++ y lanza
 `godot --headless --import; echo $?`. Lo cubre `tools/gdt/pruebas/probar.sh`.
 
+**Queda una versión intermitente**, incluso con la extensión en la lista: `Parameter "singleton" is null.
+at: is_cmdline_mode` y exit 134 al cerrarse, después de importar. Pasa con el editor oficial y con el nuestro. No
+estropea nada, así que `export.yml` y las pruebas lo reintentan.
+
 ---
 
 ## Cosas que NO parcheamos pero conviene conocer

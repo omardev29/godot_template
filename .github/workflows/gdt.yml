@@ -1,0 +1,129 @@
+name: Pruebas de gdt
+
+# Cada parte de tools/gdt/pruebas, en Linux, Windows y macOS, y cada una en su runner: van
+# todas a la vez. No usan ningun secreto ni los repos privados: el editor es el oficial de
+# Godot, asi que valen tambien con el repo publico. Un juego ejectado no se lleva este fichero.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/gdt/**'
+      - 'docs/**'
+      - 'plantilla/**'
+      - '.github/workflows/gdt.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gdt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    name: ${{ matrix.sistema }} · ${{ matrix.parte }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [linux, windows, macos]
+        parte: [versiones, errores, juego, includes, analisis, docs]
+        include:
+          - sistema: linux
+            os: ubuntu-24.04
+            editor: Godot_v4.7-stable_linux.x86_64
+            zip: Godot_v4.7-stable_linux.x86_64.zip
+            sha256: 0b1a6c54c2c619c12e169fe9241edda4b81080b519451cec2984bf0d2c6cb73c
+          - sistema: windows
+            os: windows-2022
+            editor: Godot_v4.7-stable_win64_console.exe
+            zip: Godot_v4.7-stable_win64.exe.zip
+            sha256: 02a5312236f4e0209c78bcb2f52135b1963e6b8888c873c9cee81459e60bcd71
+          - sistema: macos
+            os: macos-15
+            editor: Godot.app/Contents/MacOS/Godot
+            zip: Godot_v4.7-stable_macos.universal.zip
+            sha256: a6708c336f690e0dd8abd3d587d661707f4f33ed436946a3ec000d2fb497fd6c
+    defaults:
+      run:
+        shell: bash
+    env:
+      PARTE: ${{ matrix.parte }}
+      PYTHONUTF8: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          fetch-depth: ${{ matrix.parte == 'versiones' && 0 || 1 }}
+          persist-credentials: false
+
+      - name: Herramientas
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS:$PARTE" in
+            Linux:*)
+              source .github/scripts/retry.sh
+              P="cmake ninja-build"
+              case "$PARTE" in includes) P="$P clangd" ;; analisis) P="clang-tidy cppcheck" ;; esac
+              retry_apt sudo apt-get update -qq
+              # shellcheck disable=SC2086
+              retry_apt sudo apt-get install -y -qq --no-install-recommends $P ;;
+            macOS:includes|macOS:analisis)
+              brew install --quiet ninja llvm cppcheck
+              echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+              # El clang de Homebrew no sabe donde estan las cabeceras del sistema.
+              echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV" ;;
+            macOS:*)
+              command -v ninja > /dev/null || brew install --quiet ninja ;;
+            Windows:includes|Windows:analisis)
+              # LLVM ya viene en la imagen.
+              [ "$PARTE" = includes ] || choco install cppcheck -y --no-progress
+              printf '%s\n' 'C:\Program Files\LLVM\bin' 'C:\Program Files\Cppcheck' >> "$GITHUB_PATH" ;;
+          esac
+
+      # godot-cpp ya compilado. gdt lo rehace solo si no le vale.
+      - name: Cache de godot-cpp
+        if: matrix.parte != 'versiones' && matrix.parte != 'analisis'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: .gdt-cache
+          key: gdt-pruebas-${{ matrix.os }}-${{ hashFiles('tools/gdt/godot-cpp/**', 'tools/gdt/*.cmake', '.github/workflows/gdt.yml') }}
+
+      - name: Compilar gdt
+        run: |
+          set -euo pipefail
+          mkdir gdt-bin
+          if [ "$RUNNER_OS" = Windows ]; then
+            cmake -S tools/gdt/herramienta -B gdt-obj
+            cmake --build gdt-obj --config Release
+            cp gdt-obj/Release/gdt.exe gdt-bin/
+          else
+            c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o gdt-bin/gdt
+          fi
+
+      - name: Editor de Godot
+        if: matrix.parte == 'juego' || matrix.parte == 'docs'
+        env:
+          ZIP: ${{ matrix.zip }}
+          SHA: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors -o editor.zip \
+            "https://github.com/godotengine/godot-builds/releases/download/4.7-stable/$ZIP"
+          echo "$SHA  editor.zip" | shasum -a 256 -c -
+          mkdir editor; unzip -q editor.zip -d editor
+
+      - name: Probar
+        env:
+          BINARIO: ${{ matrix.editor }}
+        run: |
+          set -euo pipefail
+          GDT=gdt-bin/gdt; RAIZ=$PWD
+          if [ "$RUNNER_OS" = Windows ]; then GDT=$GDT.exe; RAIZ=$(cygpath -m "$PWD"); fi
+          export GDT_HOME="$RAIZ/tools/gdt" GDT_CACHE="$RAIZ/.gdt-cache"
+          case "$PARTE" in
+            versiones|docs) bash "tools/gdt/pruebas/$PARTE.sh" "$GDT" "editor/$BINARIO" ;;
+            *) bash tools/gdt/pruebas/probar.sh "$GDT" "editor/$BINARIO" "$PARTE" ;;
+          esac

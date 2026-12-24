@@ -409,7 +409,13 @@ jobs:
 
           # Importar primero: el checkout es un proyecto fresco sin .godot/, y
           # exportar sin cache de importacion produce un juego sin assets.
-          "$BIN" --headless --import
+          # Godot 4.7 aborta a veces al cerrarse, con todo ya importado (docs/bugs-ajenos.md, E7).
+          # La segunda pasada no tiene nada que importar; un fallo de verdad se repite las tres.
+          for i in 1 2 3; do
+            if "$BIN" --headless --import; then break; fi
+            [ "$i" -lt 3 ] || { echo "::error::La importacion falla siempre"; exit 1; }
+            echo "::warning::La importacion ha fallado ($i/3): reintento"
+          done
           echo "Importacion completada."
 
           # ── Barrido de escenas (solo una vez, en la leg de Linux) ──────────────
