@@ -30,4 +30,4 @@ printf '[godot]\nengine_repo = "a/b"\n[cpp]\nactivo = true\nauto_includes = fals
 GODOT=$(ruta "$2"); cp "$RAIZ"/tools/gdt/pruebas/docs/* .
 importar
 limite 60 "$GODOT" --headless --path . </dev/null 2>&1 | tee salida.txt | grep -aE '✅|❌|ERROR' || true
-[ "$(grep -c '✅' salida.txt)" -ge 34 ] && ! grep -qE '❌|ERROR' salida.txt || { echo "  ❌ algo no cuadra"; cat salida.txt; exit 1; }
+[ "$(grep -c '✅' salida.txt)" -ge 40 ] && ! grep -qE '❌|ERROR' salida.txt || { echo "  ❌ algo no cuadra"; cat salida.txt; exit 1; }

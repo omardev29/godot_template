@@ -46,6 +46,17 @@ func _ready():
 	var ec = ClassDB.instantiate("Escucha"); add_child(ec); ec.pulso.emit(); ec.pulso.emit(); ec.callar(); ec.callar(); ec.pulso.emit(); var ya: int = ec.tarde
 	await get_tree().process_frame; ok(ec.veces == 2 and ec.una == 1 and ya == 0 and ec.tarde == 3, "ONE_SHOT, DEFERRED y desconectar")
 	var mr = ClassDB.instantiate("Marcador"); add_child(mr); remove_child(mr); add_child(mr); Eventos.enemigo_derrotado.emit("Slime", 10); ok(mr.total == 10 and mr.text == "Slime: +10 (10)", "tablon de anuncios global")
+	var vg = ClassDB.instantiate("Vigilante"); add_child(vg); vg.trabajar(); ok(Performance.get_custom_monitor("juego/enemigos") == 999, "monitor propio")
+	var f1 = ClassDB.instantiate("Frontera"); var f2 = ClassDB.instantiate("Frontera"); f1.mal(500, 0.016); f2.bien(500, 0.016); ok(f1.position.is_equal_approx(f2.position), "frontera: mal y bien dan lo mismo"); f1.free(); f2.free()
+	var vs = ClassDB.instantiate("Vista"); add_child(vs); await get_tree().physics_frame; ok(not vs.hay_pared(Vector2.ZERO, Vector2(10, 0)), "rayo reutilizado")
+	var ll = ClassDB.instantiate("Lluvia"); add_child(ll); await get_tree().process_frame; remove_child(ll); add_child(ll); await get_tree().process_frame; ok(ll.is_inside_tree(), "RenderingServer sin nodos, entrando dos veces")
+	var mu = ClassDB.instantiate("Multitud"); var pt := PackedVector2Array(); seed(3)
+	for i in 400: pt.append(Vector2(randf() * 1152, randf() * 648))
+	mu.poner(pt); var pr := 0
+	for i in 400:
+		for j in range(i + 1, 400): pr += 1 if pt[i].distance_squared_to(pt[j]) < 256 else 0
+	ok(mu.apartar() == pr and pr > 0 and mu.leer().size() == 400, "la rejilla encuentra las mismas parejas: %d" % pr); mu.free()
+	var te = ClassDB.instantiate("Terreno"); var tg: PackedFloat32Array = te.generar(64); ok(tg.size() == 4096 and is_equal_approx(tg[64 * 3 + 10], sin(0.5) * cos(0.15)), "varios nucleos"); te.free()
 	var gu = ClassDB.instantiate("Guardia"); var pre := Node2D.new(); add_child(pre); gu.objetivo = pre; add_child(gu)
 	var es := []; gu.estado_cambiado.connect(func(x): es.append(x)); await get_tree().create_timer(0.8).timeout
 	ok(es == [1, 2] and gu.estado_actual() == 2, "maquina de estados"); gu.free()

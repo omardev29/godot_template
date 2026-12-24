@@ -1491,7 +1491,7 @@ private:
 };
 ```
 
-Mide antes: con unas decenas de nodos no se nota.
+Mide antes: con unas decenas de nodos no se nota. [Cuánto cuesta cada cosa](#que-vaya-rápido).
 
 ### Un trabajo pesado en otro hilo
 
@@ -1727,32 +1727,646 @@ En una clase `[[Tool]]`, `_process` también corre en el editor. Sal al principi
 
 ## Que vaya rápido
 
-**Cada llamada a Godot cruza la frontera** entre tu librería y el motor. Es barato, pero no gratis, y el
-compilador no puede optimizar a través de ella. Tu C++ entre dos llamadas, en cambio, va a toda velocidad.
-Medido con 200.000 repeticiones en una compilación de debug:
+- [Cuánto se gana](#cuánto-se-gana) · [Medir antes de tocar](#medir-antes-de-tocar)
+- [Cómo es Godot por dentro](#cómo-es-godot-por-dentro): qué pasa en cada llamada
+- [La frontera](#la-frontera-menos-viajes-y-más-llenos) · [Los datos](#tus-datos-en-c-normal) · [Los bucles](#bucles-que-el-compilador-pueda-acelerar)
+- [Textos](#textos-y-nombres) · [Señales](#señales-llamadas-y-_process) · [Crear objetos](#crear-y-destruir) · [Dibujar mucho](#dibujar-miles-de-cosas)
+- [Mejor algoritmo](#mejor-algoritmo-antes-que-mejor-c) · [Varios núcleos](#varios-núcleos) · [Resumen](#resumen-qué-usar)
 
-| | Milisegundos |
+**La idea entera en tres frases.** Tu C++ es rapidísimo mientras trabaja con sus propios datos. Hablar con Godot es
+barato, pero cada viaje cuesta como decenas de sumas. Así que: **trae los datos una vez, calcula en C++ normal y
+entrega el resultado una vez.**
+
+Las medidas de este capítulo son de un Xeon a 2,1 GHz con Linux, Godot 4.7 oficial y todo compilado en release. En tu
+PC saldrán otros números, y entre pasadas bailan hasta un 30 %. Fíjate en las proporciones.
+
+### Cuánto se gana
+
+La misma tarea de tres formas. **Literal** es el GDScript traducido línea a línea, con los mismos tipos de Godot.
+**Afinado** es el mismo algoritmo con los datos en C++ normal, que es lo que explica este capítulo:
+
+| Milisegundos (menos es mejor) | GDScript tipado | C++ literal | C++ afinado | Ganancia total |
+|---|---|---|---|---|
+| Bucle de 1.000 millones de vueltas | 38.950 | 1.630 | | 24× |
+| Bucle de 10.000 vueltas | 0,25 | 0,012 | | 21× |
+| Mandelbrot, 150×150 | 46,7 | 1,6 | | 29× |
+| Fibonacci recursivo de 27 | 47,5 | 0,26 | | 180× |
+| Un millón de senos y raíces | 58,9 | 8,3 | | 7× |
+| Dos millones de operaciones con `Vector2` | 172,7 | 3,1 | | 55× |
+| Criba de primos hasta un millón | 58,6 | 12,3 | 2,9 | 20× |
+| Multiplicar matrices de 120×120 | 103,7 | 14,7 | 1,2 | 90× |
+| Ordenar 1.200 números (burbuja) | 48,2 | 11,3 | 2,3 | 21× |
+| Actualizar 50.000 partículas, 20 veces | 54,8 | 20,0 | 0,2 | 270× |
+| Llenar y sumar un array de 500.000 | 36,4 | 11,8 | 0,7 | 53× |
+| Un millón de accesos a un diccionario | 51,5 | 37,2 | 13,8 | 4× |
+| Construir 100.000 textos | 48,7 | 39,1 | | 1,2× |
+| Leer y mover un nodo, un millón de veces | 70,8 | 33,8 | | 2× |
+| Crear y borrar 50.000 nodos | 55,8 | 98,9 | | **0,6×** |
+| Mover 10.000 sprites desde un script, 5 veces | 13,9 | 11,5 | 7,0 | 2× |
+| 100.000 nodos con su `_process` (por frame) | 46,0 | 20,8 | | 2× |
+
+Tres lecturas:
+
+- **En cálculo puro, pasar a C++ suele dar de 20 a 50 veces**, sin afinar nada.
+- **En arrays, lo que marca la diferencia es afinar.** Entre literal y afinado hay otro factor de 4 a 100.
+- **Donde manda el motor, casi no se gana.** Mover nodos, textos y crear objetos es trabajo de Godot, y Godot ya es
+  C++. Un script que solo llama a Godot no va a volar por reescribirlo.
+
+### Medir antes de tocar
+
+Lo lento casi nunca está donde uno cree. Mide, cambia **una** cosa y vuelve a medir.
+
+```cpp
+// cpp/cronometro.hpp
+#pragma once
+using namespace godot;
+
+// Crono c("ia");  y al salir del bloque imprime lo que ha tardado.
+struct Crono {
+	explicit Crono(const char *p_nombre) : nombre(p_nombre), inicio(Time::get_singleton()->get_ticks_usec()) {}
+	~Crono() { UtilityFunctions::print(nombre, ": ", Time::get_singleton()->get_ticks_usec() - inicio, " us"); }
+
+	const char *nombre;
+	uint64_t inicio;
+};
+
+class Vigilante : public Node {
+public:
+	int enemigos = 0;
+
+	void _enter_tree() override { // tu propia grafica en Depurador > Monitores
+		Performance::get_singleton()->add_custom_monitor("juego/enemigos", callable_mp(this, &Vigilante::contar));
+	}
+	void _exit_tree() override { Performance::get_singleton()->remove_custom_monitor("juego/enemigos"); }
+
+	void trabajar() {
+		Crono c("trabajar");
+		for (int i = 0; i < 1000; i++) {
+			enemigos = i;
+		}
+	}
+
+private:
+	int contar() const { return enemigos; }
+};
+```
+
+- **Mide en release.** `gdt build` compila en debug, sin optimizar (`-O0`), para que tarde poco: un bucle va **de 5 a 7
+  veces más lento** que en el juego publicado. Las llamadas a Godot tardan lo mismo, así que en debug lo que parece lento
+  puede no serlo. Exporta el juego y mide ahí.
+- **Repite y quédate con el mejor tiempo.** La primera vuelta paga cachés vacías y memoria por reservar.
+- **Usa el resultado.** Si calculas algo que nadie lee, el compilador borra el bucle entero y mides cero.
+- El perfilador de Godot (*Depurador → Perfilador*) desglosa GDScript, pero no lo que hay dentro de tu C++. En Linux,
+  `perf` sí: compila con símbolos (`CXXFLAGS=-g`, [como para depurar](#cuando-godot-se-cierra-de-golpe)) y
+  `perf record -g godot --path .`, luego `perf report`.
+- **Tienes 16,6 ms por fotograma** a 60 fps. Algo que tarda 0,05 ms no merece ni una tarde.
+
+### Cómo es Godot por dentro
+
+Casi todo lo demás se deduce de aquí.
+
+```
+   tu librería (.so / .dll)                    │              el motor (ejecutable)
+                                               │
+  Node2D *n  ── envoltorio de godot-cpp        │
+     └─ _owner ────────────────────────────────┼──►  Node2D de verdad ──► RenderingServer (RID)
+                                               │         └─ transform, hijos, señales...
+  n->set_position(v)                           │
+     1. guarda la dirección de v               │
+     2. ptrcall(método, _owner, args) ─────────┼──►  3. Node2D::set_position(v)
+                                               │
+  std::vector<Bala> balas                      │     (Godot no sabe que existe:
+     └─ balas[i].pos += ...   sin salir de aquí│      ni avisos, ni Variant, ni viajes)
+```
+
+**Las dos formas de llamar.** Cuando escribes `n->set_position(v)`, godot-cpp ya sabe qué método es y qué tipos lleva:
+buscó su dirección la primera vez y la guardó. Pasa punteros a los argumentos y salta. Se llama *ptrcall*, y es la vía
+rápida. La otra, la de `n->call("set_position", v)`, `n->set(...)`, las señales y GDScript sin tipos, mete cada argumento
+en un `Variant` y busca el método por su nombre.
+
+**`Variant`** es la caja que guarda cualquier cosa: una etiqueta con el tipo y 16 bytes. Un número, un `Vector2` o un
+`Color` caben dentro. `Transform2D`, `Basis` o `Transform3D` no, y **cada uno pide memoria aparte**. `Array` y
+`Dictionary` son colecciones de `Variant`.
+
+**`Object`, `Node` y tu clase.** Un `Node2D *` en C++ apunta a un envoltorio pequeño que guarda la dirección del
+objeto real. Cada nodo que tocas desde C++ tiene el suyo; se crea la primera vez y luego se reutiliza. Por eso
+`memnew(Node2D)` sale más caro que `Node2D.new()`: crea los dos.
+
+**Los servidores.** Los nodos son la cara amable. Quien dibuja, simula y suena son el `RenderingServer`, el
+`PhysicsServer` y el `AudioServer`, que no saben de nodos: usan `RID`, números que identifican una cosa suya. Un
+`Sprite2D` es, en el fondo, un nodo que le da órdenes al `RenderingServer`. **Puedes darle tú las órdenes** y saltarte
+el nodo.
+
+**Qué hace `set_position`.** Mover un `Node2D` no es cambiar dos números. Godot recalcula la matriz a partir de la
+posición, la rotación, la escala y la inclinación (con su seno y su coseno), se la manda al `RenderingServer` y marca
+como «caducada» la posición global del nodo y de todos sus hijos. Unos 30 ns. La posición global se recalcula cuando
+alguien la pide.
+
+**Qué pasa en cada fotograma.** El árbol tiene una lista de nodos con `_process` activo. La copia, la recorre, y a cada
+uno le manda un aviso que cruza hasta tu librería. Un `_process` **vacío** en 100.000 nodos ya cuesta unos milisegundos.
+
+| Lo que cuesta cada cosa | Nanosegundos |
 |---|---|
-| Escribir en un `PackedFloat32Array` con `ptrw()` | 0,2 |
-| Lo mismo con `set(i, v)` | 1,1 |
-| `nodo->set_position(v)` | 5,2 |
-| `nodo->set("position", v)`, con un `StringName` ya creado | 8,5 |
-| `nodo->set("position", v)`, con el texto cada vez | 14,3 |
+| Sumar dos números tuyos, leer un `std::vector` | 0,2 – 0,7 |
+| Llamar a un método tuyo | menos de 1 |
+| `X::get_singleton()` | 2 |
+| `n->get_position()` y otras consultas sencillas | 7 |
+| Leer un elemento de un `Array` | 12 |
+| `n->set_position(v)` | 25 – 30 |
+| `StringName("texto")`, `get_node(...)` con la ruta guardada | 35 – 40 |
+| `n->set("position", v)` | 70 |
+| `n->call("set_position", v)` | 120 |
+| Emitir una señal que escucha alguien | 160 – 220 |
+| `get_node<T>("texto")` | 180 |
+| Lanzar un rayo de física | 170 |
+| Unir un texto con un número | 250 |
+| Crear y borrar un nodo | 400 |
 
-De ahí salen casi todos los consejos:
+### La frontera: menos viajes y más llenos
 
-- **Pide una vez, calcula dentro, entrega una vez.** Lee la posición al principio, trabaja con variables tuyas y
-  escribe al final.
-- **Guarda en `_ready` lo que uses en cada frame:** `get_node`, los singletons, los recursos.
-- **Un bucle sobre un `Packed`, con `ptr()` para leer y `ptrw()` para escribir**, pedidos fuera del bucle.
-- **`std::vector` para tus datos internos.** `Array` guarda `Variant`, que comprueba el tipo en cada acceso.
-- **Apaga lo que no hace falta:** `set_process(false)`. Mil `_process` vacíos siguen siendo mil llamadas.
-- **Señales y `call()` para eventos**, no para algo que ocurra miles de veces por frame.
-- **Mide en release.** `gdt build` compila en debug sin optimizar (`-O0`), para que tarde poco. La CI publica
-  siempre la optimizada, que puede ir varias veces más rápido.
+**1. Lee una vez, escribe una vez.** Dentro del método, trabaja con copias tuyas:
 
-Y el más importante: **mide antes de tocar nada**, con *Depurador → Perfilador* o con
-`Time::get_singleton()->get_ticks_usec()`. Lo lento casi nunca está donde uno cree.
+```cpp
+// cpp/frontera.hpp
+#pragma once
+using namespace godot;
+
+class Frontera : public Node2D {
+public:
+	void mal(int pasos, double dt) { // 4 viajes por paso
+		for (int i = 0; i < pasos; i++) {
+			set_position(get_position() + Vector2(30, 0) * dt);
+			if (get_position().x > 100) {
+				set_position(Vector2(0, get_position().y));
+			}
+		}
+	}
+
+	void bien(int pasos, double dt) { // 2 viajes en total
+		Vector2 p = get_position();
+		for (int i = 0; i < pasos; i++) {
+			p += Vector2(30, 0) * dt;
+			if (p.x > 100) {
+				p.x = 0;
+			}
+		}
+		set_position(p);
+	}
+
+	void girar_y_escalar(double angulo, const Vector2 &escala, const Vector2 &pos) {
+		// set_rotation + set_scale + set_position recalcula y avisa tres veces: 77 ns. Asi, una: 19 ns.
+		set_transform(Transform2D(angulo, escala, 0, pos));
+	}
+};
+```
+
+**2. Guarda lo que no cambia.** En `_ready`, y en un campo:
+
+| Cada vez | ns | Guardado | ns |
+|---|---|---|---|
+| `get_node<T>("Sprite")` | 180 | un puntero `Sprite2D *` | 0 |
+| `Input::get_singleton()` | 2 | un puntero, si es en un bucle | 0 |
+| `is_action_pressed("saltar")` | 39 | un campo `StringName saltar = "saltar";` | 8 |
+| `n->call("golpear", 1)` | 120 | `Object::cast_to<Enemigo>(n)->golpear(1)` | 8 |
+
+**3. Entre dos clases tuyas no hay frontera.** Si las dos son de C++, `enemigo->golpear(3)` es una llamada normal: no
+pasa por Godot, no hay `Variant`, y el compilador puede hasta eliminarla. Haz `cast_to` una vez, al recibir el nodo, y
+guarda el puntero a **tu** tipo.
+
+**4. Desde GDScript, una llamada grande en vez de mil pequeñas.** Pasar un dato por llamada cuesta 90 ns por dato;
+pasar el array entero, unos 4, contando la suma:
+
+```gdscript
+for e in enemigos: total += $Calculo.uno(e)     # mil viajes
+total = $Calculo.todos(datos)                   # uno
+```
+
+**5. No uses la frontera para matemáticas.** `UtilityFunctions` está para lo que solo sabe hacer Godot. Para lo demás hay
+versión en C++, que el compilador puede fundir con el resto: `Math::sin`, `Math::lerp`, `CLAMP`, `MIN`, `MAX`, y los
+métodos de `Vector2`, `Transform2D`, `Color`... que están escritos en tu lado.
+
+**6. Reutiliza los objetos de consulta.** Un rayo con los parámetros recién creados cuesta 655 ns; con los mismos de
+siempre, 170:
+
+```cpp
+// cpp/vista.hpp
+#pragma once
+using namespace godot;
+
+class Vista : public Node2D {
+public:
+	void _ready() override { rayo.instantiate(); }
+
+	bool hay_pared(const Vector2 &a, const Vector2 &b) { // solo desde _physics_process
+		rayo->set_from(a);
+		rayo->set_to(b);
+		return !get_world_2d()->get_direct_space_state()->intersect_ray(rayo).is_empty();
+	}
+
+private:
+	Ref<PhysicsRayQueryParameters2D> rayo;
+};
+```
+
+### Tus datos, en C++ normal
+
+La regla: **tipos de Godot en la puerta, C++ normal dentro.** Lo que se ve en el inspector, se guarda en la escena o va a
+GDScript tiene que ser de Godot. Lo que solo usas tú, no.
+
+#### `PackedArray`: el truco de `ptrw()`
+
+`p[i]` parece leer memoria, pero **es una llamada al motor por cada elemento**: comprueba el índice, comprueba si el
+array está compartido y devuelve la dirección. `ptr()` y `ptrw()` hacen ese viaje una vez y te dan un puntero normal:
+
+| Por elemento | Leer | Escribir |
+|---|---|---|
+| `p[i]` | 4,8 ns | 4,9 ns |
+| `p[i]` siendo `const` | 2,8 ns | |
+| `p.set(i, x)` | | 7,0 ns |
+| `p.ptrw()[i]` **dentro** del bucle | | 5,0 ns |
+| `ptr()` / `ptrw()` **fuera** del bucle | 0,7 ns | **0,2 ns** |
+| `std::vector` | 0,7 ns | **0,2 ns** |
+| `Array` | 12 ns | |
+
+```cpp
+float *w = datos.ptrw(); // fuera del bucle
+for (int64_t i = 0; i < datos.size(); i++) { ... }   // mejor aún: const int64_t n = datos.size(); antes
+```
+
+Cuidado con tres cosas:
+
+- **El puntero caduca** si el array cambia de tamaño (`resize`, `append`) o se destruye. Pídelo otra vez.
+- **`ptrw()` puede copiarlo todo.** Los `Packed` comparten memoria entre copias hasta que alguien escribe. Si hay otra
+  copia viva, la primera escritura duplica el array. Para leer, usa siempre `ptr()`, que nunca copia.
+- **Nadie comprueba el índice.** Un `w[n]` de más estropea memoria ajena, y el cierre llega más tarde y en otro sitio.
+
+Para llenarlo, `resize` una vez y `ptrw()`: 0,4 ns por elemento, contra 5,5 de `append`. Y si ya tienes un `std::vector`,
+la copia es un `memcpy`:
+
+```cpp
+PackedFloat32Array salida;
+salida.resize(v.size());
+memcpy(salida.ptrw(), v.data(), v.size() * sizeof(float));
+```
+
+#### Qué contenedor
+
+| Necesitas | Usa | ns por acceso |
+|---|---|---|
+| Una lista | `std::vector<T>`, con `reserve(n)` si sabes cuántos | 0,3 |
+| Buscar por número pequeño y seguido (id de casilla) | `std::vector<T>` indexado | 0,3 |
+| Buscar por clave | `std::unordered_map` o `HashMap` de godot-cpp | 3 – 5 |
+| Buscar por nombre | `HashMap<StringName, T>` | 8 |
+| Campos fijos: vida, daño, velocidad | **un `struct`**, no un `Dictionary` | 0,3 |
+| Que lo vea GDScript, o JSON | `Dictionary` | 25 – 60 |
+
+`Dictionary` con texto literal (`d["vida"]`) crea un `String` en cada acceso: 61 ns. Con un `Variant` o un `StringName`
+guardado, de 23 a 42. Con un `struct`, 0,3. **Si las claves las sabes al escribir el código, es un `struct`.**
+
+`HashMap` viene en `<godot_cpp/templates/hash_map.hpp>`. Sirve también con `String` y `StringName`, que `std::` no sabe
+usar como clave.
+
+#### Cómo colocar los datos
+
+El procesador no lee números sueltos: trae bloques de 64 bytes, y adivina el siguiente si vas en orden. Leer en
+desorden costó **4 veces más** que en orden, haciendo la misma suma.
+
+- **Guarda valores, no punteros.** `std::vector<Bala>` está todo seguido; `std::vector<Bala *>` son mil direcciones
+  repartidas. Lo mismo vale para una lista enlazada, o para mil nodos.
+- **Separa lo que usas junto de lo que no.** Mover cosas con un `struct` de 128 bytes costó 8,6 ns por elemento; con la
+  posición y la velocidad en sus propios arrays, **0,6**. Si tu `Enemigo` tiene 30 campos y cada frame tocas 4, pon esos
+  4 en otro `struct`.
+- **`float` para lo masivo.** Ocupa la mitad que `double`, así que caben el doble en cada bloque. `Vector2` ya es `float`.
+- **Para borrar sin mover todo**, copia el último encima y quita el último: `v[i] = v.back(); v.pop_back();`. Cambia el
+  orden, pero es instantáneo.
+
+### Bucles que el compilador pueda acelerar
+
+En release, el compilador intenta hacer 4 u 8 vueltas a la vez con las instrucciones vectoriales del procesador. No le
+pongas trabas:
+
+| | ns por vuelta |
+|---|---|
+| Sumar enteros | 0,34 |
+| Sumar `float`, uno detrás de otro | 0,80 |
+| Sumar `float` con 8 acumuladores | **0,20** |
+| Un `if` que acierta la mitad de las veces, sin patrón | 5,8 |
+| El mismo `if` con los datos ordenados | 0,8 |
+| División | 4 |
+| `Math::sqrt` / `Math::sin` | 1 / 4 |
+| `Vector2::normalized()` | 6,5 |
+
+- **Ninguna llamada a Godot dentro.** Una sola, y ya no puede hacer varias vueltas a la vez.
+- **Sumar `float` no se paraleliza solo**, porque cambiar el orden cambia el redondeo, y el compilador no se atreve. Si te
+  da igual el último decimal, lleva varias sumas a la vez y júntalas al final.
+- **Un `if` impredecible es caro**: el procesador apuesta y, si falla, tira lo que había adelantado. Ordena los datos, o
+  calcula sin `if` (`s += (x < 50) * x`).
+- **Divide una vez.** `const float inv = 1.0f / r;` fuera, y multiplica dentro.
+- **`0.5f`, no `0.5`**, si los datos son `float`: evita convertir a `double` y volver.
+- **No te molestes con `distance_squared_to` por velocidad.** Se repite mucho, pero aquí tardó lo mismo que
+  `distance_to` (3 ns): la raíz cuadrada ya es barata.
+- **Ni con trucos de los 90.** `x << 1` en vez de `x * 2`, desenrollar a mano o `++i` en vez de `i++` no cambian nada: eso
+  lo hace el compilador.
+
+Para ver qué ha hecho con tu bucle, pégalo en [Compiler Explorer](https://godbolt.org/) con `-O3`.
+
+### Textos y nombres
+
+- **`StringName`** es un nombre apuntado en una tabla única de todo Godot. Compararlos es comparar dos direcciones: 2 ns.
+  **Crearlo** es buscar en esa tabla, con un cerrojo: 35. Así que créalo una vez, en un campo, y úsalo mil.
+- **`const String &` en los parámetros.** Por valor cuesta 35 ns solo de contar la copia; por referencia, casi nada. Vale
+  igual para `Ref<T>`, `Array` y los `Packed`.
+- **Construir textos es de lo más caro que hay**: 250 ns cada uno, y `vformat`, 330. Actualiza un marcador cuando **cambie**
+  la puntuación, no en cada `_process`.
+- Ir añadiendo con `s += x` está bien: 9 ns. No hace falta juntar trozos en un array y unirlos, que es más lento.
+
+No pongas un `static StringName` suelto para ahorrarte el campo:
+[se destruye cuando Godot ya no está](#nada-de-string-globales).
+
+### Señales, llamadas y `_process`
+
+| Avisar a alguien | ns |
+|---|---|
+| Llamar a un método de otra clase tuya | menos de 1 |
+| Emitir una señal que no escucha nadie | 78 |
+| Señal → `callable_mp` | 164 |
+| Señal → `Callable(this, "nombre")` | 220 |
+
+Las señales son para **sucesos**: ha muerto, ha terminado, ha cambiado la vida. Cien por frame no se notan. Para algo que
+pasa miles de veces por frame, llama directamente, o apunta los sucesos en un `std::vector` y procésalos juntos al final.
+
+**Un `_process` que mueve mil cosas, mejor que mil `_process`.** Es el patrón que más rinde, y casi todos los juegos con
+muchas balas o enemigos acaban en él: un nodo «gestor» con los datos en `std::vector`, que en su `_process` los actualiza
+todos. Está en el ejemplo [`Enjambre`](#miles-de-cosas-en-pantalla) y en `Lluvia`, más abajo. Con pocas decenas no merece
+la pena: un nodo por enemigo es mucho más cómodo.
+
+Y apaga lo que no haga falta: `set_process(false)` si está quieto, `process_mode = DISABLED` si no se ve
+(`VisibleOnScreenEnabler2D` lo hace solo). La IA no necesita 60 decisiones por segundo: con 5 o 10, repartidas para que
+no piensen todos en el mismo frame, nadie lo nota.
+
+### Crear y destruir
+
+Un nodo cuesta 400 ns, un `Ref` 200, un `struct` con `new` 10, y un elemento de un `std::vector` 2.
+
+- **No crees nodos ni recursos en cada frame.** [Recíclalos](#reciclar-nodos), o no uses nodos.
+- **`std::vector` como campo, no como variable local**, si se usa cada frame. `v.clear()` lo vacía sin soltar la memoria, y
+  la vez siguiente no hay que pedirla.
+- **Copiar un `Ref` cuesta 56 ns**, porque cuenta quién lo usa a través de la frontera. En un bucle, usa `ref.ptr()` o una
+  referencia: `for (const Ref<Objeto> &o : lista)`.
+- **Devolver un `Dictionary` de tres campos** desde un método, 500 ns. Entre clases tuyas, devuelve un `struct`.
+
+### Dibujar miles de cosas
+
+| Mover una cosa | ns | Cuándo |
+|---|---|---|
+| `Sprite2D` con `set_position` | 58 | Hasta unos miles. Lo más cómodo: colisiones, hijos, editor |
+| Un dibujo del `RenderingServer` | 18 | Muchas, cada una con su aspecto |
+| Una copia de un `MultiMesh`, de una en una | 15 | |
+| `MultiMesh` con `set_buffer`, todas de golpe | **9** | Decenas de miles iguales ([ejemplo](#miles-de-cosas-en-pantalla)) |
+
+Eso es solo la parte del procesador. Además, `MultiMesh` se dibuja de una sola vez en la gráfica.
+
+Este ejemplo usa el `RenderingServer` directamente: dos mil gotas, un nodo.
+
+```cpp
+// cpp/lluvia.hpp
+#pragma once
+#include <vector>
+
+using namespace godot;
+
+class Lluvia : public Node2D {
+public:
+	[[Range(1, 20000)]] int cuantas = 2000;
+	double velocidad = 700;
+	Vector2 zona = Vector2(1152, 648);
+
+	void _enter_tree() override {
+		rs = RenderingServer::get_singleton();
+		gotas.resize(cuantas);
+		for (Gota &g : gotas) {
+			g.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * zona;
+			g.rapidez = velocidad * UtilityFunctions::randf_range(0.7, 1.3);
+			g.dibujo = rs->canvas_item_create(); // un RID: ni nodo ni memoria de Godot en tu lado
+			rs->canvas_item_set_parent(g.dibujo, get_canvas_item());
+			rs->canvas_item_add_rect(g.dibujo, Rect2(-1, -8, 2, 16), Color(0.6, 0.8, 1.0, 0.7)); // solo una vez
+		}
+	}
+
+	void _process(double delta) override {
+		for (Gota &g : gotas) {
+			g.pos.y += g.rapidez * delta;
+			if (g.pos.y > zona.y) {
+				g.pos.y -= zona.y;
+			}
+			rs->canvas_item_set_transform(g.dibujo, Transform2D(0, g.pos)); // el unico viaje
+		}
+	}
+
+	void _exit_tree() override { // los RID no se liberan solos
+		for (const Gota &g : gotas) {
+			rs->free_rid(g.dibujo);
+		}
+		gotas.clear();
+	}
+
+private:
+	struct Gota {
+		Vector2 pos;
+		float rapidez;
+		RID dibujo;
+	};
+	std::vector<Gota> gotas;
+	RenderingServer *rs = nullptr;
+};
+```
+
+**Un nodo con muchos hijos** se mueve igual de rápido (31 ns con 0 o con 100), porque la posición global de los hijos solo
+se marca. Se paga al **leerla**: preguntar `get_global_position()` a los hijos después de cada movimiento costó 70 ns por
+hijo. Mueve todo primero, lee después.
+
+### Mejor algoritmo antes que mejor C++
+
+Encontrar qué cosas están cerca, comparando todas con todas o repartiéndolas antes en una rejilla:
+
+| Objetos | Todos con todos | Rejilla | |
+|---|---|---|---|
+| 1.000 | 1,2 ms | 0,07 ms | 16× |
+| 10.000 | 116 ms | 1,2 ms | **100×** |
+
+Con diez veces más objetos, la primera tarda **cien** veces más. Ningún truco de C++ arregla eso.
+
+```cpp
+// cpp/rejilla.hpp
+#pragma once
+#include <algorithm>
+#include <vector>
+
+using namespace godot;
+
+// C++ puro: no hereda de Godot, asi que gdt ni la mira. Reparte los puntos por casillas de lado `radio`:
+// los vecinos de uno solo pueden estar en su casilla o en las 8 de alrededor.
+class Rejilla {
+public:
+	void llenar(const std::vector<Vector2> &p, const Vector2 &zona, float radio) {
+		inv = 1.0f / radio;
+		ancho = int(zona.x * inv) + 1;
+		alto = int(zona.y * inv) + 1;
+		inicio.assign(ancho * alto + 1, 0); // reutiliza la memoria del frame anterior
+		for (const Vector2 &a : p) {
+			inicio[casilla(a) + 1]++; // cuantos hay en cada una
+		}
+		for (size_t i = 1; i < inicio.size(); i++) {
+			inicio[i] += inicio[i - 1]; // y donde empieza cada una
+		}
+		hueco.assign(inicio.begin(), inicio.end() - 1);
+		orden.resize(p.size());
+		for (size_t i = 0; i < p.size(); i++) {
+			orden[hueco[casilla(p[i])]++] = int(i);
+		}
+	}
+
+	template <class F>
+	void vecinos(const Vector2 &a, F &&f) const { // f(indice) por cada candidato
+		const int cx = columna(a), cy = fila(a);
+		for (int y = std::max(cy - 1, 0); y <= std::min(cy + 1, alto - 1); y++) {
+			const int desde = inicio[y * ancho + std::max(cx - 1, 0)];
+			const int hasta = inicio[y * ancho + std::min(cx + 1, ancho - 1) + 1];
+			for (int k = desde; k < hasta; k++) {
+				f(orden[k]);
+			}
+		}
+	}
+
+private:
+	int columna(const Vector2 &a) const { return std::clamp(int(a.x * inv), 0, ancho - 1); }
+	int fila(const Vector2 &a) const { return std::clamp(int(a.y * inv), 0, alto - 1); }
+	int casilla(const Vector2 &a) const { return fila(a) * ancho + columna(a); }
+
+	float inv = 1;
+	int ancho = 0, alto = 0;
+	std::vector<int> inicio, hueco, orden;
+};
+
+class Multitud : public Node2D { // la gente se aparta de quien tiene encima
+public:
+	Vector2 zona = Vector2(1152, 648);
+	double radio = 16;
+
+	void poner(const PackedVector2Array &p) { // de Godot a C++, una vez
+		pos.assign(p.ptr(), p.ptr() + p.size());
+	}
+	PackedVector2Array leer() const { // y de vuelta, una vez
+		PackedVector2Array r;
+		r.resize(pos.size());
+		std::copy(pos.begin(), pos.end(), r.ptrw());
+		return r;
+	}
+
+	int apartar() { // devuelve cuantas parejas se tocaban
+		int parejas = 0;
+		const float r2 = radio * radio;
+		rejilla.llenar(pos, zona, radio);
+		empuje.assign(pos.size(), Vector2());
+		for (int i = 0; i < int(pos.size()); i++) {
+			rejilla.vecinos(pos[i], [&](int j) {
+				const Vector2 d = pos[i] - pos[j];
+				if (j > i && d.length_squared() < r2) {
+					const Vector2 e = d.normalized() * 0.5f;
+					empuje[i] += e;
+					empuje[j] -= e;
+					parejas++;
+				}
+			});
+		}
+		for (size_t i = 0; i < pos.size(); i++) {
+			pos[i] += empuje[i];
+		}
+		return parejas;
+	}
+
+private:
+	Rejilla rejilla;
+	std::vector<Vector2> pos, empuje; // campos: su memoria se reaprovecha cada frame
+};
+```
+
+Otras veces basta con no hacerlo: guardar el resultado y recalcular solo si algo ha cambiado, o hacer una parte en cada
+frame.
+
+### Varios núcleos
+
+`WorkerThreadPool` reparte trabajo, pero **tiene una trampa**. Las tareas van por defecto con prioridad baja, y a esas
+Godot solo les deja el 30 % de los hilos (*Ajustes → Threading → Worker Pool*). En una máquina de 4 núcleos, es uno:
+
+| Ocho cálculos de 13 ms | Total |
+|---|---|
+| Uno detrás de otro, sin hilos | 107 ms |
+| `add_group_task(f, 8)` | **134 ms**: peor que sin hilos |
+| `add_group_task(f, 8, -1, true)`, con alta prioridad | 54 ms |
+
+```cpp
+// cpp/terreno.hpp
+#pragma once
+#include <vector>
+
+using namespace godot;
+
+class Terreno : public Node {
+public:
+	PackedFloat32Array generar(int lado) {
+		ancho = lado;
+		PackedFloat32Array r;
+		r.resize(int64_t(lado) * lado);
+		salida = r.ptrw(); // antes de repartir: dentro ya no se toca nada de Godot
+		WorkerThreadPool *w = WorkerThreadPool::get_singleton();
+		const int64_t grupo = w->add_group_task(callable_mp(this, &Terreno::fila), lado, -1, true); // true: alta prioridad
+		w->wait_for_group_task_completion(grupo);
+		salida = nullptr;
+		return r;
+	}
+
+private:
+	void fila(uint32_t y) { // cada hilo escribe solo en su fila: no hacen falta cerrojos
+		float *f = salida + int64_t(y) * ancho;
+		for (int x = 0; x < ancho; x++) {
+			f[x] = Math::sin(x * 0.05f) * Math::cos(y * 0.05f);
+		}
+	}
+
+	int ancho = 0;
+	float *salida = nullptr;
+};
+```
+
+- **Alta prioridad si vas a esperar el resultado** en este mismo frame. **Baja, para lo que puede tardar** (generar un
+  nivel, guardar): así no le quita sitio al juego. El ejemplo [`Calculo`](#un-trabajo-pesado-en-otro-hilo) es de estos.
+- **Trozos grandes.** Lanzar una tarea y esperarla cuesta unos 28 µs. Reparte filas o bloques, no elementos, y no uses hilos
+  para algo que dura menos de medio milisegundo.
+- **Que no escriban en el mismo sitio.** Ni en la misma variable ni en vecinas: dos hilos escribiendo a menos de 64 bytes se
+  estorban aunque sean datos distintos.
+- **Nada de nodos dentro.** Copia lo que necesites antes y aplícalo después.
+- **En Web no hay hilos**: funciona, pero en serie.
+
+### Resumen: qué usar
+
+| Quieres | Haz | Evita |
+|---|---|---|
+| Recorrer un `PackedArray` | `ptr()` / `ptrw()` fuera del bucle | `p[i]`, `set`, `get` |
+| Datos internos | `std::vector` de `struct` | `Array`, `Dictionary` |
+| Mover algo con muchos pasos | Copia local, y un `set_position` al final | `get` y `set` en cada paso |
+| Cambiar posición, giro y escala | `set_transform` | Los tres por separado |
+| Usar un nodo cada frame | Puntero guardado en `_ready` | `get_node("...")` |
+| Acciones, animaciones, claves | `StringName` en un campo | El texto en cada llamada |
+| Hablar con otra clase tuya | Llamada directa | `call("...")`, señales |
+| Avisar de un suceso | Señal con `callable_mp` | |
+| Miles de cosas que se mueven | Un gestor, y `MultiMesh` o `RenderingServer` | Mil nodos con `_process` |
+| Buscar cercanos | Una rejilla | Dos bucles anidados |
+| Repartir trabajo y esperar | `add_group_task(f, n, -1, true)` | El valor por defecto |
+| Saber si has mejorado algo | Medir en release, varias veces | Fiarte de la intuición, o de debug |
+
+**Y cuándo no hacer nada de esto:** casi siempre. Escribe primero el código claro. Con 50 enemigos, un `Dictionary`, sus
+señales y su `_process` funcionan igual de bien. Vuelve aquí cuando el juego vaya lento y sepas **qué** lo frena.
 
 ## Cuando Godot se cierra de golpe
 
