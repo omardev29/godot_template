@@ -23,7 +23,7 @@ El final del nombre es el **código de configuración**: un hash de todo lo que 
 apuntarlo en ningún sitio, porque sale de tu `game.toml`. Para verlo, en la raíz del juego:
 
 ```bash
-python3 ../godot_template/.github/scripts/config.py validar
+python3 ../godot_template/.github/scripts/config.py validate
 # ✅ game.toml correcto · perfil 2d · Godot 4.7-stable · configuración afd49ccc
 ```
 
@@ -34,9 +34,9 @@ python3 ../godot_template/.github/scripts/config.py validar
 | Cambia el código (motor distinto) | No lo cambia (se reutiliza) |
 |---|---|
 | `[godot] version` | Nombre, versión, iconos, identificadores |
-| `[build] perfil`: `2d`, `2d-minimo` o `3d` | Tus escenas, scripts, imágenes y sonidos |
-| `modulos`, `quitar_modulos`, `optimizar`, `lto`, `[build.opciones]` | Tu C++, y sus `definiciones` o `estandar` |
-| El contenido del `.gdbuild` | `[export] plataformas`, en cualquier combinación |
+| `[build] profile`: `2d`, `2d-minimal` o `3d` | Tus escenas, scripts, imágenes y sonidos |
+| `modules`, `disable_modules`, `optimize`, `lto`, `[build.options]` | Tu C++, y sus `definitions` o `standard` |
+| El contenido del `.gdbuild` | `[export] platforms`, en cualquier combinación |
 | El renderer de `project.godot`: *Compatibility*, o *Forward+* / *Mobile* | Las arquitecturas de Android: siempre se compilan las cuatro |
 | | `export_presets.cfg`, `[tests]` y `[deploy]` |
 
@@ -47,9 +47,9 @@ Ejemplos, con lo que da cada uno hoy:
 | Un juego de `gdt new`, sin tocar nada | `afd49ccc`, el mismo que este repo |
 | Ese, con otro nombre, otro icono, sin C++ o solo para PC | `afd49ccc` |
 | Con *Forward+* | `6454f7e0` |
-| `perfil = "2d-minimo"` | `1e795259` |
-| `perfil = "3d"` | `2b3b6463` |
-| `perfil = "3d"` con *Forward+* | `83a9f543` |
+| `profile = "2d-minimal"` | `1e795259` |
+| `profile = "3d"` | `2b3b6463` |
+| `profile = "3d"` con *Forward+* | `83a9f543` |
 
 **Web es el único caso especial:** para cargar C++ necesita un motor compilado de otra forma. Son dos archivos distintos
 (`web_dlink_nothreads_release` con C++, `web_nothreads_release` sin él) y caben en el mismo release. Si un juego necesita
@@ -64,7 +64,7 @@ pongas en un juego es otra hora y media de compilación que solo le sirve a él.
 |---|---|---|
 | `2d` (el normal) | Todas las clases 2D y los módulos habituales. Sin 3D | Cualquier juego 2D |
 | `3d` | El motor entero, menos XR, C# y poco más | 3D, o 2D con `WorldEnvironment` (*glow*) |
-| `2d-minimo` | Lo justo para arrancar. Enciendes a mano lo que uses en `modulos` | Cuando el tamaño importa mucho, normalmente en Web |
+| `2d-minimal` | Lo justo para arrancar. Enciendes a mano lo que uses en `modules` | Cuando el tamaño importa mucho, normalmente en Web |
 
 ## El `.gdbuild`
 
@@ -89,7 +89,7 @@ importa.
 
 Al exportar se comprueba que el perfil no quita ninguna clase que uses, tampoco desde C++. Sin esa comprobación, el
 nodo desaparecería del juego sin dar ningún error. Las que crees por un nombre calculado, decláralas en
-`clases_dinamicas`.
+`dynamic_classes`.
 
 ## Paso a paso
 

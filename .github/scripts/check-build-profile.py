@@ -96,7 +96,7 @@ RX_LLAMADA = re.compile(
 RX_LITERAL_PURO = re.compile(r'^"[^"]*"\s*(?:,.*)?$')
 
 # Donde el proyecto declara las clases que resuelve dinamicamente.
-ALLOWLIST = "[build] clases_dinamicas"
+ALLOWLIST = "[build] dynamic_classes"
 
 # En C++ una clase se usa por su nombre, y godot-cpp la busca en ClassDB igual que
 # GDScript. No hace falta entender el codigo: cualquier identificador cuenta.

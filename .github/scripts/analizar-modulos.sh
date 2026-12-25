@@ -158,7 +158,7 @@ done <<< "$MODS"
 
 # ─── 7. Contra la configuracion actual ───────────────────────────────────────
 FALTAN=""
-if CUSTOM=$(python3 "$(dirname "$0")/config.py" --proyecto "$PROYECTO" custom-py 2>/dev/null); then
+if CUSTOM=$(python3 "$(dirname "$0")/config.py" --project "$PROYECTO" custom-py 2>/dev/null); then
   tit "CON TU game.toml ACTUAL"
   DEFECTO=yes; grep -q '^modules_enabled_by_default = "no"' <<< "$CUSTOM" && DEFECTO=no
   while IFS= read -r m; do
@@ -184,7 +184,7 @@ fi
 if [ -n "$FALTAN" ]; then
   tit "PON ESTO EN game.toml"
   echo "[build]"
-  echo "modulos = [$FALTAN]"
+  echo "modules = [$FALTAN]"
 fi
 echo
 ama "  Este script detecta lo que puede VER: lo que se decide en runtime lo añades tú."

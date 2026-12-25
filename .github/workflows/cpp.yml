@@ -46,7 +46,7 @@ jobs:
           SOLO: ${{ inputs.solo }}
         run: |
           set -euo pipefail
-          python3 .gdci/.github/scripts/config.py salidas >> "$GITHUB_OUTPUT"
+          python3 .gdci/.github/scripts/config.py outputs >> "$GITHUB_OUTPUT"
 
   # godot-cpp se compila una vez por plataforma y queda en cache.
   cpp:
@@ -93,11 +93,11 @@ jobs:
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: .gdt-cache
-          key: gdt-${{ matrix.objetivo }}-${{ matrix.tipos }}-${{ runner.os }}-${{ hashFiles('.gdci/tools/gdt/godot-cpp/**', '.gdci/tools/gdt/comun.cmake', '.gdci/tools/gdt/gdt.cpp', '.gdci/.github/ci-images.json') }}
+          key: gdt-${{ matrix.objetivo }}-${{ matrix.types }}-${{ runner.os }}-${{ hashFiles('.gdci/tools/gdt/godot-cpp/**', '.gdci/tools/gdt/common.cmake', '.gdci/tools/gdt/gdt.cpp', '.gdci/.github/ci-images.json') }}
 
       - name: Compilar
         env:
-          TIPOS: ${{ matrix.tipos }}
+          TIPOS: ${{ matrix.types }}
           ABIS: ${{ needs.matriz.outputs.android_abis }}
         run: |
           set -euo pipefail

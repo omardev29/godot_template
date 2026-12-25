@@ -17,16 +17,16 @@ sed -i -e 's/static void register_abstract_class();/static void register_abstrac
 [ "$(grep -c 'p_runtime = false);\|abstract_class(bool p_runtime) {\|true>(false, true, p_runtime);' "$H")" = 4 ] \
 	|| { echo "register_abstract_class ha cambiado: revisa el parche"; exit 1; }
 grep -oE '^class \w+ : public \w+ \{' -r gen/include/godot_cpp/classes include/godot_cpp/classes --with-filename \
-	| sed -E 's|^.*/([^/]+\.hpp):class (\w+) .*|\2 \1|' | grep -v '^Wrapped ' | sort > "$D/clases.txt"
+	| sed -E 's|^.*/([^/]+\.hpp):class (\w+) .*|\2 \1|' | grep -v '^Wrapped ' | sort > "$D/classes.txt"
 # Qué clase devuelve cada método: en create_timer(1)->connect(...) no se nombra SceneTreeTimer.
 awk 'NR == FNR { h[$1] = $2; next } match($0, /^\t(static )?(Ref<[A-Za-z0-9_]+>|[A-Za-z0-9_]+ \*)[ ]?[a-z][a-z0-9_]*\(/) {
 	s = substr($0, RSTART + 1, RLENGTH - 2); m = s; sub(/^.*[ *>]/, "", m); c = s; sub(/^static /, "", c); sub(/^Ref</, "", c); sub(/[ >*].*$/, "", c)
-	if (m != "get_singleton" && (c in h)) print m, h[c] }' "$D/clases.txt" gen/include/godot_cpp/classes/*.hpp | sort -u > "$D/metodos.txt"
+	if (m != "get_singleton" && (c in h)) print m, h[c] }' "$D/classes.txt" gen/include/godot_cpp/classes/*.hpp | sort -u > "$D/methods.txt"
 {
 	echo '// Todas las clases de Godot. Solo para clangd: tu juego se compila con las que usa.'
 	echo '#pragma once'
-	cut -d' ' -f2 "$D/clases.txt" | sort -u | sed 's|.*|#include <godot_cpp/classes/&>|'
+	cut -d' ' -f2 "$D/classes.txt" | sort -u | sed 's|.*|#include <godot_cpp/classes/&>|'
 	printf '#include "gdt.hpp"\n#include "gdt_bind.hpp"\n'
 } > "$D/clangd.hpp"
 echo "$COMMIT api $API" > "$D/VERSION"
-echo "Listo: $(wc -l < "$D/clases.txt") clases. Cambia compatibility_minimum en gdt.cpp y pasa pruebas/probar.sh"
+echo "Listo: $(wc -l < "$D/classes.txt") clases. Cambia compatibility_minimum en gdt.cpp y pasa pruebas/probar.sh"

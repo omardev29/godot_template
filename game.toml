@@ -3,77 +3,78 @@
 # Lo que no pongas toma el valor por defecto que se ve aquí. Una clave mal escrita es
 # un error, no se ignora. Comprobarlo en local:
 #
-#     python3 ../godot_template/.github/scripts/config.py validar
+#     python3 ../godot_template/.github/scripts/config.py validate
 #
 # Lo único que NO va aquí son los secretos (tokens, keystore...): esos viven en
 # GitHub > Settings > Secrets and variables > Actions. La lista está en el README.
 
-[juego]
-nombre  = ""        # "" = el de project.godot (application/config/name)
-version = ""        # "" = la del tag: v1.2.3 -> 1.2.3
+[game]
+name    = ""   # "" = el de project.godot (application/config/name)
+version = ""   # "" = la del tag: v1.2.3 -> 1.2.3
 
 [godot]
 version     = "4.7-stable"
-engine_repo = "omardev29/godot_custom"     # de aquí salen el editor y el source parcheado
+engine_repo = "omardev29/godot_custom"   # de aquí salen el editor y el source parcheado
 
 # ─── Motor: qué lleva dentro el export template ─────────────────────────────────────
 # Cambiar algo de [godot] o [build] cambia el hash de configuración, y el export pedirá
 # templates nuevos (Actions > Build Export Templates). Así nunca exportas con un motor
 # al que le falta algo que tu juego usa.
 [build]
-perfil = "2d"           # "2d"         sin 3D, con todas las clases 2D y los módulos habituales
-                        # "2d-minimo"  casi todo apagado: enciende a mano lo que uses
-                        # "3d"         el motor entero
-modulos        = []     # módulos de Godot que añadir al perfil:  ["webrtc"]
-quitar_modulos = []     # módulos que quitarle:                   ["theora"]
-gdbuild   = ""          # build profile del editor que recorta clases: "profile.gdbuild"
-clases_dinamicas = []   # con gdbuild: clases que creas por nombre calculado (ClassDB.instantiate(x))
-optimizar = "speed"     # "speed" | "size"   (Web usa siempre size_extra)
-lto       = "full"      # "full" | "thin" (compila antes) | "none"
-                        # Android usa siempre thin; Linux y Windows ARM64, siempre full
+profile         = "2d"      # "2d"         sin 3D, con todas las clases 2D y los módulos habituales
+                            # "2d-minimal"  casi todo apagado: enciende a mano lo que uses
+                            # "3d"         el motor entero
+modules         = []        # módulos de Godot que añadir al perfil:  ["webrtc"]
+disable_modules = []        # módulos que quitarle:                   ["theora"]
+gdbuild         = ""        # build profile del editor que recorta clases: "profile.gdbuild"
+dynamic_classes = []        # con gdbuild: clases que creas por nombre calculado (ClassDB.instantiate(x))
+optimize        = "speed"   # "speed" | "size"   (Web usa siempre size_extra)
+lto             = "full"    # "full" | "thin" (compila antes) | "none"
+                            # Android usa siempre thin; Linux y Windows ARM64, siempre full
 
-[build.opciones]        # cualquier opción de SCons, tal cual: disable_advanced_gui = "yes"
+[build.options]        # cualquier opción de SCons, tal cual: disable_advanced_gui = "yes"
 
 # ─── Export ─────────────────────────────────────────────────────────────────────────
 [export]
 # windows, windows-arm64, linux, linux-arm64, macos, web, android, android-aab, ios
 # Solo se compilan templates de las plataformas que estén aquí.
-plataformas = ["windows", "windows-arm64", "linux", "linux-arm64", "macos", "web", "android", "ios"]
-upx = "linux"           # "linux" | "todo" (incluye Windows: dispara antivirus) | "no"
+platforms = ["windows", "windows-arm64", "linux", "linux-arm64", "macos", "web", "android", "ios"]
+upx       = "linux"   # "linux" | "all" (incluye Windows: dispara antivirus) | "no"
 
 # ─── C++ (ver docs/cpp.md) ──────────────────────────────────────────────────
 [cpp]
-activo   = true
-carpeta  = "cpp"        # dónde están tus .hpp / .cpp
-estandar = 20           # 20 | 23
-definiciones = []       # ["MI_FLAG", "NIVEL=3"]
-includes     = []       # carpetas extra, relativas a la raíz del juego
+enabled       = true
+folder        = "cpp"   # dónde están tus .hpp / .cpp
+standard      = 20      # 20 | 23
+definitions   = []      # ["MY_FLAG", "LEVEL=3"]
+includes      = []      # carpetas extra, relativas a la raíz del juego
 auto_includes = true    # false = gdt no incluye nada: los #include de Godot los escribes tú
+                        # Flags y librerías propias: en project.cmake (docs/cpp.md)
 
 # ─── Datos por plataforma ───────────────────────────────────────────────────────────
 # Pisan lo que diga export_presets.cfg. "" = se deja lo que haya en el preset.
 [windows]
-icono     = ""
-empresa   = ""
+icon      = ""
+company   = ""
 copyright = ""
 
 [macos]
 bundle_id = ""
-icono     = ""
+icon      = ""
 
 [ios]
 bundle_id = ""
-team_id   = ""          # sin él sale un proyecto Xcode sin firmar
+team_id   = ""   # sin él sale un proyecto Xcode sin firmar
 
 [android]
-package       = ""      # com.tunombre.tujuego — obligatorio para android-aab
-codigo        = 0       # version/code; 0 = se calcula de la versión (1.2.3 -> 10203)
-min_sdk       = 0       # solo android-aab (el APK usa el del template); 0 = el de Godot
+package       = ""   # com.tunombre.tujuego — obligatorio para android-aab
+version_code  = 0    # version/code; 0 = se calcula de la versión (1.2.3 -> 10203)
+min_sdk       = 0    # solo android-aab (el APK usa el del template); 0 = el de Godot
 target_sdk    = 0
-arquitecturas = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+architectures = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
 
 [web]
-icono = ""
+icon = ""
 
 # Cualquier otra opción de un preset, por su nombre en export_presets.cfg:
 # [presets.Web]
@@ -81,13 +82,13 @@ icono = ""
 
 # ─── Tests ──────────────────────────────────────────────────────────────────────────
 [tests]
-frames = 300                    # cuánto se ejecuta el juego en la prueba de arranque
-firebase_proyecto    = ""       # "" = no se prueba en móviles reales
-firebase_dispositivo = "model=MediumPhone.arm,version=33,locale=en,orientation=portrait"
+frames           = 300   # cuánto se ejecuta el juego en la prueba de arranque
+firebase_project = ""    # "" = no se prueba en móviles reales
+firebase_device  = "model=MediumPhone.arm,version=33,locale=en,orientation=portrait"
 
 # ─── Publicar ───────────────────────────────────────────────────────────────────────
 [deploy]
-al_hacer_tag = true     # un tag v* publica solo; a mano hay que marcar la casilla
-pages = false           # GitHub Pages
-itch  = ""              # "usuario/juego"      + secreto BUTLER_API_KEY
-play  = ""              # internal | alpha | beta | production
+on_tag = true    # un tag v* publica solo; a mano hay que marcar la casilla
+pages  = false   # GitHub Pages
+itch   = ""      # "usuario/juego"      + secreto BUTLER_API_KEY
+play   = ""      # internal | alpha | beta | production

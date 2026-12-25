@@ -92,9 +92,9 @@ jobs:
           SOLO: ${{ inputs.solo }}
         run: |
           set -euo pipefail
-          python3 .gdci/.github/scripts/config.py validar
-          python3 .gdci/.github/scripts/config.py salidas | tee -a "$GITHUB_OUTPUT"
-          python3 .gdci/.github/scripts/config.py perfil
+          python3 .gdci/.github/scripts/config.py validate
+          python3 .gdci/.github/scripts/config.py outputs | tee -a "$GITHUB_OUTPUT"
+          python3 .gdci/.github/scripts/config.py profile
 
       # Antes de compilar, y no despues: aqui se ve en segundos si el token puede escribir.
       - name: Preparar el release en el repo privado
@@ -393,7 +393,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
@@ -564,7 +564,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
@@ -745,7 +745,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
@@ -964,7 +964,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
@@ -1102,7 +1102,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
@@ -1340,7 +1340,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/config.py --proyecto project custom-py > godot/custom.py
+          "$PY" .gdci/.github/scripts/config.py --project project custom-py > godot/custom.py
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 

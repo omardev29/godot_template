@@ -2,8 +2,8 @@
 engine_repo = "omardev29/godot_custom"
 
 [cpp]
-activo = true
-definiciones = ["PRUEBA=1"]
+enabled = true
+definitions = ["PRUEBA=1"]
 includes = [
 	"extra", # comentario con ] y "comillas"
 ]

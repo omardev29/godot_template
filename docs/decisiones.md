@@ -607,7 +607,7 @@ Notas importantes sobre los presets incluidos:
 ## `game.toml` → `custom.py`
 
 `config.py custom-py` genera el `custom.py` de SCons a partir de `[build]`. Cada perfil es una lista
-corta en `opciones_scons()`; `[build.opciones]` pisa cualquier cosa. `lto` va por línea de comandos
+corta en `opciones_scons()`; `[build.options]` pisa cualquier cosa. `lto` va por línea de comandos
 porque `production=yes` ignora el de `custom.py`.
 
 El hash de configuración cubre todo eso, el `.gdbuild` y la versión. Si cambias **cómo** se compila
@@ -686,7 +686,7 @@ Una entrada en `PLATAFORMAS` de `.github/scripts/config.py`, su preset en `expor
 job que compile su template. Si admite C++, su objetivo en `toolchain()` y `EXTENSION` de `gdt.cpp`.
 
 ### Cambiar flags de SCons
-En `game.toml`: `[build.opciones]`.
+En `game.toml`: `[build.options]`.
 
 ### Cambiar la versión de Godot
 1. `build_engine.yml` en `godot_custom` con la nueva versión.

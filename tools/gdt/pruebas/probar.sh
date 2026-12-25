@@ -78,7 +78,7 @@ fi
 if [ "$PARTE" = includes ]; then
 echo "══ auto_includes = false ══"
 rm -rf cpp; mkdir cpp
-cambia 's/^activo = true/activo = true\nauto_includes = false/' game.toml
+cambia 's/^enabled = true/enabled = true\nauto_includes = false/' game.toml
 printf 'class A : public godot::Node {};\n' > cpp/a.hpp
 if "$GDT" build > salida.txt 2>&1; then echo "  ❌ debía faltar un include"; exit 1; fi
 grep -qE 'a\.hpp(:1:|\(1[,)])' salida.txt || { cat salida.txt; exit 1; }
@@ -116,13 +116,22 @@ if command -v clangd > /dev/null; then
 	cambia 's/^auto_includes = true/auto_includes = false/' game.toml; rm -r cpp; mv "$T/otra" cpp
 fi
 for c in . .. ../fuera gdt; do
-	cambia "s|^activo = true|activo = true\ncarpeta = \"$c\"|" game.toml
-	if "$GDT" gen > salida.txt 2>&1; then echo "  ❌ admite carpeta = $c"; exit 1; fi; cambia 's/^carpeta.*\n//' game.toml
+	cambia "s|^enabled = true|enabled = true\nfolder = \"$c\"|" game.toml
+	if "$GDT" gen > salida.txt 2>&1; then echo "  ❌ admite folder = $c"; exit 1; fi; cambia 's/^folder.*\n//' game.toml
 done
-cambia 's|^activo = true|activo = true\ncarpeta = "./cpp/"|' game.toml; "$GDT" gen > /dev/null
+cambia 's|^enabled = true|enabled = true\nfolder = "./cpp/"|' game.toml; "$GDT" gen > /dev/null
 [ -e gdt/gen/src/a.hpp ] && echo "  ✅ la carpeta de C++ no puede salirse del juego"
 [ ! -e gdt/gen/common.hpp ] && ! grep -q -- '-include' cpp/compile_flags.txt || { echo "  ❌ gdt mete algo"; exit 1; }
 echo "  ✅ con ellos sí, y gdt no mete nada"
+
+echo "══ project.cmake ══"
+printf '#if MY_FLAG != 7\n#error falta MY_FLAG\n#endif\n' > cpp/flag.cpp
+if "$GDT" build > salida.txt 2>&1; then echo "  ❌ MY_FLAG no debía existir"; exit 1; fi
+printf 'target_compile_definitions(game PRIVATE MY_FLAG=7)\nfile(WRITE ${GDT_GAME_DIR}/vars.txt "${GDT_TARGET} ${GDT_BUILD_TYPE}")\n' > project.cmake
+"$GDT" build > salida.txt 2>&1 || { echo "  ❌ no ve un project.cmake recién creado"; cat salida.txt; exit 1; }
+grep -qE '^[a-z]+[-a-z0-9_]* debug$' vars.txt || { echo "  ❌ variables: $(cat vars.txt)"; exit 1; }
+echo "  ✅ lo usa en cuanto existe, con GDT_TARGET y GDT_BUILD_TYPE"
+rm project.cmake cpp/flag.cpp
 
 echo "══ gdt watch ══"
 "$GDT" watch > salida.txt 2>&1 & W=$!; trap 'kill $W 2>/dev/null || true; cd /; rm -rf "$T" || true' EXIT

@@ -5,17 +5,17 @@ iOS, prueba que el juego **arranca y dibuja**, y lo publica. Todo se configura e
 [`game.toml`](game.toml).
 
 ```cpp
-// cpp/jugador.hpp — aparece en Godot como un nodo más, sin GDCLASS ni _bind_methods
+// cpp/player.hpp — aparece en Godot como un nodo más, sin GDCLASS ni _bind_methods
 #pragma once
 using namespace godot;
 
-class Jugador : public CharacterBody2D {
+class Player : public CharacterBody2D {
 public:
-	[[Range(0, 1000, 10)]] double velocidad = 300;
-	[[Signal]] void herido(int vida);
+	[[Range(0, 1000, 10)]] double speed = 300;
+	[[Signal]] void hurt(int health);
 
 	void _physics_process(double delta) override {
-		set_velocity(Input::get_singleton()->get_vector("izq", "der", "arriba", "abajo") * velocidad);
+		set_velocity(Input::get_singleton()->get_vector("left", "right", "up", "down") * speed);
 		move_and_slide();
 	}
 };

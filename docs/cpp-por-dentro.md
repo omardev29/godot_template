@@ -14,8 +14,8 @@ equivoca produce errores incomprensibles. Así que gdt no lo intenta: apunta nom
 ## Paso a paso
 
 ```
-cpp/moneda.hpp ──► gdt ──► gdt/gen/src/moneda.hpp   tu código, casi igual
-                      └──► gdt/gen/bind/moneda.hpp.cpp   el boilerplate de esa cabecera
+cpp/coin.hpp ──► gdt ──► gdt/gen/src/coin.hpp   tu código, casi igual
+                      └──► gdt/gen/bind/coin.hpp.cpp   el boilerplate de esa cabecera
                       └──► gdt/gen/register.cpp     la entrada de la librería
                       └──► gdt/gen/common.hpp       los #include de Godot que usas (salvo auto_includes = false)
                                     │
@@ -37,7 +37,7 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 
 | Cambio | Para qué |
 |---|---|
-| `GDT_CLASS(Moneda, Area2D)` detrás de la `{` | Lo que toda clase de GDExtension necesita |
+| `GDT_CLASS(Coin, Area2D)` detrás de la `{` | Lo que toda clase de GDExtension necesita |
 | `{ emit_signal(...); }` en las `[[Signal]]` | Que llamarlas las emita |
 | `#line` al principio | Que los errores señalen tu archivo y tu línea |
 | `#include "gdt_class.hpp"` | Solo define `GDT_CLASS`: no trae nada de Godot |
@@ -49,24 +49,24 @@ los valores por defecto y los `[[atributos]]`. No mira los tipos ni el cuerpo de
 De esto:
 
 ```cpp
-class [[Global]] Partida : public godot::Node {
+class [[Global]] GameState : public godot::Node {
 public:
-	[[Range(0, 100)]] int puntos = 0;
-	void sumar(int n = 1) { puntos += n; }
-	[[Signal]] void ganada();
+	[[Range(0, 100)]] int points = 0;
+	void add_points(int n = 1) { points += n; }
+	[[Signal]] void won();
 };
 ```
 
-salen dos archivos (resumidos). `bind/partida.hpp.cpp`, uno por cada cabecera tuya:
+salen dos archivos (resumidos). `bind/game_state.hpp.cpp`, uno por cada cabecera tuya:
 
 ```cpp
-void Partida::_bind_methods() {
-	GDT_METHOD(Partida, sumar, "cpp/partida.hpp:4", ..., { "n", }, 1)
-	GDT_SIGNAL(Partida, ganada, { })
-	GDT_PROPERTY(Partida, puntos, "cpp/partida.hpp:3", true, { PROPERTY_HINT_RANGE, "0, 100", ... })
+void GameState::_bind_methods() {
+	GDT_METHOD(GameState, add_points, "cpp/game_state.hpp:4", ..., { "n", }, 1)
+	GDT_SIGNAL(GameState, won, { })
+	GDT_PROPERTY(GameState, points, "cpp/game_state.hpp:3", true, { PROPERTY_HINT_RANGE, "0, 100", ... })
 }
-void register_Partida() { gdt::internal::register_class<Partida, false>(); }
-void create_Partida() { gdt::internal::global_create<Partida>(); }
+void register_GameState() { gdt::internal::register_class<GameState, false>(); }
+void create_GameState() { gdt::internal::global_create<GameState>(); }
 ```
 
 y `register.cpp`, por donde entra Godot:
@@ -74,8 +74,8 @@ y `register.cpp`, por donde entra Godot:
 ```cpp
 extern "C" GDExtensionBool GDE_EXPORT gdt_entry(...) {
 	...
-	register_Partida();
-	create_Partida();
+	register_GameState();
+	create_GameState();
 	...
 }
 ```
@@ -90,7 +90,7 @@ Puedes abrir el de verdad en `gdt/gen/`. No lo edites: se rehace en cada compila
 | En GDExtension normal lo escribes tú | Aquí |
 |---|---|
 | `GDCLASS(...)` | Dentro de `GDT_CLASS` |
-| Un getter y un setter por propiedad | Dos plantillas, `_gdt_get<&X::campo>` y `_gdt_set<&X::campo>`, para todas |
+| Un getter y un setter por propiedad | Dos plantillas, `_gdt_get<&X::field>` y `_gdt_set<&X::field>`, para todas |
 | `_bind_methods()` | `bind/` |
 | `ADD_SIGNAL` y `emit_signal` | De `[[Signal]]` |
 | `register_types.cpp` y la función de entrada | `register.cpp` |
@@ -99,11 +99,11 @@ Puedes abrir el de verdad en `gdt/gen/`. No lo edites: se rehace en cada compila
 
 ## Cómo decide el compilador
 
-`GDT_METHOD(Enemigo, mover, ...)` se convierte en algo así (`tools/gdt/gdt_bind.hpp`):
+`GDT_METHOD(Enemy, move_to, ...)` se convierte en algo así (`tools/gdt/gdt_bind.hpp`):
 
 ```cpp
-if constexpr (requires { &T::mover; }) {          // ¿existe, y no está sobrecargado?
-	if constexpr (Signature<decltype(&T::mover)>::ok) {   // ¿Godot entiende sus tipos?
+if constexpr (requires { &T::move_to; }) {          // ¿existe, y no está sobrecargado?
+	if constexpr (Signature<decltype(&T::move_to)>::ok) {   // ¿Godot entiende sus tipos?
 		ClassDB::bind_method(...);
 	} else {
 		GDT_NOTE(...);                            // no: se apunta el motivo

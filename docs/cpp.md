@@ -16,7 +16,7 @@ Escribes una clase en `cpp/`, guardas, y aparece en Godot como un nodo más. Sin
 - [Esperar sin `await`](#esperar-sin-await) · [Dibujar por código](#dibujar-por-código)
 - [Mezclar C++ y GDScript](#mezclar-c-y-gdscript)
 - [Archivos, módulos y tu propio C++](#archivos-módulos-y-tu-propio-c)
-- [Los `#include`](#los-include)
+- [Los `#include`](#los-include) · [Tus flags y librerías](#tus-flags-y-librerías-projectcmake)
 - [Otras plataformas y exportar](#otras-plataformas-y-exportar): qué es automático y qué haces tú
 - [Por qué es así](#por-qué-es-así): textos, memoria, constructores y otras rarezas, explicadas
 - [Recetas](#recetas): estados, guardar en JSON, reciclar nodos, hilos, cargar en segundo plano, rutas...
@@ -37,7 +37,7 @@ En `game.toml`:
 
 ```toml
 [cpp]
-activo = true
+enabled = true
 ```
 
 Y en una terminal, en la raíz del juego:
@@ -46,19 +46,19 @@ Y en una terminal, en la raíz del juego:
 gdt watch
 ```
 
-Crea `cpp/saludo.hpp`:
+Crea `cpp/greeting.hpp`:
 
 ```cpp
-// cpp/saludo.hpp
+// cpp/greeting.hpp
 #pragma once
 using namespace godot;
 
-class Saludo : public Node {
+class Greeting : public Node {
 public:
-	String nombre = "mundo";
+	String who = "world";
 
 	void _ready() {
-		UtilityFunctions::print("Hola, ", nombre);
+		UtilityFunctions::print("Hello, ", who);
 	}
 };
 ```
@@ -69,7 +69,7 @@ Un `#include` es copiar y pegar: sin él, dos archivos que incluyan el mismo dar
 **El `using namespace godot;` es opcional.** gdt no lo pone por ti: sin él, escribe `godot::Node`,
 `godot::String`... Como en cualquier `.hpp`, afecta también a quien lo incluya.
 
-Vuelve a la ventana de Godot. **Añadir nodo → Saludo**, y `nombre` está en el inspector. Cuando
+Vuelve a la ventana de Godot. **Añadir nodo → Greeting**, y `who` está en el inspector. Cuando
 cambies el `.hpp` y guardes, al volver a Godot ya tiene el código nuevo.
 
 ## El día a día
@@ -119,21 +119,21 @@ juego.
 ## Lo básico: un personaje
 
 ```cpp
-// cpp/jugador.hpp
+// cpp/player.hpp
 #pragma once
 using namespace godot;
 
-class Jugador : public CharacterBody2D {
+class Player : public CharacterBody2D {
 public:
-	[[Group("Movimiento")]]
-	[[Range(0, 1000, 10)]] double velocidad = 300;
-	[[Range(0, 2000, 10)]] double salto = 600;
+	[[Group("Movement")]]
+	[[Range(0, 1000, 10)]] double speed = 300;
+	[[Range(0, 2000, 10)]] double jump_force = 600;
 
-	[[Group("Vida")]]
-	int vida = 3;
+	[[Group("Health")]]
+	int health = 3;
 
-	[[Signal]] void herido(int vida_restante);
-	[[Signal]] void muerto();
+	[[Signal]] void hurt(int health_left);
+	[[Signal]] void died();
 
 	void _physics_process(double delta) {
 		Input *input = Input::get_singleton();
@@ -142,22 +142,22 @@ public:
 		if (!is_on_floor()) {
 			v += get_gravity() * delta;
 		} else if (input->is_action_just_pressed("ui_accept")) {
-			v.y = -salto;
+			v.y = -jump_force;
 		}
-		v.x = input->get_axis("ui_left", "ui_right") * velocidad;
+		v.x = input->get_axis("ui_left", "ui_right") * speed;
 
 		set_velocity(v);
 		move_and_slide();
 	}
 
-	void golpear(int dano = 1) {
-		if (vida <= 0) {
+	void hit(int damage = 1) {
+		if (health <= 0) {
 			return;
 		}
-		vida -= dano;
-		herido(vida); // emite la señal
-		if (vida <= 0) {
-			muerto();
+		health -= damage;
+		hurt(health); // emite la señal
+		if (health <= 0) {
+			died();
 		}
 	}
 };
@@ -166,12 +166,12 @@ public:
 Desde GDScript es una clase normal:
 
 ```gdscript
-@onready var jugador: Jugador = $Jugador
+@onready var player: Player = $Player
 
 func _ready():
-	jugador.herido.connect(func(vida): $Barra.value = vida)
-	jugador.velocidad = 450
-	jugador.golpear()      # dano = 1, el valor por defecto
+	player.hurt.connect(func(health): $HealthBar.value = health)
+	player.speed = 450
+	player.hit()      # damage = 1, el valor por defecto
 ```
 
 ## De GDScript a C++
@@ -184,13 +184,13 @@ func _ready():
 | `get_tree().paused = true` | `get_tree()->set_pause(true)` |
 | `Input.is_action_pressed("x")` | `Input::get_singleton()->is_action_pressed("x")` |
 | `print("a", 1)` | `UtilityFunctions::print("a", 1)` |
-| `printerr("mal")` | `UtilityFunctions::printerr("mal")` |
-| `push_error("mal")` | `UtilityFunctions::push_error("mal")` |
+| `printerr("bad")` | `UtilityFunctions::printerr("bad")` |
+| `push_error("bad")` | `UtilityFunctions::push_error("bad")` |
 | `load("res://a.tscn")` | `ResourceLoader::get_singleton()->load("res://a.tscn")` |
-| `escena.instantiate()` | `Object::cast_to<Enemigo>(escena->instantiate())` |
+| `scene.instantiate()` | `Object::cast_to<Enemy>(scene->instantiate())` |
 | `Node2D.new()` | `memnew(Node2D)` |
-| `nodo.queue_free()` | `nodo->queue_free()` |
-| `if nodo is Enemigo:` | `if (Enemigo *e = Object::cast_to<Enemigo>(nodo))` |
+| `node.queue_free()` | `node->queue_free()` |
+| `if node is Enemy:` | `if (Enemy *e = Object::cast_to<Enemy>(node))` |
 | `[1, 2]` | `Array::make(1, 2)`, o mejor `PackedInt32Array` |
 | `{"a": 1}` | `Dictionary d; d["a"] = 1;` |
 | `"%d vidas" % n` | `vformat("%d vidas", n)` |
@@ -208,31 +208,31 @@ Tres reglas que lo cubren casi todo:
 ## Imprimir, avisar y fallar bien
 
 ```cpp
-// cpp/avisos.hpp
+// cpp/log_demo.hpp
 #pragma once
 using namespace godot;
 
-class Avisos : public Node {
+class LogDemo : public Node {
 public:
-	void ensenar() {
-		UtilityFunctions::print("Vida: ", 3, " en ", get_name()); // acepta cualquier cosa
-		UtilityFunctions::prints("con", "espacios");
-		UtilityFunctions::print_rich("[color=green]con color[/color]");
-		UtilityFunctions::print_verbose("solo si Godot arranca con --verbose");
-		UtilityFunctions::printerr("a la salida de errores");
-		UtilityFunctions::push_warning("en Depurador > Errores, en amarillo");
-		UtilityFunctions::push_error("en Depurador > Errores, en rojo");
+	void show_all() {
+		UtilityFunctions::print("Health: ", 3, " in ", get_name()); // acepta cualquier cosa
+		UtilityFunctions::prints("with", "spaces");
+		UtilityFunctions::print_rich("[color=green]with color[/color]");
+		UtilityFunctions::print_verbose("only if Godot runs with --verbose");
+		UtilityFunctions::printerr("to the error output");
+		UtilityFunctions::push_warning("in Debugger > Errors, in yellow");
+		UtilityFunctions::push_error("in Debugger > Errors, in red");
 	}
 
 	// Las macros ERR_FAIL_* comprueban, avisan con archivo y linea, y salen de la funcion.
-	bool curar(Node *quien, int cuanto) {
-		ERR_FAIL_NULL_V_MSG(quien, false, "No hay a quien curar");
-		ERR_FAIL_COND_V_MSG(cuanto <= 0, false, vformat("No se puede curar %d", cuanto));
+	bool heal(Node *who, int amount) {
+		ERR_FAIL_NULL_V_MSG(who, false, "There is nobody to heal");
+		ERR_FAIL_COND_V_MSG(amount <= 0, false, vformat("Cannot heal %d", amount));
 		return true;
 	}
 
 #ifdef DEBUG_ENABLED // desaparece en el juego publicado
-	void trampa() { UtilityFunctions::print("solo en debug"); }
+	void cheat() { UtilityFunctions::print("debug only"); }
 #endif
 };
 ```
@@ -242,8 +242,8 @@ public:
 | Ver un valor mientras pruebas | `UtilityFunctions::print` |
 | Avisar de algo raro que no impide seguir | `UtilityFunctions::push_warning` |
 | Avisar de un error | `UtilityFunctions::push_error` |
-| Comprobar algo y salir si está mal | `ERR_FAIL_COND_MSG(condicion, "...")`, `ERR_FAIL_NULL_MSG(puntero, "...")` |
-| Lo mismo, en una función que devuelve algo | `ERR_FAIL_COND_V_MSG(condicion, valor, "...")` |
+| Comprobar algo y salir si está mal | `ERR_FAIL_COND_MSG(condition, "...")`, `ERR_FAIL_NULL_MSG(pointer, "...")` |
+| Lo mismo, en una función que devuelve algo | `ERR_FAIL_COND_V_MSG(condition, value, "...")` |
 
 `print_line("a")` hace lo mismo que `UtilityFunctions::print("a")`: es un atajo de godot-cpp. Usa el que
 prefieras.
@@ -267,30 +267,30 @@ funcionan, y son más rápidos en un bucle.
 **Un texto con acentos necesita `U` delante.** Godot lee los literales normales como latin-1:
 
 ```cpp
-// cpp/textos.hpp
+// cpp/text_tools.hpp
 #pragma once
 using namespace godot;
 
-class Textos : public Node {
+class TextTools : public Node {
 public:
-	String mal() const { return "año"; }                 // sale "aÃ±o"
-	String bien() const { return U"año"; }
-	String tambien() const { return String::utf8("año"); }
+	String wrong() const { return "año"; }               // sale "aÃ±o"
+	String right() const { return U"año"; }
+	String also_right() const { return String::utf8("año"); }
 
-	String ficha(const String &nombre, int nivel, double vida) const {
-		return vformat("%s (nv. %d): %.1f", nombre, nivel, vida);
+	String summary(const String &title, int level, double health) const {
+		return vformat("%s (lv. %d): %.1f", title, level, health);
 	}
 
-	int contar(const String &frase) const {
-		int largas = 0;
-		for (const String &palabra : frase.split(" ")) {
-			largas += palabra.length() > 3;
+	int count_long_words(const String &sentence) const {
+		int long_words = 0;
+		for (const String &word : sentence.split(" ")) {
+			long_words += word.length() > 3;
 		}
-		return largas;
+		return long_words;
 	}
 
 	// Variant es "cualquier cosa": pregunta que lleva dentro antes de usarlo.
-	int a_numero(const Variant &v) const {
+	int to_number(const Variant &v) const {
 		switch (v.get_type()) {
 			case Variant::INT:
 			case Variant::FLOAT:
@@ -298,19 +298,19 @@ public:
 			case Variant::STRING:
 				return String(v).to_int();
 			default:
-				UtilityFunctions::push_warning("No es un numero: ", v);
+				UtilityFunctions::push_warning("Not a number: ", v);
 				return 0;
 		}
 	}
 
-	Dictionary resumen(const Array &notas) const {
-		double suma = 0;
-		for (int i = 0; i < notas.size(); i++) {
-			suma += double(notas[i]);
+	Dictionary stats(const Array &marks) const {
+		double sum = 0;
+		for (int i = 0; i < marks.size(); i++) {
+			sum += double(marks[i]);
 		}
 		Dictionary d;
-		d["cuantas"] = notas.size();
-		d["media"] = notas.is_empty() ? 0.0 : suma / notas.size();
+		d["count"] = marks.size();
+		d["average"] = marks.is_empty() ? 0.0 : sum / marks.size();
 		return d;
 	}
 };
@@ -331,28 +331,28 @@ Son los de Godot, iguales que en GDScript. Un nodo entra y sale varias veces si 
 al borrarlo o al cambiar de escena. Por eso van **en pareja**: lo que hagas en uno, deshazlo en el otro.
 
 ```cpp
-// cpp/visitante.hpp
+// cpp/visitor.hpp
 #pragma once
 using namespace godot;
 
-class Visitante : public Node2D {
+class Visitor : public Node2D {
 public:
-	int entradas = 0, salidas = 0, listos = 0;
+	int entered = 0, exited = 0, readied = 0;
 
 	void _enter_tree() override {
-		entradas++;
-		get_window()->connect("size_changed", callable_mp(this, &Visitante::al_cambiar_ventana));
+		entered++;
+		get_window()->connect("size_changed", callable_mp(this, &Visitor::on_window_resized));
 	}
 
-	void _ready() override { listos++; } // solo la primera vez, aunque entre veinte
+	void _ready() override { readied++; } // solo la primera vez, aunque entre veinte
 
 	void _exit_tree() override {
-		salidas++;
-		get_window()->disconnect("size_changed", callable_mp(this, &Visitante::al_cambiar_ventana));
+		exited++;
+		get_window()->disconnect("size_changed", callable_mp(this, &Visitor::on_window_resized));
 	}
 
 private:
-	void al_cambiar_ventana() { UtilityFunctions::print("Ventana: ", get_window()->get_size()); }
+	void on_window_resized() { UtilityFunctions::print("Window: ", get_window()->get_size()); }
 };
 ```
 
@@ -360,33 +360,33 @@ Sin el `disconnect`, la segunda vez que entrase daría el error «already connec
 
 ### Constructores y destructores
 
-Son los de C++, y gdt no los toca. **Casi nunca hacen falta**: para los valores iniciales basta `int vida = 3;`, y
+Son los de C++, y gdt no los toca. **Casi nunca hacen falta**: para los valores iniciales basta `int health = 3;`, y
 para los nodos están los de arriba. Tienen sentido en objetos que no van en el árbol, como un `RefCounted`:
 
 ```cpp
-// cpp/diario.hpp
+// cpp/journal.hpp
 #pragma once
 using namespace godot;
 
-class Diario : public RefCounted {
+class Journal : public RefCounted {
 public:
-	Diario() { lineas.append("inicio"); } // sin parametros: Godot no sabria que pasarle
+	Journal() { lines.append("start"); } // sin parametros: Godot no sabria que pasarle
 
-	~Diario() { // al soltarlo el ultimo que lo usaba
-		if (ruta.is_empty()) {
+	~Journal() { // al soltarlo el ultimo que lo usaba
+		if (path.is_empty()) {
 			return;
 		}
-		Ref<FileAccess> f = FileAccess::open(ruta, FileAccess::WRITE);
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 		if (f.is_valid()) {
-			f->store_string(String("\n").join(lineas));
+			f->store_string(String("\n").join(lines));
 		}
 	}
 
-	String ruta;
-	void anotar(const String &t) { lineas.append(t); }
+	String path;
+	void add_line(const String &t) { lines.append(t); }
 
 private:
-	PackedStringArray lineas;
+	PackedStringArray lines;
 };
 ```
 
@@ -399,50 +399,50 @@ private:
 Todo campo **público** que Godot entienda sale en el inspector y se guarda en la escena.
 
 ```cpp
-// cpp/arma.hpp
+// cpp/weapon.hpp
 #pragma once
 using namespace godot;
 
-class Arma : public Node2D {
+class Weapon : public Node2D {
 public:
-	enum class Tipo { Espada, Arco, Baston };
+	enum class Kind { Sword, Bow, Staff };
 
 	[[Group("General")]]
-	String nombre = "Espada oxidada";
-	[[Multiline]] String descripcion;
-	[[Items("Espada,Arco,Bastón")]] Tipo tipo = Tipo::Espada; // desplegable, con tu enum
-	[[Flags("Fuego,Hielo,Veneno")]] int elementos = 0;
+	String title = "Rusty sword";
+	[[Multiline]] String description;
+	[[Items("Sword,Bow,Staff")]] Kind kind = Kind::Sword; // desplegable, con tu enum
+	[[Flags("Fire,Ice,Poison")]] int elements = 0;
 
-	[[Group("Números")]]
-	[[Range(0, 100)]] int dano = 10;
-	[[Range(0.1, 5, 0.1)]] double cadencia = 1.0;
+	[[Group("Numbers")]]
+	[[Range(0, 100)]] int damage = 10;
+	[[Range(0.1, 5, 0.1)]] double fire_rate = 1.0;
 
-	[[Group("Aspecto")]]
-	Ref<Texture2D> icono;    // recurso: se arrastra desde el sistema de archivos
-	Ref<PackedScene> bala;
-	Node2D *punta = nullptr; // nodo de la escena
-	TypedArray<Node2D> objetivos;
+	[[Group("Look")]]
+	Ref<Texture2D> icon;      // recurso: se arrastra desde el sistema de archivos
+	Ref<PackedScene> bullet;
+	Node2D *muzzle = nullptr; // nodo de la escena
+	TypedArray<Node2D> targets;
 	Color color = Color(1, 0.5, 0);
-	[[File("*.json")]] String tabla;
+	[[File("*.json")]] String table_file;
 
 	// Con código al leer o escribir: usa tus métodos.
-	[[Getter(get_nivel), Setter(set_nivel)]] int nivel = 1;
-	int get_nivel() const { return nivel; }
-	void set_nivel(int n) {
-		nivel = CLAMP(n, 1, 99);
-		dano = 10 * nivel;
+	[[Getter(get_level), Setter(set_level)]] int level = 1;
+	int get_level() const { return level; }
+	void set_level(int n) {
+		level = CLAMP(n, 1, 99);
+		damage = 10 * level;
 	}
 
-	[[Hidden]] int disparos = 0; // público en C++, Godot no lo ve
+	[[Hidden]] int shots = 0; // público en C++, Godot no lo ve
 
 private:
-	[[Storage]] int semilla = 0; // se guarda en la escena, pero no se ve en el inspector
-	double espera = 0;           // solo tuyo
+	[[Storage]] int random_seed = 0; // se guarda en la escena, pero no se ve en el inspector
+	double cooldown = 0;        // solo tuyo
 };
 ```
 
 Con `[[Setter]]`, asignar el campo **desde Godot** (el inspector, una escena, GDScript) pasa por tu
-método. Desde C++, `nivel = 5` lo cambia directamente: llama a `set_nivel(5)` si quieres el efecto. El
+método. Desde C++, `level = 5` lo cambia directamente: llama a `set_level(5)` si quieres el efecto. El
 método puede ser privado, o heredado de Godot: `[[Setter(set_z_index)]]`.
 
 `[[Group("X")]]` afecta a todas las propiedades que van después, no solo a la siguiente.
@@ -457,44 +457,44 @@ opcional, pero **ponlo**: si te equivocas en la firma, el compilador te avisa en
 no se ejecute nunca.
 
 ```cpp
-// cpp/reloj.hpp
+// cpp/game_clock.hpp
 #pragma once
 using namespace godot;
 
-class Reloj : public Node {
+class GameClock : public Node {
 public:
-	void _ready() override { restante = duracion; }
+	void _ready() override { remaining = duration; }
 
 	void _process(double delta) override {
-		restante -= delta;
-		if (restante <= 0) {
-			fin();
+		remaining -= delta;
+		if (remaining <= 0) {
+			finished();
 			set_process(false);
 		}
 	}
 
-	void _unhandled_input(const Ref<InputEvent> &evento) override {
-		Ref<InputEventKey> tecla = evento;
-		if (tecla.is_valid() && tecla->is_pressed() && tecla->get_keycode() == KEY_R) {
-			reiniciar();
+	void _unhandled_input(const Ref<InputEvent> &event) override {
+		Ref<InputEventKey> key = event;
+		if (key.is_valid() && key->is_pressed() && key->get_keycode() == KEY_R) {
+			restart();
 		}
 	}
 
-	double duracion = 10;
-	[[Signal]] void fin();
+	double duration = 10;
+	[[Signal]] void finished();
 
-	void reiniciar() {
-		restante = duracion;
+	void restart() {
+		remaining = duration;
 		set_process(true);
 	}
-	double falta() const { return restante; }
+	double time_left() const { return remaining; }
 
-	static String formato(double segundos) { // en GDScript: Reloj.formato(75)
-		return vformat("%02d:%02d", int(segundos) / 60, int(segundos) % 60);
+	static String format_time(double seconds) { // en GDScript: GameClock.format_time(75)
+		return vformat("%02d:%02d", int(seconds) / 60, int(seconds) % 60);
 	}
 
 private:
-	double restante = 0;
+	double remaining = 0;
 };
 ```
 
@@ -503,30 +503,30 @@ private:
 Declárala con `[[Signal]]` y **emítela llamándola**. Para conectar desde C++, `callable_mp`:
 
 ```cpp
-// cpp/meta.hpp
+// cpp/goal.hpp
 #pragma once
 using namespace godot;
 
-class Meta : public Area2D {
+class Goal : public Area2D {
 public:
-	int faltan = 3;
+	int remaining = 3;
 
-	[[Signal]] void completado(double tiempo);
+	[[Signal]] void completed(double seconds);
 
 	void _ready() override {
 		// Una señal de Godot a un método tuyo.
-		connect("body_entered", callable_mp(this, &Meta::al_entrar));
+		connect("body_entered", callable_mp(this, &Goal::on_body_entered));
 		// Y una tuya.
-		connect("completado", callable_mp(this, &Meta::al_completar));
+		connect("completed", callable_mp(this, &Goal::on_completed));
 	}
 
 private:
-	void al_entrar(Node2D *cuerpo) { // puede ser privado
-		if (cuerpo->is_in_group("jugador") && --faltan == 0) {
-			completado(Time::get_singleton()->get_ticks_msec() / 1000.0);
+	void on_body_entered(Node2D *body) { // puede ser privado
+		if (body->is_in_group("player") && --remaining == 0) {
+			completed(Time::get_singleton()->get_ticks_msec() / 1000.0);
 		}
 	}
-	void al_completar(double tiempo) { UtilityFunctions::print("Tiempo: ", tiempo); }
+	void on_completed(double seconds) { UtilityFunctions::print("Time: ", seconds); }
 };
 ```
 
@@ -534,85 +534,85 @@ También puedes conectarlas en el editor, en la pestaña *Nodo → Señales*, co
 
 ### Entre dos objetos
 
-`callable_mp(quien, &Clase::metodo)`: el primer argumento es **quién recibe**. Con `.bind(...)` añades datos tuyos
+`callable_mp(who, &Class::method)`: el primer argumento es **quién recibe**. Con `.bind(...)` añades datos tuyos
 detrás de los de la señal, para saber cuál de varios ha avisado:
 
 ```cpp
-// cpp/palanca.hpp
+// cpp/lever.hpp
 #pragma once
 using namespace godot;
 
-class Palanca : public Node2D {
+class Lever : public Node2D {
 public:
-	bool activa = false;
+	bool active = false;
 
-	[[Signal]] void movida(bool activa);
+	[[Signal]] void toggled(bool active);
 
-	void mover() {
-		activa = !activa;
-		movida(activa);
+	void toggle() {
+		active = !active;
+		toggled(active);
 	}
 };
 
 // Se abre cuando todas las palancas que tiene como hijas estan activas.
-class Porton : public Node2D {
+class Gate : public Node2D {
 public:
-	[[Signal]] void abierto();
+	[[Signal]] void opened();
 
 	void _ready() override {
 		for (int i = 0; i < get_child_count(); i++) {
-			if (Palanca *p = Object::cast_to<Palanca>(get_child(i))) {
-				p->connect("movida", callable_mp(this, &Porton::al_mover).bind(palancas)); // el numero de palanca
-				palancas++;
+			if (Lever *lever = Object::cast_to<Lever>(get_child(i))) {
+				lever->connect("toggled", callable_mp(this, &Gate::on_toggled).bind(lever_count)); // el numero de palanca
+				lever_count++;
 			}
 		}
 	}
 
-	int ultima = -1; // la ultima que se ha tocado
+	int last_touched = -1; // la ultima que se ha tocado
 
 private:
-	void al_mover(bool activa, int cual) { // primero lo de la señal, luego lo del bind
-		ultima = cual;
-		activas += activa ? 1 : -1;
-		if (activas == palancas) {
-			abierto();
+	void on_toggled(bool active, int which) { // primero lo de la señal, luego lo del bind
+		last_touched = which;
+		active_count += active ? 1 : -1;
+		if (active_count == lever_count) {
+			opened();
 		}
 	}
 
-	int palancas = 0, activas = 0;
+	int lever_count = 0, active_count = 0;
 };
 ```
 
 ### Una sola vez, al final del frame, y desconectar
 
 ```cpp
-// cpp/escucha.hpp
+// cpp/listener.hpp
 #pragma once
 using namespace godot;
 
-class Escucha : public Node {
+class Listener : public Node {
 public:
-	int veces = 0, una = 0, tarde = 0;
+	int times = 0, once = 0, deferred = 0;
 
-	[[Signal]] void pulso();
+	[[Signal]] void pulse();
 
 	void _ready() override {
-		connect("pulso", callable_mp(this, &Escucha::contar));
-		connect("pulso", callable_mp(this, &Escucha::solo_una), CONNECT_ONE_SHOT); // se desconecta sola
-		connect("pulso", callable_mp(this, &Escucha::al_final), CONNECT_DEFERRED); // cuando acabe el frame
+		connect("pulse", callable_mp(this, &Listener::count));
+		connect("pulse", callable_mp(this, &Listener::just_once), CONNECT_ONE_SHOT); // se desconecta sola
+		connect("pulse", callable_mp(this, &Listener::at_frame_end), CONNECT_DEFERRED); // cuando acabe el frame
 	}
 
-	void callar() {
-		const Callable c = callable_mp(this, &Escucha::contar);
-		if (is_connected("pulso", c)) { // desconectar lo que no esta conectado es un error
-			disconnect("pulso", c);
+	void stop_counting() {
+		const Callable c = callable_mp(this, &Listener::count);
+		if (is_connected("pulse", c)) { // desconectar lo que no esta conectado es un error
+			disconnect("pulse", c);
 		}
 	}
 
 private:
-	void contar() { veces++; }
-	void solo_una() { una++; }
-	void al_final() { tarde++; }
+	void count() { times++; }
+	void just_once() { once++; }
+	void at_frame_end() { deferred++; }
 };
 ```
 
@@ -625,37 +625,37 @@ Cuando quien avisa y quien escucha no se conocen, pon las señales en un `[[Glob
 un marcador, ni al revés:
 
 ```cpp
-// cpp/eventos.hpp
+// cpp/events.hpp
 #pragma once
 using namespace godot;
 
-class [[Global]] Eventos : public Node {
+class [[Global]] Events : public Node {
 public:
-	[[Signal]] void enemigo_derrotado(const String &nombre, int puntos);
-	[[Signal]] void pausa_pedida();
+	[[Signal]] void enemy_defeated(const String &title, int points);
+	[[Signal]] void pause_requested();
 };
 
-class Marcador : public Label {
+class Scoreboard : public Label {
 public:
 	int total = 0;
 
 	void _enter_tree() override {
-		gdt::global<Eventos>()->connect("enemigo_derrotado", callable_mp(this, &Marcador::sumar));
+		gdt::global<Events>()->connect("enemy_defeated", callable_mp(this, &Scoreboard::add_points));
 	}
 	void _exit_tree() override {
-		gdt::global<Eventos>()->disconnect("enemigo_derrotado", callable_mp(this, &Marcador::sumar));
+		gdt::global<Events>()->disconnect("enemy_defeated", callable_mp(this, &Scoreboard::add_points));
 	}
 
 private:
-	void sumar(const String &nombre, int puntos) {
-		total += puntos;
-		set_text(vformat("%s: +%d (%d)", nombre, puntos, total));
+	void add_points(const String &title, int points) {
+		total += points;
+		set_text(vformat("%s: +%d (%d)", title, points, total));
 	}
 };
 ```
 
-Desde cualquier sitio, `gdt::global<Eventos>()->enemigo_derrotado("Slime", 10);`, o en GDScript
-`Eventos.enemigo_derrotado.emit("Slime", 10)`.
+Desde cualquier sitio, `gdt::global<Events>()->enemy_defeated("Slime", 10);`, o en GDScript
+`Events.enemy_defeated.emit("Slime", 10)`.
 
 ### Lo que conviene saber
 
@@ -666,49 +666,49 @@ Desde cualquier sitio, `gdt::global<Eventos>()->enemigo_derrotado("Slime", 10);`
 - **Conectar dos veces lo mismo es un error.** Suele pasar por conectar en `_enter_tree` y no desconectar.
 - **Las señales de Godot se emiten por su nombre:** `emit_signal("pressed")`. Llamarlas solo vale para las tuyas.
 - **Los nombres van entre comillas**, así que una errata no la ve el compilador: sale en rojo al ejecutar.
-- Los parámetros pueden ser de cualquier tipo que Godot entienda, también tus clases: `[[Signal]] void tocado(Jugador *quien);`.
+- Los parámetros pueden ser de cualquier tipo que Godot entienda, también tus clases: `[[Signal]] void touched(Player *who);`.
 
 ## Globales, el equivalente a un autoload
 
 Pon `[[Global]]` en la clase. No hay que tocar *Ajustes del proyecto*:
 
 ```cpp
-// cpp/partida.hpp
+// cpp/game_state.hpp
 #pragma once
 using namespace godot;
 
-class [[Global]] Partida : public Node {
+class [[Global]] GameState : public Node {
 public:
-	int puntos = 0;
-	int nivel = 1;
+	int points = 0;
+	int level = 1;
 
-	[[Signal]] void puntos_cambiados(int puntos);
+	[[Signal]] void points_changed(int points);
 
-	void sumar(int n) {
-		puntos += n;
-		puntos_cambiados(puntos);
+	void add_points(int n) {
+		points += n;
+		points_changed(points);
 	}
 
-	bool guardar() {
+	bool save() {
 		Ref<ConfigFile> f;
 		f.instantiate();
-		f->set_value("partida", "puntos", puntos);
-		f->set_value("partida", "nivel", nivel);
-		if (f->save("user://partida.cfg") != OK) {
-			UtilityFunctions::push_error("No se ha podido guardar la partida");
+		f->set_value("game", "points", points);
+		f->set_value("game", "level", level);
+		if (f->save("user://game.cfg") != OK) {
+			UtilityFunctions::push_error("The game could not be saved");
 			return false;
 		}
 		return true;
 	}
 
-	bool cargar() {
+	bool load() {
 		Ref<ConfigFile> f;
 		f.instantiate();
-		if (f->load("user://partida.cfg") != OK) {
+		if (f->load("user://game.cfg") != OK) {
 			return false;
 		}
-		puntos = f->get_value("partida", "puntos", 0);
-		nivel = f->get_value("partida", "nivel", 1);
+		points = f->get_value("game", "points", 0);
+		level = f->get_value("game", "level", 1);
 		return true;
 	}
 };
@@ -717,33 +717,33 @@ public:
 En GDScript se usa por su nombre, y en C++ con `gdt::global<T>()`. Es el mismo objeto:
 
 ```gdscript
-Partida.sumar(10)
-Partida.puntos_cambiados.connect(_actualizar)
+GameState.add_points(10)
+GameState.points_changed.connect(_refresh)
 ```
 
 ```cpp
-// cpp/moneda.hpp
+// cpp/coin.hpp
 #pragma once
-#include "partida.hpp"
+#include "game_state.hpp"
 
 using namespace godot;
 
-class Moneda : public Area2D {
+class Coin : public Area2D {
 public:
-	int valor = 1;
+	int value = 1;
 
-	void _ready() override { connect("body_entered", callable_mp(this, &Moneda::recoger)); }
+	void _ready() override { connect("body_entered", callable_mp(this, &Coin::pick_up)); }
 
 private:
-	void recoger(Node2D *) {
-		gdt::global<Partida>()->sumar(valor);
+	void pick_up(Node2D *) {
+		gdt::global<GameState>()->add_points(value);
 		queue_free();
 	}
 };
 ```
 
 - Hay **una sola instancia**. Se crea al arrancar y vive hasta que se cierra el juego.
-- Está en el árbol, en `/root/Partida`: `_ready`, `_process` e `_input` funcionan.
+- Está en el árbol, en `/root/GameState`: `_ready`, `_process` e `_input` funcionan.
 - Su `_ready` se ejecuta **antes que la escena principal** y que tus autoloads de GDScript.
 - Entre globales, primero los de los archivos que van antes por orden alfabético. Desde `_ready`
   puedes usar cualquiera, porque todos existen ya; pero el `_ready` de los posteriores aún no ha corrido.
@@ -759,36 +759,36 @@ editor (una interfaz, un reproductor de música con sus nodos): su raíz puede s
 ## Escenas, nodos y recursos
 
 ```cpp
-// cpp/generador.hpp
+// cpp/spawner.hpp
 #pragma once
 using namespace godot;
 
-class Generador : public Node2D {
+class Spawner : public Node2D {
 public:
-	Ref<PackedScene> enemigo;
-	[[Range(0.1, 10, 0.1)]] double cada = 2.0;
-	int maximo = 10;
+	Ref<PackedScene> enemy;
+	[[Range(0.1, 10, 0.1)]] double interval = 2.0;
+	int max_alive = 10;
 
 	void _ready() override {
 		// Un hijo de la escena. Devuelve nullptr si no está o no es de ese tipo.
-		marca = get_node<Marker2D>("Aparicion");
+		marker = get_node<Marker2D>("SpawnPoint");
 
 		// Un nodo creado por código.
 		Timer *t = memnew(Timer);
-		t->set_wait_time(cada);
+		t->set_wait_time(interval);
 		t->set_autostart(true);
-		t->connect("timeout", callable_mp(this, &Generador::crear));
+		t->connect("timeout", callable_mp(this, &Spawner::spawn));
 		add_child(t);
 	}
 
-	void crear() {
-		if (enemigo.is_null() || get_tree()->get_nodes_in_group("enemigos").size() >= maximo) {
+	void spawn() {
+		if (enemy.is_null() || get_tree()->get_nodes_in_group("enemies").size() >= max_alive) {
 			return;
 		}
-		Node2D *n = Object::cast_to<Node2D>(enemigo->instantiate());
-		ERR_FAIL_NULL_MSG(n, "La escena de enemigo tiene que ser un Node2D");
-		n->set_position(marca ? marca->get_position() : Vector2());
-		n->add_to_group("enemigos");
+		Node2D *n = Object::cast_to<Node2D>(enemy->instantiate());
+		ERR_FAIL_NULL_MSG(n, "The enemy scene must be a Node2D");
+		n->set_position(marker ? marker->get_position() : Vector2());
+		n->add_to_group("enemies");
 		add_child(n);
 
 		Ref<Tween> tw = create_tween();
@@ -797,37 +797,37 @@ public:
 	}
 
 private:
-	Marker2D *marca = nullptr;
+	Marker2D *marker = nullptr;
 };
 ```
 
 **Datos propios:** hereda de `Resource` y podrás crear archivos `.tres` desde el editor.
 
 ```cpp
-// cpp/objeto.hpp
+// cpp/item.hpp
 #pragma once
 using namespace godot;
 
-class Objeto : public Resource {
+class Item : public Resource {
 public:
-	String nombre;
-	Ref<Texture2D> icono;
-	[[Range(0, 9999)]] int precio = 0;
+	String title;
+	Ref<Texture2D> icon;
+	[[Range(0, 9999)]] int price = 0;
 };
 
-class Tienda : public Node {
+class Shop : public Node {
 public:
-	TypedArray<Objeto> catalogo; // en el inspector: una lista de Objeto
+	TypedArray<Item> catalog; // en el inspector: una lista de Item
 
-	int total() const {
-		int suma = 0;
-		for (int i = 0; i < catalogo.size(); i++) {
-			Ref<Objeto> o = catalogo[i];
+	int total_price() const {
+		int sum = 0;
+		for (int i = 0; i < catalog.size(); i++) {
+			Ref<Item> o = catalog[i];
 			if (o.is_valid()) {
-				suma += o->precio;
+				sum += o->price;
 			}
 		}
-		return suma;
+		return sum;
 	}
 };
 ```
@@ -838,27 +838,27 @@ si es un nodo. Un nodo dentro del árbol lo libera su padre. Un `Ref<T>` no se l
 **Un puntero no sabe si han borrado el nodo.** Si lo guardas mucho tiempo, guarda su ID:
 
 ```cpp
-// cpp/misil.hpp
+// cpp/missile.hpp
 #pragma once
 using namespace godot;
 
-class Misil : public Node2D {
+class Missile : public Node2D {
 public:
-	double velocidad = 400;
+	double speed = 400;
 
-	void apuntar(Node2D *n) { objetivo = n->get_instance_id(); }
+	void aim_at(Node2D *n) { target = n->get_instance_id(); }
 
 	void _process(double delta) override {
-		Node2D *n = Object::cast_to<Node2D>(ObjectDB::get_instance(objetivo));
+		Node2D *n = Object::cast_to<Node2D>(ObjectDB::get_instance(target));
 		if (!n) { // ya no existe
 			queue_free();
 			return;
 		}
-		set_global_position(get_global_position().move_toward(n->get_global_position(), velocidad * delta));
+		set_global_position(get_global_position().move_toward(n->get_global_position(), speed * delta));
 	}
 
 private:
-	uint64_t objetivo = 0;
+	uint64_t target = 0;
 };
 ```
 
@@ -867,101 +867,101 @@ private:
 Una clase con métodos `= 0` es **abstracta**: Godot la conoce, pero no deja crearla.
 
 ```cpp
-// cpp/enemigo.hpp
+// cpp/enemy.hpp
 #pragma once
 using namespace godot;
 
-class Enemigo : public CharacterBody2D {
+class Enemy : public CharacterBody2D {
 public:
-	int vida = 10;
-	[[Range(0, 500, 5)]] double velocidad = 80;
+	int health = 10;
+	[[Range(0, 500, 5)]] double speed = 80;
 
-	[[Signal]] void derrotado(Enemigo *quien);
+	[[Signal]] void defeated(Enemy *who);
 
 	void _physics_process(double delta) override {
-		pensar(delta);
+		think(delta);
 		move_and_slide();
 	}
 
-	void recibir(int dano) {
-		vida -= dano;
-		if (vida <= 0) {
-			derrotado(this);
+	void take_damage(int damage) {
+		health -= damage;
+		if (health <= 0) {
+			defeated(this);
 			queue_free();
 		}
 	}
 
-	virtual void pensar(double delta) = 0; // cada enemigo, a su manera
+	virtual void think(double delta) = 0; // cada enemigo, a su manera
 };
 
-class Patrulla : public Enemigo {
+class Patroller : public Enemy {
 public:
-	double distancia = 100;
+	double distance = 100;
 
-	void _ready() override { origen = get_position().x; }
+	void _ready() override { origin = get_position().x; }
 
-	void pensar(double delta) override {
-		if (Math::abs(get_position().x - origen) > distancia) {
-			sentido = get_position().x > origen ? -1 : 1;
+	void think(double delta) override {
+		if (Math::abs(get_position().x - origin) > distance) {
+			direction = get_position().x > origin ? -1 : 1;
 		}
-		set_velocity(Vector2(sentido * velocidad, 0));
+		set_velocity(Vector2(direction * speed, 0));
 	}
 
 private:
-	double origen = 0;
-	int sentido = 1;
+	double origin = 0;
+	int direction = 1;
 };
 
-class Perseguidor : public Enemigo {
+class Chaser : public Enemy {
 public:
-	Node2D *objetivo = nullptr;
+	Node2D *target = nullptr;
 
-	void pensar(double delta) override {
-		if (objetivo) {
-			set_velocity(get_position().direction_to(objetivo->get_position()) * velocidad);
+	void think(double delta) override {
+		if (target) {
+			set_velocity(get_position().direction_to(target->get_position()) * speed);
 		}
 	}
 };
 ```
 
-`vida`, `velocidad` y la señal salen en el inspector de las dos. Ojo: si `Patrulla` define `_ready`,
-**sustituye** al de `Enemigo`; para ejecutar los dos, empieza por `Enemigo::_ready();`.
+`health`, `speed` y la señal salen en el inspector de las dos. Ojo: si `Patroller` define `_ready`,
+**sustituye** al de `Enemy`; para ejecutar los dos, empieza por `Enemy::_ready();`.
 
 ## Esperar sin `await`
 
 C++ no tiene `await`. En su lugar, di qué método se ejecuta después:
 
 ```cpp
-// cpp/cofre.hpp
+// cpp/chest.hpp
 #pragma once
 using namespace godot;
 
-class Cofre : public Node2D {
+class Chest : public Node2D {
 public:
-	double espera = 0.5;
-	bool abierto = false;
+	double delay = 0.5;
+	bool opened = false;
 
-	[[Signal]] void vacio();
+	[[Signal]] void emptied();
 
-	void abrir() {
-		if (abierto) {
+	void open() {
+		if (opened) {
 			return;
 		}
-		abierto = true;
-		// await get_tree().create_timer(espera).timeout
-		get_tree()->create_timer(espera)->connect("timeout", callable_mp(this, &Cofre::soltar).bind(3));
+		opened = true;
+		// await get_tree().create_timer(delay).timeout
+		get_tree()->create_timer(delay)->connect("timeout", callable_mp(this, &Chest::drop_coins).bind(3));
 	}
 
 private:
-	void soltar(int monedas) {
-		UtilityFunctions::print("Caen ", monedas);
+	void drop_coins(int coins) {
+		UtilityFunctions::print("Dropped: ", coins);
 		// Una animacion, y al acabar, otro metodo.
 		Ref<Tween> t = create_tween();
 		t->tween_property(this, "modulate:a", 0.0, 0.2);
-		t->tween_callback(callable_mp(this, &Cofre::terminar));
+		t->tween_callback(callable_mp(this, &Chest::finish));
 	}
-	void terminar() {
-		vacio();
+	void finish() {
+		emptied();
 		queue_free();
 	}
 };
@@ -969,31 +969,31 @@ private:
 
 `.bind(...)` añade argumentos al final. Para que una conexión se ejecute una sola vez,
 `connect("x", f, CONNECT_ONE_SHOT)`. Para dejar algo para el final del frame,
-`callable_mp(this, &X::metodo).call_deferred()`.
+`callable_mp(this, &X::method).call_deferred()`.
 
 ## Dibujar por código
 
 ```cpp
-// cpp/barra.hpp
+// cpp/health_bar.hpp
 #pragma once
 using namespace godot;
 
-class [[Tool]] Barra : public Control { // con [[Tool]] se ve tambien en el editor
+class [[Tool]] HealthBar : public Control { // con [[Tool]] se ve tambien en el editor
 public:
-	[[Range(0, 1, 0.01), Setter(set_valor), Getter(get_valor)]] double valor = 1;
-	Color lleno = Color(0.3, 0.8, 0.3);
-	Color fondo = Color(0, 0, 0, 0.5);
+	[[Range(0, 1, 0.01), Setter(set_value), Getter(get_value)]] double value = 1;
+	Color fill_color = Color(0.3, 0.8, 0.3);
+	Color back_color = Color(0, 0, 0, 0.5);
 
-	double get_valor() const { return valor; }
-	void set_valor(double v) {
-		valor = CLAMP(v, 0.0, 1.0);
+	double get_value() const { return value; }
+	void set_value(double v) {
+		value = CLAMP(v, 0.0, 1.0);
 		queue_redraw(); // sin esto, Godot no vuelve a llamar a _draw
 	}
 
 	void _draw() override {
 		const Vector2 t = get_size();
-		draw_rect(Rect2(Vector2(), t), fondo);
-		draw_rect(Rect2(0, 0, t.x * valor, t.y), lleno);
+		draw_rect(Rect2(Vector2(), t), back_color);
+		draw_rect(Rect2(0, 0, t.x * value, t.y), fill_color);
 	}
 };
 ```
@@ -1003,10 +1003,10 @@ public:
 **Heredar en GDScript de una clase de C++** funciona como con cualquier nodo:
 
 ```gdscript
-extends Jugador
+extends Player
 
 func _ready():
-	velocidad *= 2
+	speed *= 2
 ```
 
 Ojo: si el script define `_ready` o `_process`, **sustituye** al de C++. Si necesitas los dos, pon lo
@@ -1015,27 +1015,27 @@ de C++ en un método con nombre normal y llámalo desde el script.
 **Llamar a GDScript desde C++**, cuando solo conoces el nombre:
 
 ```cpp
-// cpp/puente.hpp
+// cpp/bridge.hpp
 #pragma once
 using namespace godot;
 
-class Puente : public Node {
+class Bridge : public Node {
 public:
-	void avisar(Node *otro) {
-		if (otro->has_method("al_avisar")) {
-			Variant r = otro->call("al_avisar", 42, "hola");
-			UtilityFunctions::print("Ha devuelto: ", r);
+	void notify_node(Node *other) {
+		if (other->has_method("on_notified")) {
+			Variant r = other->call("on_notified", 42, "hello");
+			UtilityFunctions::print("Returned: ", r);
 		} else {
-			UtilityFunctions::push_warning(otro->get_name(), " no tiene el metodo al_avisar");
+			UtilityFunctions::push_warning(other->get_name(), " has no method on_notified");
 		}
-		otro->set("puntos", 10);
-		int puntos = otro->get("puntos");
-		UtilityFunctions::print(puntos);
+		other->set("points", 10);
+		int points = other->get("points");
+		UtilityFunctions::print(points);
 	}
 
-	// Recibe una función de GDScript: $Puente.repetir(3, func(i): print(i))
-	void repetir(int veces, const Callable &f) {
-		for (int i = 0; i < veces; i++) {
+	// Recibe una función de GDScript: $Bridge.repeat(3, func(i): print(i))
+	void repeat(int times, const Callable &f) {
+		for (int i = 0; i < times; i++) {
 			f.call(i);
 		}
 	}
@@ -1051,66 +1051,104 @@ menús y pegar piezas.
 - Los métodos largos pueden ir en un **`.cpp`**:
 
 ```cpp
-// cpp/mapa.hpp
+// cpp/world_map.hpp
 #pragma once
-#include "ruido.hpp"
+#include "noise.hpp"
 #include <vector>
 
 using namespace godot;
 
-class Mapa : public Node2D {
+class WorldMap : public Node2D {
 public:
-	int ancho = 64;
-	void generar(int semilla);
-	int casilla(int x, int y) const;
+	int width = 64;
+	void generate(int random_seed);
+	int cell(int x, int y) const;
 
 private:
-	std::vector<int> casillas; // C++ normal, sin límites
+	std::vector<int> cells; // C++ normal, sin límites
 };
 ```
 
 ```cpp
-// cpp/mapa.cpp
-#include "mapa.hpp"
+// cpp/world_map.cpp
+#include "world_map.hpp"
 
-void Mapa::generar(int semilla) {
-	casillas.assign(ancho * ancho, 0);
-	for (int i = 0; i < ancho * ancho; i++) {
-		casillas[i] = ruido::valor(semilla, i) > 0.5 ? 1 : 0;
+void WorldMap::generate(int random_seed) {
+	cells.assign(width * width, 0);
+	for (int i = 0; i < width * width; i++) {
+		cells[i] = noise::value(random_seed, i) > 0.5 ? 1 : 0;
 	}
 }
 
-int Mapa::casilla(int x, int y) const {
-	ERR_FAIL_INDEX_V(x + y * ancho, int(casillas.size()), 0);
-	return casillas[x + y * ancho];
+int WorldMap::cell(int x, int y) const {
+	ERR_FAIL_INDEX_V(x + y * width, int(cells.size()), 0);
+	return cells[x + y * width];
 }
 ```
 
 - Lo que no hereda de Godot **no se toca**: `struct`, plantillas, namespaces, librerías...
 
 ```cpp
-// cpp/ruido.hpp
+// cpp/noise.hpp
 #pragma once
 #include <cstdint>
 
-namespace ruido {
-inline double valor(uint32_t semilla, uint32_t i) {
-	uint32_t h = (semilla ^ i) * 2654435761u;
+namespace noise {
+inline double value(uint32_t random_seed, uint32_t i) {
+	uint32_t h = (random_seed ^ i) * 2654435761u;
 	h ^= h >> 16;
 	return (h & 0xFFFF) / 65535.0;
 }
-} // namespace ruido
+} // namespace noise
 ```
 
 - **Librerías externas:** copia las de solo cabeceras y añade su carpeta en `[cpp] includes`. Las que
   traen `.c` o `.cpp`, dentro de `cpp/`: se compilan con el resto.
-- Una clase usa otra con su `#include "otra.hpp"`, como siempre.
+- Una clase usa otra con su `#include "other.hpp"`, como siempre.
 - El nombre de la clase es **global en Godot**, aunque esté en un namespace.
+
+## Tus flags y librerías: `project.cmake`
+
+El C++ se compila con el `CMakeLists.txt` de `tools/gdt`, que es el mismo para todos tus juegos. **No lo edites**: la CI
+no vería el cambio. Lo que necesite tu juego va en un archivo **`project.cmake`**, en su raíz, junto a `game.toml`. Es
+CMake normal, y el objetivo se llama `game`:
+
+```cmake
+# project.cmake
+if(MSVC)
+    target_compile_options(game PRIVATE /W4)
+else()
+    target_compile_options(game PRIVATE -Wall -Wextra)
+endif()
+
+if(GDT_BUILD_TYPE STREQUAL "release" AND NOT MSVC)
+    target_compile_options(game PRIVATE -ffast-math)
+endif()
+
+if(GDT_TARGET STREQUAL "linux-x86_64") # una librería ya compilada, para cada plataforma la suya
+    target_link_libraries(game PRIVATE ${GDT_GAME_DIR}/lib/linux/libphysics.a)
+endif()
+```
+
+| Variable | Qué lleva |
+|---|---|
+| `GDT_TARGET` | `linux-x86_64`, `linux-arm64`, `windows-x86_64`, `windows-arm64`, `macos`, `web`, `ios`, `android-arm64`... |
+| `GDT_BUILD_TYPE` | `debug` o `release` |
+| `GDT_GAME_DIR` | La raíz del juego |
+
+- **No hay que avisar a nadie.** `gdt build` se da cuenta de que lo has creado o cambiado, y la CI también lo usa. Súbelo a
+  git.
+- **Lo sencillo sigue en `game.toml`:** `[cpp] definitions` e `includes`. Desde ahí también los ven clangd y `gdt analyze`,
+  que no leen `project.cmake`.
+- **¿La librería trae su código?** No necesitas esto: mete sus `.c` y `.cpp` en `cpp/`.
+- **Una librería ya compilada hace falta para cada plataforma** a la que exportes. En iOS no basta con enlazarla: hay que
+  añadirla al proyecto de Xcode.
+- **No cambies lo que tiene que coincidir con godot-cpp:** nada de activar excepciones, `/MD`, ni otra biblioteca estándar.
 
 ## Los `#include`
 
 Por defecto **no escribes ninguno de Godot**. gdt mira qué clases nombras y qué devuelven los métodos que llamas, y las incluye en
-`gdt/gen/common.hpp`. Tuyos son los de tus archivos (`#include "partida.hpp"`) y los de la biblioteca
+`gdt/gen/common.hpp`. Tuyos son los de tus archivos (`#include "game_state.hpp"`) y los de la biblioteca
 estándar (`#include <vector>`).
 
 Es cómodo, con un precio: esa lista es común a todo el juego, así que un archivo puede compilar gracias a
@@ -1120,14 +1158,14 @@ Si lo prefieres explícito, en `game.toml`:
 
 ```toml
 [cpp]
-activo = true
+enabled = true
 auto_includes = false
 ```
 
 Entonces gdt **no añade nada**: cada archivo tiene lo que tú incluyas, como en GDExtension normal.
 
 ```cpp
-// cpp/explicito.hpp
+// cpp/explicit_includes.hpp
 #pragma once
 #include "gdt.hpp" // solo si usas gdt::global<T>()
 
@@ -1135,22 +1173,22 @@ Entonces gdt **no añade nada**: cada archivo tiene lo que tú incluyas, como en
 #include <godot_cpp/classes/timer.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
-class [[Global]] Contador : public godot::Node {
+class [[Global]] Counter : public godot::Node {
 public:
 	int total = 0;
 };
 
-class Pulso : public godot::Node {
+class Heartbeat : public godot::Node {
 public:
 	void _ready() override {
 		godot::Timer *t = memnew(godot::Timer);
-		t->connect("timeout", callable_mp(this, &Pulso::latir));
+		t->connect("timeout", callable_mp(this, &Heartbeat::beat));
 		add_child(t);
 		t->start(1.0);
 	}
 
 private:
-	void latir() { godot::UtilityFunctions::print("Van ", ++gdt::global<Contador>()->total); }
+	void beat() { godot::UtilityFunctions::print("Total: ", ++gdt::global<Counter>()->total); }
 };
 ```
 
@@ -1248,7 +1286,7 @@ godot-cpp que guarda un puntero al de verdad.
 
 | | |
 |---|---|
-| Solo ASCII | `"hola"` |
+| Solo ASCII | `"hello"` |
 | Con acentos, `ñ`, `¿`, emojis | `U"¿Qué?"` |
 | Te llega de una librería en UTF-8 (`char *`, `std::string`) | `String::utf8(s.c_str())` |
 | De Godot a una librería | `texto.utf8().get_data()`, usado **en la misma línea** o guardando antes el `CharString` |
@@ -1278,7 +1316,7 @@ Un setter que use otros nodos tiene que comprobar `is_node_ready()`, y `_ready` 
 ### Nada de `String` globales
 
 ```cpp
-String titulo = "Mi juego";      // fuera de una clase: Godot se cierra al arrancar
+String title = "My game";      // fuera de una clase: Godot se cierra al arrancar
 static Ref<Texture2D> cache;     // aquí no falla, pero se destruye cuando Godot ya no está
 ```
 
@@ -1348,8 +1386,8 @@ mitad, que es también lo que quiere la gráfica. `Vector2(0.1, 0).x == 0.1` es 
 
 ### `callable_mp` en vez del nombre
 
-`Callable(this, "abrir")` busca el método por su nombre al ejecutarse: si lo escribes mal, falla entonces, y
-tiene que ser público. `callable_mp(this, &Cofre::abrir)` lo comprueba el compilador y vale para privados.
+`Callable(this, "open")` busca el método por su nombre al ejecutarse: si lo escribes mal, falla entonces, y
+tiene que ser público. `callable_mp(this, &Chest::open)` lo comprueba el compilador y vale para privados.
 
 ## Recetas
 
@@ -1358,84 +1396,84 @@ tiene que ser público. `callable_mp(this, &Cofre::abrir)` lo comprueba el compi
 Un `enum class`, un método para cambiar y un `switch`. Para la mayoría de personajes sobra con esto:
 
 ```cpp
-// cpp/guardia.hpp
+// cpp/guard.hpp
 #pragma once
 using namespace godot;
 
-class Guardia : public CharacterBody2D {
+class Guard : public CharacterBody2D {
 public:
-	enum class Estado { Quieto, Alerta, Persigue };
+	enum class State { Idle, Alert, Chase };
 
-	[[Range(0, 1000)]] double vista = 200;
-	[[Range(0, 500)]] double velocidad = 120;
-	Node2D *objetivo = nullptr;
+	[[Range(0, 1000)]] double sight_range = 200;
+	[[Range(0, 500)]] double speed = 120;
+	Node2D *target = nullptr;
 
-	[[Signal]] void estado_cambiado(int estado);
-	int estado_actual() const { return int(estado); }
+	[[Signal]] void state_changed(int state);
+	int current_state() const { return int(state); }
 
 	void _physics_process(double delta) override {
-		tiempo += delta;
-		const bool lo_ve = objetivo && get_global_position().distance_to(objetivo->get_global_position()) < vista;
+		time += delta;
+		const bool sees_it = target && get_global_position().distance_to(target->get_global_position()) < sight_range;
 
-		switch (estado) {
-			case Estado::Quieto:
-				if (lo_ve) {
-					cambiar(Estado::Alerta);
+		switch (state) {
+			case State::Idle:
+				if (sees_it) {
+					change_to(State::Alert);
 				}
 				break;
-			case Estado::Alerta: // medio segundo de duda
-				if (!lo_ve) {
-					cambiar(Estado::Quieto);
-				} else if (tiempo > 0.5) {
-					cambiar(Estado::Persigue);
+			case State::Alert: // medio segundo de duda
+				if (!sees_it) {
+					change_to(State::Idle);
+				} else if (time > 0.5) {
+					change_to(State::Chase);
 				}
 				break;
-			case Estado::Persigue:
-				if (!lo_ve) {
-					cambiar(Estado::Quieto);
+			case State::Chase:
+				if (!sees_it) {
+					change_to(State::Idle);
 					break;
 				}
-				set_velocity(get_global_position().direction_to(objetivo->get_global_position()) * velocidad);
+				set_velocity(get_global_position().direction_to(target->get_global_position()) * speed);
 				move_and_slide();
 				break;
 		}
 	}
 
 private:
-	void cambiar(Estado nuevo) { // un solo sitio por el que pasan todos los cambios
-		estado = nuevo;
-		tiempo = 0;
-		estado_cambiado(int(nuevo));
+	void change_to(State next_state) { // un solo sitio por el que pasan todos los cambios
+		state = next_state;
+		time = 0;
+		state_changed(int(next_state));
 	}
 
-	Estado estado = Estado::Quieto;
-	double tiempo = 0;
+	State state = State::Idle;
+	double time = 0;
 };
 ```
 
 ### Guardar la partida en JSON
 
 ```cpp
-// cpp/guardado.hpp
+// cpp/save_file.hpp
 #pragma once
 using namespace godot;
 
-class Guardado : public Node {
+class SaveFile : public Node {
 public:
-	bool guardar(const String &ruta, const Dictionary &datos) {
-		Ref<FileAccess> f = FileAccess::open(ruta, FileAccess::WRITE);
-		ERR_FAIL_COND_V_MSG(f.is_null(), false, "No se puede escribir en " + ruta);
-		f->store_string(JSON::stringify(datos, "\t"));
+	bool save(const String &path, const Dictionary &data) {
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		ERR_FAIL_COND_V_MSG(f.is_null(), false, "Cannot write to " + path);
+		f->store_string(JSON::stringify(data, "\t"));
 		return true;
 	}
 
-	Dictionary cargar(const String &ruta) {
-		if (!FileAccess::file_exists(ruta)) {
+	Dictionary load(const String &path) {
+		if (!FileAccess::file_exists(path)) {
 			return Dictionary(); // la primera vez es normal
 		}
-		const Variant v = JSON::parse_string(FileAccess::get_file_as_string(ruta));
+		const Variant v = JSON::parse_string(FileAccess::get_file_as_string(path));
 		if (v.get_type() != Variant::DICTIONARY) { // el jugador puede haber tocado el archivo
-			UtilityFunctions::push_error("Partida estropeada: ", ruta);
+			UtilityFunctions::push_error("Corrupted save: ", path);
 			return Dictionary();
 		}
 		return v;
@@ -1443,51 +1481,51 @@ public:
 };
 ```
 
-JSON solo tiene un tipo de número: **un `int` vuelve como `double`**. Convierte al leer: `int(d["oro"])`. Para
-guardar tipos de Godot tal cual, `f->store_var(datos)` y `f->get_var()`.
+JSON solo tiene un tipo de número: **un `int` vuelve como `double`**. Convierte al leer: `int(d["gold"])`. Para
+guardar tipos de Godot tal cual, `f->store_var(data)` y `f->get_var()`.
 
 ### Reciclar nodos
 
 Crear y borrar cientos de balas por segundo cuesta. Guárdalas y reutilízalas:
 
 ```cpp
-// cpp/reserva.hpp
+// cpp/node_pool.hpp
 #pragma once
 #include <vector>
 
 using namespace godot;
 
-class Reserva : public Node {
+class NodePool : public Node {
 public:
-	Ref<PackedScene> escena;
+	Ref<PackedScene> scene;
 
-	Node2D *sacar() {
+	Node2D *take() {
 		Node2D *n = nullptr;
-		if (libres.empty()) {
-			ERR_FAIL_COND_V_MSG(escena.is_null(), nullptr, "Falta la escena de la reserva");
-			n = Object::cast_to<Node2D>(escena->instantiate());
-			ERR_FAIL_NULL_V_MSG(n, nullptr, "La escena tiene que ser un Node2D");
+		if (free_nodes.empty()) {
+			ERR_FAIL_COND_V_MSG(scene.is_null(), nullptr, "The pool has no scene");
+			n = Object::cast_to<Node2D>(scene->instantiate());
+			ERR_FAIL_NULL_V_MSG(n, nullptr, "The scene must be a Node2D");
 			add_child(n);
 		} else {
-			n = libres.back();
-			libres.pop_back();
+			n = free_nodes.back();
+			free_nodes.pop_back();
 		}
 		n->set_process_mode(PROCESS_MODE_INHERIT);
 		n->show();
 		return n;
 	}
 
-	void devolver(Node2D *n) { // en vez de queue_free()
+	void give_back(Node2D *n) { // en vez de queue_free()
 		ERR_FAIL_NULL(n);
 		n->hide();
 		n->set_process_mode(PROCESS_MODE_DISABLED); // ni _process, ni colisiones
-		libres.push_back(n);
+		free_nodes.push_back(n);
 	}
 
-	int esperando() const { return int(libres.size()); }
+	int idle_count() const { return int(free_nodes.size()); }
 
 private:
-	std::vector<Node2D *> libres; // son hijos de este nodo: se liberan con el
+	std::vector<Node2D *> free_nodes; // son hijos de este nodo: se liberan con el
 };
 ```
 
@@ -1496,132 +1534,132 @@ Mide antes: con unas decenas de nodos no se nota. [Cuánto cuesta cada cosa](#qu
 ### Un trabajo pesado en otro hilo
 
 ```cpp
-// cpp/calculo.hpp
+// cpp/prime_counter.hpp
 #pragma once
 #include <atomic>
 
 using namespace godot;
 
-class Calculo : public Node {
+class PrimeCounter : public Node {
 public:
-	[[Signal]] void terminado(int64_t resultado);
+	[[Signal]] void finished(int64_t result);
 
-	void empezar(int hasta) {
-		ERR_FAIL_COND_MSG(tarea != -1, "Ya hay un calculo en marcha");
-		cancelar = false;
-		tarea = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &Calculo::trabajar).bind(hasta));
+	void start(int limit) {
+		ERR_FAIL_COND_MSG(task != -1, "A count is already running");
+		cancelled = false;
+		task = WorkerThreadPool::get_singleton()->add_task(callable_mp(this, &PrimeCounter::count_primes).bind(limit));
 	}
 
 	void _exit_tree() override { // no te vayas con un hilo usando tus datos
-		cancelar = true;
-		esperar();
+		cancelled = true;
+		wait();
 	}
 
 private:
-	void trabajar(int hasta) { // OTRO HILO: aqui no se toca ningun nodo
-		int64_t primos = 0;
-		for (int i = 2; i < hasta && !cancelar; i++) {
-			bool es = true;
-			for (int d = 2; d * d <= i && es; d++) {
-				es = i % d != 0;
+	void count_primes(int limit) { // OTRO HILO: aqui no se toca ningun nodo
+		int64_t primes = 0;
+		for (int i = 2; i < limit && !cancelled; i++) {
+			bool is_prime = true;
+			for (int d = 2; d * d <= i && is_prime; d++) {
+				is_prime = i % d != 0;
 			}
-			primos += es;
+			primes += is_prime;
 		}
-		callable_mp(this, &Calculo::entregar).call_deferred(primos); // y de vuelta al principal
+		callable_mp(this, &PrimeCounter::deliver).call_deferred(primes); // y de vuelta al principal
 	}
 
-	void entregar(int64_t primos) {
-		esperar();
-		terminado(primos);
+	void deliver(int64_t primes) {
+		wait();
+		finished(primes);
 	}
-	void esperar() {
-		if (tarea != -1) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(tarea);
-			tarea = -1;
+	void wait() {
+		if (task != -1) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(task);
+			task = -1;
 		}
 	}
 
-	int64_t tarea = -1;
-	std::atomic<bool> cancelar = false;
+	int64_t task = -1;
+	std::atomic<bool> cancelled = false;
 };
 ```
 
-**El árbol de escenas no admite varios hilos.** Dentro de `trabajar` usa solo tus datos, y entrega el resultado
+**El árbol de escenas no admite varios hilos.** Dentro de `count_primes` usa solo tus datos, y entrega el resultado
 con `call_deferred`, que lo deja en la cola del hilo principal. En Web no hay hilos: la tarea se ejecuta en el
 principal, así que el código vale, pero el juego se para mientras dura.
 
 ### Cargar una escena sin parones
 
 ```cpp
-// cpp/cargador.hpp
+// cpp/scene_loader.hpp
 #pragma once
 using namespace godot;
 
-class Cargador : public Node {
+class SceneLoader : public Node {
 public:
-	[[Signal]] void progreso(double de_0_a_1);
-	[[Signal]] void cargada(const Ref<PackedScene> &escena);
+	[[Signal]] void progress(double ratio);
+	[[Signal]] void scene_loaded(const Ref<PackedScene> &scene);
 
 	void _ready() override { set_process(false); }
 
-	void cargar(const String &p_ruta) {
-		const Error e = ResourceLoader::get_singleton()->load_threaded_request(p_ruta);
-		ERR_FAIL_COND_MSG(e != OK, "No se puede cargar " + p_ruta);
-		ruta = p_ruta;
+	void load_scene(const String &p_path) {
+		const Error e = ResourceLoader::get_singleton()->load_threaded_request(p_path);
+		ERR_FAIL_COND_MSG(e != OK, "Cannot load " + p_path);
+		path = p_path;
 		set_process(true);
 	}
 
 	void _process(double) override {
 		ResourceLoader *rl = ResourceLoader::get_singleton();
-		Array hecho;
-		switch (rl->load_threaded_get_status(ruta, hecho)) {
+		Array progress_out;
+		switch (rl->load_threaded_get_status(path, progress_out)) {
 			case ResourceLoader::THREAD_LOAD_IN_PROGRESS:
-				progreso(hecho[0]);
+				progress(progress_out[0]);
 				break;
 			case ResourceLoader::THREAD_LOAD_LOADED:
 				set_process(false);
-				cargada(rl->load_threaded_get(ruta));
+				scene_loaded(rl->load_threaded_get(path));
 				break;
 			default:
 				set_process(false);
-				UtilityFunctions::push_error("Ha fallado la carga de ", ruta);
+				UtilityFunctions::push_error("Failed to load ", path);
 		}
 	}
 
 private:
-	String ruta;
+	String path;
 };
 ```
 
 ### Encontrar un camino en una cuadrícula
 
 ```cpp
-// cpp/tablero.hpp
+// cpp/board.hpp
 #pragma once
 using namespace godot;
 
-class Tablero : public Node2D {
+class Board : public Node2D {
 public:
-	Vector2i tamano = Vector2i(20, 20);
+	Vector2i size = Vector2i(20, 20);
 
 	void _ready() override {
-		ruta.instantiate();
-		ruta->set_region(Rect2i(Vector2i(), tamano));
-		ruta->set_diagonal_mode(AStarGrid2D::DIAGONAL_MODE_NEVER);
-		ruta->update(); // obligatorio tras cambiar la region
+		path.instantiate();
+		path->set_region(Rect2i(Vector2i(), size));
+		path->set_diagonal_mode(AStarGrid2D::DIAGONAL_MODE_NEVER);
+		path->update(); // obligatorio tras cambiar la region
 	}
 
-	void muro(const Vector2i &casilla, bool hay = true) {
-		ERR_FAIL_COND(!ruta->is_in_boundsv(casilla));
-		ruta->set_point_solid(casilla, hay);
+	void set_wall(const Vector2i &cell, bool solid = true) {
+		ERR_FAIL_COND(!path->is_in_boundsv(cell));
+		path->set_point_solid(cell, solid);
 	}
 
-	TypedArray<Vector2i> camino(const Vector2i &a, const Vector2i &b) {
-		return ruta->get_id_path(a, b); // vacio si no se puede llegar
+	TypedArray<Vector2i> find_path(const Vector2i &a, const Vector2i &b) {
+		return path->get_id_path(a, b); // vacio si no se puede llegar
 	}
 
 private:
-	Ref<AStarGrid2D> ruta;
+	Ref<AStarGrid2D> path;
 };
 ```
 
@@ -1631,57 +1669,57 @@ Mil nodos son mil objetos. Si solo hay que moverlos y dibujarlos, ten los datos 
 nodo**:
 
 ```cpp
-// cpp/enjambre.hpp
+// cpp/swarm.hpp
 #pragma once
 #include <vector>
 
 using namespace godot;
 
-class Enjambre : public MultiMeshInstance2D {
+class Swarm : public MultiMeshInstance2D {
 public:
-	[[Range(1, 50000)]] int cuantos = 5000;
-	double velocidad = 60;
-	Vector2 zona = Vector2(1152, 648);
+	[[Range(1, 50000)]] int bug_count = 5000;
+	double speed = 60;
+	Vector2 area = Vector2(1152, 648);
 
 	void _ready() override {
-		Ref<QuadMesh> cuadro;
-		cuadro.instantiate();
-		cuadro->set_size(Vector2(4, 4));
+		Ref<QuadMesh> quad;
+		quad.instantiate();
+		quad->set_size(Vector2(4, 4));
 
 		Ref<MultiMesh> mm;
 		mm.instantiate();
 		mm->set_transform_format(MultiMesh::TRANSFORM_2D); // antes que el numero de copias
-		mm->set_mesh(cuadro);
-		mm->set_instance_count(cuantos);
+		mm->set_mesh(quad);
+		mm->set_instance_count(bug_count);
 		set_multimesh(mm);
 
-		datos.resize(cuantos);
-		for (Bicho &b : datos) {
-			b.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * zona;
-			b.vel = Vector2::from_angle(UtilityFunctions::randf() * Math::TAU) * velocidad;
+		bugs.resize(bug_count);
+		for (Bug &b : bugs) {
+			b.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * area;
+			b.vel = Vector2::from_angle(UtilityFunctions::randf() * Math::TAU) * speed;
 		}
 	}
 
 	void _process(double delta) override {
 		PackedFloat32Array buffer; // 8 numeros por copia: las dos filas de su Transform2D
-		buffer.resize(int64_t(datos.size()) * 8);
+		buffer.resize(int64_t(bugs.size()) * 8);
 		float *w = buffer.ptrw();
-		for (Bicho &b : datos) {
+		for (Bug &b : bugs) {
 			b.pos += b.vel * delta;
-			b.pos.x = Math::fposmod(b.pos.x, zona.x);
-			b.pos.y = Math::fposmod(b.pos.y, zona.y);
-			const float fila[8] = { 1, 0, 0, b.pos.x, 0, 1, 0, b.pos.y };
-			memcpy(w, fila, sizeof(fila));
+			b.pos.x = Math::fposmod(b.pos.x, area.x);
+			b.pos.y = Math::fposmod(b.pos.y, area.y);
+			const float row[8] = { 1, 0, 0, b.pos.x, 0, 1, 0, b.pos.y };
+			memcpy(w, row, sizeof(row));
 			w += 8;
 		}
 		get_multimesh()->set_buffer(buffer); // una llamada a Godot, no cinco mil
 	}
 
 private:
-	struct Bicho {
+	struct Bug {
 		Vector2 pos, vel;
 	};
-	std::vector<Bicho> datos;
+	std::vector<Bug> bugs;
 };
 ```
 
@@ -1691,31 +1729,31 @@ private:
 en el árbol de escenas. Los dos los usa el editor, así que la clase tiene que ser `[[Tool]]`:
 
 ```cpp
-// cpp/trampilla.hpp
+// cpp/trapdoor.hpp
 #pragma once
 using namespace godot;
 
-class [[Tool]] Trampilla : public Node2D {
+class [[Tool]] Trapdoor : public Node2D {
 public:
-	[[Setter(set_con_llave)]] bool con_llave = false;
-	String llave;
+	[[Setter(set_locked)]] bool locked = false;
+	String key_id;
 
-	void set_con_llave(bool v) {
-		con_llave = v;
+	void set_locked(bool v) {
+		locked = v;
 		notify_property_list_changed(); // que el inspector se redibuje
 		update_configuration_warnings();
 	}
 
 	void _validate_property(PropertyInfo &p) const {
-		if (p.name == StringName("llave") && !con_llave) {
+		if (p.name == StringName("key_id") && !locked) {
 			p.usage = PROPERTY_USAGE_NO_EDITOR; // se guarda, pero no se ve
 		}
 	}
 
 	PackedStringArray _get_configuration_warnings() const override {
 		PackedStringArray a;
-		if (con_llave && llave.is_empty()) {
-			a.append(U"Tiene cerradura, pero no dice qué llave la abre.");
+		if (locked && key_id.is_empty()) {
+			a.append(U"It is locked, but no key opens it.");
 		}
 		return a;
 	}
@@ -1777,37 +1815,37 @@ Tres lecturas:
 Lo lento casi nunca está donde uno cree. Mide, cambia **una** cosa y vuelve a medir.
 
 ```cpp
-// cpp/cronometro.hpp
+// cpp/stopwatch.hpp
 #pragma once
 using namespace godot;
 
-// Crono c("ia");  y al salir del bloque imprime lo que ha tardado.
-struct Crono {
-	explicit Crono(const char *p_nombre) : nombre(p_nombre), inicio(Time::get_singleton()->get_ticks_usec()) {}
-	~Crono() { UtilityFunctions::print(nombre, ": ", Time::get_singleton()->get_ticks_usec() - inicio, " us"); }
+// Stopwatch s("ai");  y al salir del bloque imprime lo que ha tardado.
+struct Stopwatch {
+	explicit Stopwatch(const char *p_label) : label(p_label), started(Time::get_singleton()->get_ticks_usec()) {}
+	~Stopwatch() { UtilityFunctions::print(label, ": ", Time::get_singleton()->get_ticks_usec() - started, " us"); }
 
-	const char *nombre;
-	uint64_t inicio;
+	const char *label;
+	uint64_t started;
 };
 
-class Vigilante : public Node {
+class Watcher : public Node {
 public:
-	int enemigos = 0;
+	int enemies = 0;
 
 	void _enter_tree() override { // tu propia grafica en Depurador > Monitores
-		Performance::get_singleton()->add_custom_monitor("juego/enemigos", callable_mp(this, &Vigilante::contar));
+		Performance::get_singleton()->add_custom_monitor("game/enemies", callable_mp(this, &Watcher::enemy_count));
 	}
-	void _exit_tree() override { Performance::get_singleton()->remove_custom_monitor("juego/enemigos"); }
+	void _exit_tree() override { Performance::get_singleton()->remove_custom_monitor("game/enemies"); }
 
-	void trabajar() {
-		Crono c("trabajar");
+	void work() {
+		Stopwatch s("work");
 		for (int i = 0; i < 1000; i++) {
-			enemigos = i;
+			enemies = i;
 		}
 	}
 
 private:
-	int contar() const { return enemigos; }
+	int enemy_count() const { return enemies; }
 };
 ```
 
@@ -1835,8 +1873,8 @@ Casi todo lo demás se deduce de aquí.
      1. guarda la dirección de v               │
      2. ptrcall(método, _owner, args) ─────────┼──►  3. Node2D::set_position(v)
                                                │
-  std::vector<Bala> balas                      │     (Godot no sabe que existe:
-     └─ balas[i].pos += ...   sin salir de aquí│      ni avisos, ni Variant, ni viajes)
+  std::vector<Bullet> bullets                      │     (Godot no sabe que existe:
+     └─ bullets[i].pos += ... sin salir de aquí│      ni avisos, ni Variant, ni viajes)
 ```
 
 **Las dos formas de llamar.** Cuando escribes `n->set_position(v)`, godot-cpp ya sabe qué método es y qué tipos lleva:
@@ -1873,11 +1911,11 @@ uno le manda un aviso que cruza hasta tu librería. Un `_process` **vacío** en 
 | `n->get_position()` y otras consultas sencillas | 7 |
 | Leer un elemento de un `Array` | 12 |
 | `n->set_position(v)` | 25 – 30 |
-| `StringName("texto")`, `get_node(...)` con la ruta guardada | 35 – 40 |
+| `StringName("text")`, `get_node(...)` con la ruta guardada | 35 – 40 |
 | `n->set("position", v)` | 70 |
 | `n->call("set_position", v)` | 120 |
 | Emitir una señal que escucha alguien | 160 – 220 |
-| `get_node<T>("texto")` | 180 |
+| `get_node<T>("text")` | 180 |
 | Lanzar un rayo de física | 170 |
 | Unir un texto con un número | 250 |
 | Crear y borrar un nodo | 400 |
@@ -1887,14 +1925,14 @@ uno le manda un aviso que cruza hasta tu librería. Un `_process` **vacío** en 
 **1. Lee una vez, escribe una vez.** Dentro del método, trabaja con copias tuyas:
 
 ```cpp
-// cpp/frontera.hpp
+// cpp/boundary.hpp
 #pragma once
 using namespace godot;
 
-class Frontera : public Node2D {
+class Boundary : public Node2D {
 public:
-	void mal(int pasos, double dt) { // 4 viajes por paso
-		for (int i = 0; i < pasos; i++) {
+	void slow(int steps, double dt) { // 4 viajes por paso
+		for (int i = 0; i < steps; i++) {
 			set_position(get_position() + Vector2(30, 0) * dt);
 			if (get_position().x > 100) {
 				set_position(Vector2(0, get_position().y));
@@ -1902,9 +1940,9 @@ public:
 		}
 	}
 
-	void bien(int pasos, double dt) { // 2 viajes en total
+	void fast(int steps, double dt) { // 2 viajes en total
 		Vector2 p = get_position();
-		for (int i = 0; i < pasos; i++) {
+		for (int i = 0; i < steps; i++) {
 			p += Vector2(30, 0) * dt;
 			if (p.x > 100) {
 				p.x = 0;
@@ -1913,9 +1951,9 @@ public:
 		set_position(p);
 	}
 
-	void girar_y_escalar(double angulo, const Vector2 &escala, const Vector2 &pos) {
+	void rotate_and_scale(double new_angle, const Vector2 &new_scale, const Vector2 &pos) {
 		// set_rotation + set_scale + set_position recalcula y avisa tres veces: 77 ns. Asi, una: 19 ns.
-		set_transform(Transform2D(angulo, escala, 0, pos));
+		set_transform(Transform2D(new_angle, new_scale, 0, pos));
 	}
 };
 ```
@@ -1926,10 +1964,10 @@ public:
 |---|---|---|---|
 | `get_node<T>("Sprite")` | 180 | un puntero `Sprite2D *` | 0 |
 | `Input::get_singleton()` | 2 | un puntero, si es en un bucle | 0 |
-| `is_action_pressed("saltar")` | 39 | un campo `StringName saltar = "saltar";` | 8 |
-| `n->call("golpear", 1)` | 120 | `Object::cast_to<Enemigo>(n)->golpear(1)` | 8 |
+| `is_action_pressed("jump")` | 39 | un campo `StringName jump = "jump";` | 8 |
+| `n->call("hit", 1)` | 120 | `Object::cast_to<Enemy>(n)->hit(1)` | 8 |
 
-**3. Entre dos clases tuyas no hay frontera.** Si las dos son de C++, `enemigo->golpear(3)` es una llamada normal: no
+**3. Entre dos clases tuyas no hay frontera.** Si las dos son de C++, `enemy->hit(3)` es una llamada normal: no
 pasa por Godot, no hay `Variant`, y el compilador puede hasta eliminarla. Haz `cast_to` una vez, al recibir el nodo, y
 guarda el puntero a **tu** tipo.
 
@@ -1937,8 +1975,8 @@ guarda el puntero a **tu** tipo.
 pasar el array entero, unos 4, contando la suma:
 
 ```gdscript
-for e in enemigos: total += $Calculo.uno(e)     # mil viajes
-total = $Calculo.todos(datos)                   # uno
+for e in enemies: total += $Stats.add(e)     # mil viajes
+total = $Stats.add_all(data)                   # uno
 ```
 
 **5. No uses la frontera para matemáticas.** `UtilityFunctions` está para lo que solo sabe hacer Godot. Para lo demás hay
@@ -1949,22 +1987,22 @@ métodos de `Vector2`, `Transform2D`, `Color`... que están escritos en tu lado.
 siempre, 170:
 
 ```cpp
-// cpp/vista.hpp
+// cpp/line_of_sight.hpp
 #pragma once
 using namespace godot;
 
-class Vista : public Node2D {
+class LineOfSight : public Node2D {
 public:
-	void _ready() override { rayo.instantiate(); }
+	void _ready() override { ray.instantiate(); }
 
-	bool hay_pared(const Vector2 &a, const Vector2 &b) { // solo desde _physics_process
-		rayo->set_from(a);
-		rayo->set_to(b);
-		return !get_world_2d()->get_direct_space_state()->intersect_ray(rayo).is_empty();
+	bool wall_between(const Vector2 &a, const Vector2 &b) { // solo desde _physics_process
+		ray->set_from(a);
+		ray->set_to(b);
+		return !get_world_2d()->get_direct_space_state()->intersect_ray(ray).is_empty();
 	}
 
 private:
-	Ref<PhysicsRayQueryParameters2D> rayo;
+	Ref<PhysicsRayQueryParameters2D> ray;
 };
 ```
 
@@ -1989,8 +2027,8 @@ array está compartido y devuelve la dirección. `ptr()` y `ptrw()` hacen ese vi
 | `Array` | 12 ns | |
 
 ```cpp
-float *w = datos.ptrw(); // fuera del bucle
-for (int64_t i = 0; i < datos.size(); i++) { ... }   // mejor aún: const int64_t n = datos.size(); antes
+float *w = data.ptrw(); // fuera del bucle
+for (int64_t i = 0; i < data.size(); i++) { ... }   // mejor aún: const int64_t n = datos.size(); antes
 ```
 
 Cuidado con tres cosas:
@@ -2004,9 +2042,9 @@ Para llenarlo, `resize` una vez y `ptrw()`: 0,4 ns por elemento, contra 5,5 de `
 la copia es un `memcpy`:
 
 ```cpp
-PackedFloat32Array salida;
-salida.resize(v.size());
-memcpy(salida.ptrw(), v.data(), v.size() * sizeof(float));
+PackedFloat32Array out;
+out.resize(v.size());
+memcpy(out.ptrw(), v.data(), v.size() * sizeof(float));
 ```
 
 #### Qué contenedor
@@ -2020,7 +2058,7 @@ memcpy(salida.ptrw(), v.data(), v.size() * sizeof(float));
 | Campos fijos: vida, daño, velocidad | **un `struct`**, no un `Dictionary` | 0,3 |
 | Que lo vea GDScript, o JSON | `Dictionary` | 25 – 60 |
 
-`Dictionary` con texto literal (`d["vida"]`) crea un `String` en cada acceso: 61 ns. Con un `Variant` o un `StringName`
+`Dictionary` con texto literal (`d["health"]`) crea un `String` en cada acceso: 61 ns. Con un `Variant` o un `StringName`
 guardado, de 23 a 42. Con un `struct`, 0,3. **Si las claves las sabes al escribir el código, es un `struct`.**
 
 `HashMap` viene en `<godot_cpp/templates/hash_map.hpp>`. Sirve también con `String` y `StringName`, que `std::` no sabe
@@ -2028,13 +2066,13 @@ usar como clave.
 
 #### Cómo colocar los datos
 
-El procesador no lee números sueltos: trae bloques de 64 bytes, y adivina el siguiente si vas en orden. Leer en
+El procesador no lee números sueltos: trae bloques de 64 bytes, y adivina el siguiente si vas en order. Leer en
 desorden costó **4 veces más** que en orden, haciendo la misma suma.
 
-- **Guarda valores, no punteros.** `std::vector<Bala>` está todo seguido; `std::vector<Bala *>` son mil direcciones
+- **Guarda valores, no punteros.** `std::vector<Bullet>` está todo seguido; `std::vector<Bullet *>` son mil direcciones
   repartidas. Lo mismo vale para una lista enlazada, o para mil nodos.
 - **Separa lo que usas junto de lo que no.** Mover cosas con un `struct` de 128 bytes costó 8,6 ns por elemento; con la
-  posición y la velocidad en sus propios arrays, **0,6**. Si tu `Enemigo` tiene 30 campos y cada frame tocas 4, pon esos
+  posición y la velocidad en sus propios arrays, **0,6**. Si tu `Enemy` tiene 30 campos y cada frame tocas 4, pon esos
   4 en otro `struct`.
 - **`float` para lo masivo.** Ocupa la mitad que `double`, así que caben el doble en cada bloque. `Vector2` ya es `float`.
 - **Para borrar sin mover todo**, copia el último encima y quita el último: `v[i] = v.back(); v.pop_back();`. Cambia el
@@ -2090,14 +2128,14 @@ No pongas un `static StringName` suelto para ahorrarte el campo:
 | Llamar a un método de otra clase tuya | menos de 1 |
 | Emitir una señal que no escucha nadie | 78 |
 | Señal → `callable_mp` | 164 |
-| Señal → `Callable(this, "nombre")` | 220 |
+| Señal → `Callable(this, "name")` | 220 |
 
 Las señales son para **sucesos**: ha muerto, ha terminado, ha cambiado la vida. Cien por frame no se notan. Para algo que
 pasa miles de veces por frame, llama directamente, o apunta los sucesos en un `std::vector` y procésalos juntos al final.
 
 **Un `_process` que mueve mil cosas, mejor que mil `_process`.** Es el patrón que más rinde, y casi todos los juegos con
 muchas balas o enemigos acaban en él: un nodo «gestor» con los datos en `std::vector`, que en su `_process` los actualiza
-todos. Está en el ejemplo [`Enjambre`](#miles-de-cosas-en-pantalla) y en `Lluvia`, más abajo. Con pocas decenas no merece
+todos. Está en el ejemplo [`Swarm`](#miles-de-cosas-en-pantalla) y en `Rain`, más abajo. Con pocas decenas no merece
 la pena: un nodo por enemigo es mucho más cómodo.
 
 Y apaga lo que no haga falta: `set_process(false)` si está quieto, `process_mode = DISABLED` si no se ve
@@ -2112,7 +2150,7 @@ Un nodo cuesta 400 ns, un `Ref` 200, un `struct` con `new` 10, y un elemento de 
 - **`std::vector` como campo, no como variable local**, si se usa cada frame. `v.clear()` lo vacía sin soltar la memoria, y
   la vez siguiente no hay que pedirla.
 - **Copiar un `Ref` cuesta 56 ns**, porque cuenta quién lo usa a través de la frontera. En un bucle, usa `ref.ptr()` o una
-  referencia: `for (const Ref<Objeto> &o : lista)`.
+  referencia: `for (const Ref<Item> &o : lista)`.
 - **Devolver un `Dictionary` de tres campos** desde un método, 500 ns. Entre clases tuyas, devuelve un `struct`.
 
 ### Dibujar miles de cosas
@@ -2129,54 +2167,54 @@ Eso es solo la parte del procesador. Además, `MultiMesh` se dibuja de una sola 
 Este ejemplo usa el `RenderingServer` directamente: dos mil gotas, un nodo.
 
 ```cpp
-// cpp/lluvia.hpp
+// cpp/rain.hpp
 #pragma once
 #include <vector>
 
 using namespace godot;
 
-class Lluvia : public Node2D {
+class Rain : public Node2D {
 public:
-	[[Range(1, 20000)]] int cuantas = 2000;
-	double velocidad = 700;
-	Vector2 zona = Vector2(1152, 648);
+	[[Range(1, 20000)]] int drop_count = 2000;
+	double speed = 700;
+	Vector2 area = Vector2(1152, 648);
 
 	void _enter_tree() override {
 		rs = RenderingServer::get_singleton();
-		gotas.resize(cuantas);
-		for (Gota &g : gotas) {
-			g.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * zona;
-			g.rapidez = velocidad * UtilityFunctions::randf_range(0.7, 1.3);
-			g.dibujo = rs->canvas_item_create(); // un RID: ni nodo ni memoria de Godot en tu lado
-			rs->canvas_item_set_parent(g.dibujo, get_canvas_item());
-			rs->canvas_item_add_rect(g.dibujo, Rect2(-1, -8, 2, 16), Color(0.6, 0.8, 1.0, 0.7)); // solo una vez
+		drops.resize(drop_count);
+		for (Drop &g : drops) {
+			g.pos = Vector2(UtilityFunctions::randf(), UtilityFunctions::randf()) * area;
+			g.speed = speed * UtilityFunctions::randf_range(0.7, 1.3);
+			g.item = rs->canvas_item_create(); // un RID: ni nodo ni memoria de Godot en tu lado
+			rs->canvas_item_set_parent(g.item, get_canvas_item());
+			rs->canvas_item_add_rect(g.item, Rect2(-1, -8, 2, 16), Color(0.6, 0.8, 1.0, 0.7)); // solo una vez
 		}
 	}
 
 	void _process(double delta) override {
-		for (Gota &g : gotas) {
-			g.pos.y += g.rapidez * delta;
-			if (g.pos.y > zona.y) {
-				g.pos.y -= zona.y;
+		for (Drop &g : drops) {
+			g.pos.y += g.speed * delta;
+			if (g.pos.y > area.y) {
+				g.pos.y -= area.y;
 			}
-			rs->canvas_item_set_transform(g.dibujo, Transform2D(0, g.pos)); // el unico viaje
+			rs->canvas_item_set_transform(g.item, Transform2D(0, g.pos)); // el unico viaje
 		}
 	}
 
 	void _exit_tree() override { // los RID no se liberan solos
-		for (const Gota &g : gotas) {
-			rs->free_rid(g.dibujo);
+		for (const Drop &g : drops) {
+			rs->free_rid(g.item);
 		}
-		gotas.clear();
+		drops.clear();
 	}
 
 private:
-	struct Gota {
+	struct Drop {
 		Vector2 pos;
-		float rapidez;
-		RID dibujo;
+		float speed;
+		RID item;
 	};
-	std::vector<Gota> gotas;
+	std::vector<Drop> drops;
 	RenderingServer *rs = nullptr;
 };
 ```
@@ -2197,97 +2235,97 @@ Encontrar qué cosas están cerca, comparando todas con todas o repartiéndolas 
 Con diez veces más objetos, la primera tarda **cien** veces más. Ningún truco de C++ arregla eso.
 
 ```cpp
-// cpp/rejilla.hpp
+// cpp/spatial_grid.hpp
 #pragma once
 #include <algorithm>
 #include <vector>
 
 using namespace godot;
 
-// C++ puro: no hereda de Godot, asi que gdt ni la mira. Reparte los puntos por casillas de lado `radio`:
+// C++ puro: no hereda de Godot, asi que gdt ni la mira. Reparte los puntos por casillas de lado `radius`:
 // los vecinos de uno solo pueden estar en su casilla o en las 8 de alrededor.
-class Rejilla {
+class SpatialGrid {
 public:
-	void llenar(const std::vector<Vector2> &p, const Vector2 &zona, float radio) {
-		inv = 1.0f / radio;
-		ancho = int(zona.x * inv) + 1;
-		alto = int(zona.y * inv) + 1;
-		inicio.assign(ancho * alto + 1, 0); // reutiliza la memoria del frame anterior
+	void fill(const std::vector<Vector2> &p, const Vector2 &area, float radius) {
+		inv = 1.0f / radius;
+		width = int(area.x * inv) + 1;
+		height = int(area.y * inv) + 1;
+		start.assign(width * height + 1, 0); // reutiliza la memoria del frame anterior
 		for (const Vector2 &a : p) {
-			inicio[casilla(a) + 1]++; // cuantos hay en cada una
+			start[cell(a) + 1]++; // cuantos hay en cada una
 		}
-		for (size_t i = 1; i < inicio.size(); i++) {
-			inicio[i] += inicio[i - 1]; // y donde empieza cada una
+		for (size_t i = 1; i < start.size(); i++) {
+			start[i] += start[i - 1]; // y donde empieza cada una
 		}
-		hueco.assign(inicio.begin(), inicio.end() - 1);
-		orden.resize(p.size());
+		slot.assign(start.begin(), start.end() - 1);
+		order.resize(p.size());
 		for (size_t i = 0; i < p.size(); i++) {
-			orden[hueco[casilla(p[i])]++] = int(i);
+			order[slot[cell(p[i])]++] = int(i);
 		}
 	}
 
 	template <class F>
-	void vecinos(const Vector2 &a, F &&f) const { // f(indice) por cada candidato
-		const int cx = columna(a), cy = fila(a);
-		for (int y = std::max(cy - 1, 0); y <= std::min(cy + 1, alto - 1); y++) {
-			const int desde = inicio[y * ancho + std::max(cx - 1, 0)];
-			const int hasta = inicio[y * ancho + std::min(cx + 1, ancho - 1) + 1];
-			for (int k = desde; k < hasta; k++) {
-				f(orden[k]);
+	void neighbors(const Vector2 &a, F &&f) const { // f(index) por cada candidato
+		const int cx = column(a), cy = row(a);
+		for (int y = std::max(cy - 1, 0); y <= std::min(cy + 1, height - 1); y++) {
+			const int first = start[y * width + std::max(cx - 1, 0)];
+			const int last = start[y * width + std::min(cx + 1, width - 1) + 1];
+			for (int k = first; k < last; k++) {
+				f(order[k]);
 			}
 		}
 	}
 
 private:
-	int columna(const Vector2 &a) const { return std::clamp(int(a.x * inv), 0, ancho - 1); }
-	int fila(const Vector2 &a) const { return std::clamp(int(a.y * inv), 0, alto - 1); }
-	int casilla(const Vector2 &a) const { return fila(a) * ancho + columna(a); }
+	int column(const Vector2 &a) const { return std::clamp(int(a.x * inv), 0, width - 1); }
+	int row(const Vector2 &a) const { return std::clamp(int(a.y * inv), 0, height - 1); }
+	int cell(const Vector2 &a) const { return row(a) * width + column(a); }
 
 	float inv = 1;
-	int ancho = 0, alto = 0;
-	std::vector<int> inicio, hueco, orden;
+	int width = 0, height = 0;
+	std::vector<int> start, slot, order;
 };
 
-class Multitud : public Node2D { // la gente se aparta de quien tiene encima
+class Crowd : public Node2D { // la gente se aparta de quien tiene encima
 public:
-	Vector2 zona = Vector2(1152, 648);
-	double radio = 16;
+	Vector2 area = Vector2(1152, 648);
+	double radius = 16;
 
-	void poner(const PackedVector2Array &p) { // de Godot a C++, una vez
+	void set_points(const PackedVector2Array &p) { // de Godot a C++, una vez
 		pos.assign(p.ptr(), p.ptr() + p.size());
 	}
-	PackedVector2Array leer() const { // y de vuelta, una vez
+	PackedVector2Array get_points() const { // y de vuelta, una vez
 		PackedVector2Array r;
 		r.resize(pos.size());
 		std::copy(pos.begin(), pos.end(), r.ptrw());
 		return r;
 	}
 
-	int apartar() { // devuelve cuantas parejas se tocaban
-		int parejas = 0;
-		const float r2 = radio * radio;
-		rejilla.llenar(pos, zona, radio);
-		empuje.assign(pos.size(), Vector2());
+	int push_apart() { // devuelve cuantas parejas se tocaban
+		int pairs = 0;
+		const float r2 = radius * radius;
+		grid.fill(pos, area, radius);
+		push.assign(pos.size(), Vector2());
 		for (int i = 0; i < int(pos.size()); i++) {
-			rejilla.vecinos(pos[i], [&](int j) {
+			grid.neighbors(pos[i], [&](int j) {
 				const Vector2 d = pos[i] - pos[j];
 				if (j > i && d.length_squared() < r2) {
 					const Vector2 e = d.normalized() * 0.5f;
-					empuje[i] += e;
-					empuje[j] -= e;
-					parejas++;
+					push[i] += e;
+					push[j] -= e;
+					pairs++;
 				}
 			});
 		}
 		for (size_t i = 0; i < pos.size(); i++) {
-			pos[i] += empuje[i];
+			pos[i] += push[i];
 		}
-		return parejas;
+		return pairs;
 	}
 
 private:
-	Rejilla rejilla;
-	std::vector<Vector2> pos, empuje; // campos: su memoria se reaprovecha cada frame
+	SpatialGrid grid;
+	std::vector<Vector2> pos, push; // campos: su memoria se reaprovecha cada frame
 };
 ```
 
@@ -2306,41 +2344,41 @@ Godot solo les deja el 30 % de los hilos (*Ajustes → Threading → Worker Pool
 | `add_group_task(f, 8, -1, true)`, con alta prioridad | 54 ms |
 
 ```cpp
-// cpp/terreno.hpp
+// cpp/terrain.hpp
 #pragma once
 #include <vector>
 
 using namespace godot;
 
-class Terreno : public Node {
+class Terrain : public Node {
 public:
-	PackedFloat32Array generar(int lado) {
-		ancho = lado;
+	PackedFloat32Array generate(int side) {
+		width = side;
 		PackedFloat32Array r;
-		r.resize(int64_t(lado) * lado);
-		salida = r.ptrw(); // antes de repartir: dentro ya no se toca nada de Godot
+		r.resize(int64_t(side) * side);
+		out = r.ptrw(); // antes de repartir: dentro ya no se toca nada de Godot
 		WorkerThreadPool *w = WorkerThreadPool::get_singleton();
-		const int64_t grupo = w->add_group_task(callable_mp(this, &Terreno::fila), lado, -1, true); // true: alta prioridad
-		w->wait_for_group_task_completion(grupo);
-		salida = nullptr;
+		const int64_t group = w->add_group_task(callable_mp(this, &Terrain::row), side, -1, true); // true: alta prioridad
+		w->wait_for_group_task_completion(group);
+		out = nullptr;
 		return r;
 	}
 
 private:
-	void fila(uint32_t y) { // cada hilo escribe solo en su fila: no hacen falta cerrojos
-		float *f = salida + int64_t(y) * ancho;
-		for (int x = 0; x < ancho; x++) {
+	void row(uint32_t y) { // cada hilo escribe solo en su fila: no hacen falta cerrojos
+		float *f = out + int64_t(y) * width;
+		for (int x = 0; x < width; x++) {
 			f[x] = Math::sin(x * 0.05f) * Math::cos(y * 0.05f);
 		}
 	}
 
-	int ancho = 0;
-	float *salida = nullptr;
+	int width = 0;
+	float *out = nullptr;
 };
 ```
 
 - **Alta prioridad si vas a esperar el resultado** en este mismo frame. **Baja, para lo que puede tardar** (generar un
-  nivel, guardar): así no le quita sitio al juego. El ejemplo [`Calculo`](#un-trabajo-pesado-en-otro-hilo) es de estos.
+  nivel, guardar): así no le quita sitio al juego. El ejemplo [`PrimeCounter`](#un-trabajo-pesado-en-otro-hilo) es de estos.
 - **Trozos grandes.** Lanzar una tarea y esperarla cuesta unos 28 µs. Reparte filas o bloques, no elementos, y no uses hilos
   para algo que dura menos de medio milisegundo.
 - **Que no escriban en el mismo sitio.** Ni en la misma variable ni en vecinas: dos hilos escribiendo a menos de 64 bytes se
@@ -2430,7 +2468,7 @@ Usa dos programas, que ven cosas distintas. **Son opcionales**: con uno basta, y
 - **Pon `const` a los métodos que no cambian nada.** El compilador te avisa si te equivocas.
 - **Inicializa todo:** `int x = 0;`, `Node *n = nullptr;`. Un `int x;` no vale cero: vale lo que hubiera ahí.
 - **Público es lo que Godot ve.** Empieza en privado y saca solo lo que uses en el inspector o en GDScript.
-- **Nombra las señales en pasado** (`muerto`, `puerta_abierta`), como hace Godot.
+- **Nombra las señales en pasado** (`died`, `door_opened`), como hace Godot.
 - **La documentación oficial de clases sirve tal cual.** Con F1 en el editor buscas el método, y en C++ se llama
   igual.
 - **¿Dudas de un nombre o de un tipo?** Mira la cabecera en `tools/gdt/godot-cpp/gen/include/godot_cpp/classes/`.
@@ -2463,7 +2501,7 @@ Usa dos programas, que ven cosas distintas. **Son opcionales**: con uno basta, y
 
 `[[Hidden]]` vale para campos y métodos: públicos en C++, invisibles en Godot.
 
-Se pueden juntar: `[[Range(0, 10), Group("Ajustes")]]`. Los estándar de C++ (`[[nodiscard]]`...)
+Se pueden juntar: `[[Range(0, 10), Group("Settings")]]`. Los estándar de C++ (`[[nodiscard]]`...)
 funcionan con normalidad. Uno mal escrito da error y te dice cuáles hay.
 
 ## Errores típicos
@@ -2472,8 +2510,8 @@ funcionan con normalidad. Uno mal escrito da error y te dice cuáles hay.
 `gdt build` y dice qué se ha quedado fuera y por qué:
 
 ```
-cpp/enemigo.hpp:24  Enemigo::mover   it is overloaded (in Godot a name has one method), or an #if removes it
-cpp/enemigo.hpp:31  Enemigo::tabla   its type is not one Godot understands
+cpp/enemy.hpp:24  Enemy::move   it is overloaded (in Godot a name has one method), or an #if removes it
+cpp/enemy.hpp:31  Enemy::table   its type is not one Godot understands
 ```
 
 Si es a propósito, ponle `[[Hidden]]` y sale de la lista. No aparece lo privado, lo que empieza por `_`

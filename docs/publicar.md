@@ -6,7 +6,7 @@ Hace falta, en este orden:
 
 1. **Cuenta de Play Console** — 25 USD, pago único.
 2. **`[android] package`** con tu identificador real, p. ej.
-   `com.omardev29.mijuego`, y `"android-aab"` en `plataformas`. **Play rechaza cualquier `com.example.*`**, que es el
+   `com.omardev29.mijuego`, y `"android-aab"` en `platforms`. **Play rechaza cualquier `com.example.*`**, que es el
    placeholder que trae Godot. Sin él la validación falla.
 3. **La primera subida tiene que ser manual.** Play exige que la ficha de la app exista
    antes de aceptar nada por API. No hay forma de saltarse esto.
@@ -115,5 +115,5 @@ así que el job de test en dispositivo real solo cubre Android. No es un olvido.
 
 ## Firebase Test Lab (opcional)
 
-Ejecuta el juego en **Android reales** en la nube: `[tests] firebase_proyecto` con el ID del proyecto y
+Ejecuta el juego en **Android reales** en la nube: `[tests] firebase_project` con el ID del proyecto y
 el secreto `GCP_SA_KEY`. iOS no se puede: exige un `.ipa` firmado.

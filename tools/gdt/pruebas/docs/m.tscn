@@ -2,7 +2,7 @@
 [ext_resource type="Script" path="res://m.gd" id="1"]
 [node name="M" type="Node"]
 script = ExtResource("1")
-[node name="J" type="Jugador" parent="."]
-[node name="A" type="Arma" parent="."]
-tipo = 2
-nivel = 5
+[node name="J" type="Player" parent="."]
+[node name="A" type="Weapon" parent="."]
+kind = 2
+level = 5

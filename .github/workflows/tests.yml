@@ -1036,7 +1036,7 @@ jobs:
         run: |
           set -euo pipefail
           FALTA=""
-          [ -n "$PROJECT" ] || FALTA="$FALTA [tests] firebase_proyecto"
+          [ -n "$PROJECT" ] || FALTA="$FALTA [tests] firebase_project"
           [ -n "$SA" ]      || FALTA="$FALTA secrets.GCP_SA_KEY"
           if [ -n "$FALTA" ]; then
             echo "::warning::Firebase Test Lab no configurado; falta:$FALTA"

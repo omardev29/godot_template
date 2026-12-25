@@ -77,7 +77,7 @@ bastará con tocar `target_sdk` sin recompilar el motor.
 
 ### ℹ️ Los dos presets de Android
 
-Hay **dos** presets de Android: `"android"` y `"android-aab"` en `plataformas`.
+Hay **dos** presets de Android: `"android"` y `"android-aab"` en `platforms`.
 
 | Preset | Formato | Para qué |
 |---|---|---|

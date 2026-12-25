@@ -46,7 +46,7 @@ En cada juego:
 | `BUTLER_API_KEY` | itch.io, con `[deploy] itch` |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_USER`, `ANDROID_KEYSTORE_PASSWORD` | Firmar Android con tu clave |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Play, con `[deploy] play` |
-| `GCP_SA_KEY` | Firebase Test Lab, con `[tests] firebase_proyecto` |
+| `GCP_SA_KEY` | Firebase Test Lab, con `[tests] firebase_project` |
 
 ## Los workflows
 
@@ -57,7 +57,7 @@ En cada juego:
 | Build Export Templates | aquí o en el juego | Una vez por configuración. Los publica en `godot_custom` |
 | Export Game | cada juego | En cada tag |
 
-**¿Cuándo publica?** Con un tag `v*` (si `al_hacer_tag = true`), o a mano marcando *publicar*. Nunca
+**¿Cuándo publica?** Con un tag `v*` (si `on_tag = true`), o a mano marcando *publicar*. Nunca
 si fallan los tests.
 
 Este repo es también un juego de prueba: lanzar aquí *Export Game* prueba el pipeline entero. Si es
@@ -66,5 +66,5 @@ público, al acabar borra los juegos exportados, porque cualquiera podría desca
 ### Dos herramientas de terminal
 
 - `.github/scripts/analizar-modulos.sh [juego] [source-de-godot]` — qué módulos usa tu juego. Útil con
-  `perfil = "2d-minimo"`.
+  `profile = "2d-minimal"`.
 - `.github/scripts/auditar-pipeline.sh` — qué se va a romper primero y cuánto queda.

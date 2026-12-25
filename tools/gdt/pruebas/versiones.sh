@@ -42,7 +42,7 @@ echo "══ eject ══"
 si "los workflows son locales" '! grep -rqE "uses: .*/godot_template/" .github/workflows'
 si "no quedan los antiguos" '[ ! -e .github/workflows/templates.yml ] && [ -e .github/workflows/build_templates.yml ]'
 si "idénticos a los de esa versión" '[ -z "$(cd .github && for f in $(find workflows scripts actions -type f); do git -C "$T/otro" show "$A:.github/$f" | tr -d "\r" | cmp -s - <(tr -d "\r" < "$f") || echo "$f"; done)" ]'
-si "lleva lo que necesita el C++" '[ -f tools/gdt/gdt.cpp ] && [ -f tools/gdt/godot-cpp/clases.txt ] && [ -f tools/.gdignore ] && [ ! -e .github/workflows/gdt.yml ]'
+si "lleva lo que necesita el C++" '[ -f tools/gdt/gdt.cpp ] && [ -f tools/gdt/godot-cpp/classes.txt ] && [ -f tools/.gdignore ] && [ ! -e .github/workflows/gdt.yml ]'
 si "el linter los acepta" 'python3 .github/scripts/lint-workflows.py .github/workflows > /dev/null'
 if "$GDT" eject > "$T/s" 2>&1; then mal "un segundo eject debería avisar"; else ok "un segundo eject avisa"; fi
 
