@@ -2028,7 +2028,7 @@ array está compartido y devuelve la dirección. `ptr()` y `ptrw()` hacen ese vi
 
 ```cpp
 float *w = data.ptrw(); // fuera del bucle
-for (int64_t i = 0; i < data.size(); i++) { ... }   // mejor aún: const int64_t n = datos.size(); antes
+for (int64_t i = 0; i < data.size(); i++) { ... }   // mejor aún: const int64_t n = data.size(); antes
 ```
 
 Cuidado con tres cosas:
