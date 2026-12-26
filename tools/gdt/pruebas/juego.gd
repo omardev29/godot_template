@@ -49,7 +49,12 @@ func _ready() -> void:
 		ok(m in r, "RaraRet." + m)
 	ok(r.mil == 2001 and r.desp() == 12 and r.vv(Vector2.ONE) == Vector2(3, 3) and r.trail(4) == 4, "valores por defecto y constructor propio")
 	ok(_nodo("RaraOtra").hija == 5 and "mil" in _nodo("RaraOtra") and "r" in _nodo("RaraEnNs") and "otro" in _nodo("RaraAdel"), "herencia y namespaces")
-	ok(_nodo("Crlf").a == 1 and not "b" in _nodo("Crlf"), "fichero de Windows, con BOM")
+	ok(_nodo("Crlf").a == 1 and not "b" in _nodo("Crlf") and _nodo("Crlf").c == "onetwo" and _nodo("Crlf").d == 4, "fichero de Windows, con BOM")
+	var ec := _nodo("EdgeCases"); var hints := {}
+	for q in ec.get_property_list(): hints[q.name] = q.hint_string
+	ok(hints.volume == "0, 10,or_greater" and hints.picture == "*.png,*.jpg" and hints.team == "Player U,CPU" and hints.has("Números"), "varios textos en un atributo")
+	ok(ec.traced() == 1 and ec.after_traced() == 2 and ec.after_block() == 3 and ec.marked == 4 and _nodo("SpacedBase").x == 5, "atributos de compilador y base con espacios")
+	ok(not ClassDB.class_exists("NotANode"), "una plantilla no es de Godot aunque su primer argumento sí")
 	ok(not ClassDB.class_exists("NoEsNodo"), "una clase tuya que se llama como una de Godot")
 	ok(Partida.lista and Partida.puntos == 7, "[[Global]] lista antes que la escena principal")
 	ok(get_node("/root/Partida") == Partida, "esta en /root, como un autoload")

@@ -17,14 +17,14 @@ Todo se ejecuta en la raíz del juego.
 Hace falta un compilador de C++20, CMake y, si lo tienes, Ninja. Python no.
 
 ```bash
-c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o ~/.local/bin/gdt     # Linux y macOS
+c++ "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt     # Linux y macOS; vale clang++ o g++, sin más flags
 ```
 ```powershell
 cmake -S tools/gdt/herramienta -B build; cmake --build build --config Release   # Windows (VS 2022)
 ```
 
-No muevas ni borres este repositorio después: `gdt` usa el godot-cpp que hay aquí. Si lo
-mueves, recompílalo o define `GDT_HOME` con la ruta de `tools/gdt`.
+La ruta completa (`$PWD/`) es para que `gdt` encuentre después este repositorio, porque usa el godot-cpp que
+hay aquí. No lo muevas ni lo borres: si lo mueves, recompílalo o define `GDT_HOME` con la ruta de `tools/gdt`.
 
 ## Actualizar los workflows
 

@@ -114,7 +114,7 @@ jobs:
             CX=$(command -v c++ || command -v g++ || command -v clang++ \
                  || echo "$BUILDROOT_ROOT/x86_64-godot-linux-gnu_sdk-buildroot/bin/x86_64-godot-linux-gnu-g++")
             # Estatico en Linux: el g++ del SDK puede ser mas nuevo que la libstdc++ de aqui.
-            "$CX" -std=c++20 -O2 $([ "$RUNNER_OS" = Linux ] && echo -static) "$GDT_HOME/gdt.cpp" -o "$GDT/gdt"
+            "$CX" -std=c++17 -O2 $([ "$RUNNER_OS" = Linux ] && echo -static) "$GDT_HOME/gdt.cpp" -o "$GDT/gdt"
           fi
 
           OBJS="$OBJETIVO"

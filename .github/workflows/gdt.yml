@@ -100,7 +100,7 @@ jobs:
             cmake --build gdt-obj --config Release
             cp gdt-obj/Release/gdt.exe gdt-bin/
           else
-            c++ -std=c++20 -O2 tools/gdt/gdt.cpp -o gdt-bin/gdt
+            c++ "$PWD/tools/gdt/gdt.cpp" -o gdt-bin/gdt
           fi
 
       - name: Editor de Godot

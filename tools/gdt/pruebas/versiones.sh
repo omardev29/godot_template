@@ -17,6 +17,13 @@ export GDT_HOME="$T/pc/tools/gdt"
 publicar() { (cd "$T/otro" && eval "$1" && git add -A && git commit -qm "$2" && git push -q); }
 pin() { grep -hoE '@[0-9a-f]{40}' .github/workflows/*.yml | sort -u; }
 
+echo "══ Instalar: un comando, sin flags ══"
+if [ -z "$WIN" ]; then
+	mkdir "$T/bin" "$T/proy" "$T/proy/cpp"; printf '[cpp]\nenabled = true\n' > "$T/proy/game.toml"
+	(cd "$T/bin" && c++ ../pc/tools/gdt/gdt.cpp -o gdt); mkdir "$T/lejos"; c++ "$T/pc/tools/gdt/gdt.cpp" -o "$T/lejos/gdt"
+	si "c++ ruta/gdt.cpp -o gdt, y vale desde cualquier carpeta" '(cd "$T/proy" && env -u GDT_HOME "$T/bin/gdt" gen > /dev/null && PATH="$T/lejos:$PATH" env -u GDT_HOME gdt gen > /dev/null)'
+fi
+
 echo "══ new ══"
 cd "$T"; "$GDT" new juego > /dev/null; cd juego
 A=$(git -C "$T/otro" rev-parse HEAD)
