@@ -98,6 +98,9 @@ static const std::set<string> KEYWORDS = { "alignas", "alignof", "asm", "auto", 
 	"public", "requires", "short", "signed", "sizeof", "static", "static_assert", "struct", "template", "this", "thread_local", "true", "typedef",
 	"typename", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t" };
 
+// De dos caracteres solo los que confundirían: el '<' de <= y de << no abre una plantilla.
+static const std::set<string> OPERATORS = { "[[", "::", "->", "<=", ">=", "==", "!=", "<<" };
+
 struct Source {
 	fs::path path; // relativa al juego
 	string text;
@@ -196,7 +199,7 @@ struct Source {
 				} else {
 					push_token(e);
 				}
-			} else if (!text.compare(i, 2, "[[") || !text.compare(i, 2, "::") || !text.compare(i, 2, "->")) {
+			} else if (OPERATORS.count(text.substr(i, 2))) {
 				push_token(i + 2);
 			} else {
 				push_token(i + 1);
@@ -260,21 +263,23 @@ struct Source {
 	size_t closing(size_t i) const {
 		const string &opener = t[i].s, closer = opener == "{" ? "}" : opener == "(" ? ")" : opener == "<" ? ">" : "]";
 		int d = 0;
+		size_t last = t.size(); // en Ints<X < Y, 3> sobra un '<': vale el último '>'
 		for (size_t k = i; k < t.size(); k++) {
 			if (opener == "<" && (is(k, "(") || is(k, "{") || is(k, "["))) {
 				k = closing(k);
-			} else if (opener == "<" && (is(k, ";") || is(k, ")") || is(k, "}"))) {
-				break; // era un "menor que"
+			} else if (opener == "<" && (is(k, ";") || is(k, ")") || is(k, "}") || (is(k, "=") && !is(i - 1, "template")))) {
+				break; // era un "menor que": ningún argumento de plantilla lleva un = suelto
 			} else if (closer == "]") {
 				d += is(k, "[[") ? 2 : is(k, "[") ? 1 : is(k, "]") ? -1 : 0;
 			} else {
 				d += is(k, opener.c_str()) ? 1 : is(k, closer.c_str()) ? -1 : 0;
+				last = opener == "<" && is(k, ">") ? k : last;
 			}
 			if (d == 0) {
 				return k;
 			}
 		}
-		return t.size();
+		return last;
 	}
 	// El token que sigue a i, saltando entero lo que vaya entre (), {}, [] o <>.
 	size_t next(size_t i) const {
@@ -429,14 +434,7 @@ static void find_classes(const Source &F, size_t f, size_t i, size_t end, const 
 					open_brace++;
 				}
 				if (F.is(open_brace, "{") && e > b) {
-					Class c;
-					c.f = f;
-					c.name = F.t[name_token].s;
-					c.ns = ns;
-					c.base = F.t[e - 1].s;
-					c.base_text = F.text_of(b, e);
-					c.brace = open_brace;
-					c.end = F.closing(open_brace);
+					Class c{ f, F.t[name_token].s, ns, F.t[e - 1].s, F.text_of(b, e), open_brace, F.closing(open_brace) };
 					c.tool = at.count("Tool");
 					c.global = at.count("Global");
 					c.is_struct = F.is(i, "struct");
@@ -503,7 +501,8 @@ static void parse_parameters(const Source &F, size_t open_paren, size_t close_pa
 
 // Recorre los miembros de una clase. Anota en `ed` los cambios de tu fichero y devuelve _bind_methods.
 static string process_class(const Source &F, const Class &c, vector<Edit> &edits, const string &abs_path) {
-	static const std::set<string> OTHER_DECLS = { "using", "typedef", "enum", "struct", "class", "union", "static_assert" };
+	static const std::set<string> OTHER_DECLS = { "using", "typedef", "static_assert" };
+	static const std::set<string> TYPE_KEYS = { "enum", "struct", "class", "union" };
 	static const std::set<string> TAKES_PARENS = { "decltype", "alignas", "explicit", "noexcept", "requires", "__attribute__", "__declspec" };
 	static const std::set<string> CUTS = { "=", "{", "[", "[[", ",", ";", ":" };
 	static const std::set<string> AFTER_PARENS = { ";", "{", ":", "=", "->", "&", "[[", "const", "volatile", "noexcept", "override", "final", "requires" };
@@ -549,6 +548,21 @@ static string process_class(const Source &F, const Class &c, vector<Edit> &edits
 				k = F.next(k);
 			}
 			continue;
+		}
+
+		if (F.is(k, TYPE_KEYS) && (!close_paren || p <= k + 2)) { // ¿solo un tipo, o también un campo? "enum { A } x;", "struct P p;"
+			size_t e = k + 1, body = 0;
+			bool names = false;
+			for (; e < c.end && !F.is(e, ";"); e = F.next(e)) {
+				const size_t after = F.is(e, "{") ? F.next(e) : 0;
+				body = after && (F.ident(after) || F.is(after, "*")) ? after - 1 : body;
+				names = names || (F.ident(e) && !F.is(e, "final") && (F.ident(e - 1) || F.is(e - 1, ">") || F.is(e - 1, "*")));
+			}
+			if (!body && (!names || (F.is(e - 1, "}") && !F.is(e - 2, "{")))) {
+				k = e;
+				continue;
+			}
+			k = std::max(k, body);
 		}
 
 		if (close_paren) {

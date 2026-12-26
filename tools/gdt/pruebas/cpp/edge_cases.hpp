@@ -18,6 +18,13 @@ public:
 	template <class T>
 	void constrained(T t) requires requires(T u) { u + 1; } {}
 	int after_block() { return 3; }
+	static constexpr int X = 1, Y = 2;
+	bool less = 1 < 2, lesser = X < 3, greater = Y > 2; // no es la plantilla X<3, greater = Y>
+	enum Mode { MODE_A, MODE_B };
+	enum Mode mode_field = MODE_B;
+	enum { ANON_A, ANON_B } anonymous = ANON_B;
+	struct { int inner = 6; } nested;
+	class Node *get_self() { return this; }
 };
 
 namespace edge::inline v1 {
@@ -35,4 +42,7 @@ struct Couple {
 class NotANode : public Couple<Node, EdgeCases *> {
 public:
 	std::vector<int> x;
+	template <bool B>
+	struct If {};
+	If<sizeof(int) <= 8> condition;
 };

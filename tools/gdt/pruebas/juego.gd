@@ -54,6 +54,8 @@ func _ready() -> void:
 	for q in ec.get_property_list(): hints[q.name] = q.hint_string
 	ok(hints.volume == "0, 10,or_greater" and hints.picture == "*.png,*.jpg" and hints.team == "Player U,CPU" and hints.has("Números"), "varios textos en un atributo")
 	ok(ec.traced() == 1 and ec.after_traced() == 2 and ec.after_block() == 3 and ec.marked == 4 and _nodo("SpacedBase").x == 5, "atributos de compilador y base con espacios")
+	ok(ec.less and ec.lesser and not ec.greater, "comparaciones que parecen una plantilla")
+	ok(ec.mode_field == 1 and ec.get_self() == ec, "enum Mode x; es un campo, y class Node *f() un metodo")
 	ok(not ClassDB.class_exists("NotANode"), "una plantilla no es de Godot aunque su primer argumento sí")
 	ok(not ClassDB.class_exists("NoEsNodo"), "una clase tuya que se llama como una de Godot")
 	ok(Partida.lista and Partida.puntos == 7, "[[Global]] lista antes que la escena principal")
