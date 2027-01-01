@@ -6,7 +6,7 @@ PARTE=${3:-todas}
 if [ "$PARTE" = todas ]; then for p in errores juego includes analisis; do "$0" "$1" "$2" "$p"; done; exit; fi
 . "$(dirname "$0")/comun.sh"
 GDT=$(ruta "$1"); GODOT=$(ruta "$2"); AQUI=$(cd "$(dirname "$0")" && pwd)
-T=$(ruta "$(mktemp -d)"); trap 'cd /; rm -rf "$T" || true' EXIT
+T=$(temporal); trap 'cd /; rm -rf "$T" || true' EXIT
 cp -r "$AQUI/." "$T"; cd "$T"
 
 if [ "$PARTE" = errores ]; then

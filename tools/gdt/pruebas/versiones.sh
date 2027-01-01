@@ -3,7 +3,7 @@
 set -euo pipefail
 . "$(dirname "$0")/comun.sh"
 GDT=$(ruta "$1"); REPO=$(cd "$(dirname "$0")/../../.." && pwd)
-T=$(ruta "$(mktemp -d)"); trap 'cd /; rm -rf "$T" || true' EXIT
+T=$(temporal); trap 'cd /; rm -rf "$T" || true' EXIT
 export GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p@p GIT_COMMITTER_NAME=p GIT_COMMITTER_EMAIL=p@p
 ok()  { echo "  ✅ $1"; }
 mal() { echo "  ❌ $1"; exit 1; }

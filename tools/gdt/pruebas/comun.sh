@@ -14,3 +14,6 @@ importar() { # Godot 4.7 aborta a veces al cerrarse tras --import («singleton i
 	for _ in 1 2 3; do limite 120 "$GODOT" --headless --path . --import > todo.txt 2>&1 < /dev/null && return; done
 	echo "  ❌ falla la importación"; cat todo.txt; exit 1
 }
+temporal() { # una carpeta para la prueba. En Windows, fuera de %TEMP%: MSBuild no mira si cambia lo que hay ahí
+	if [ -n "$WIN" ]; then ruta "$(mktemp -d -p "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)" gdt-XXXXXX)"; else ruta "$(mktemp -d)"; fi
+}
