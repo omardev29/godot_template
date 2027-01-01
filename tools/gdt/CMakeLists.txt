@@ -48,8 +48,12 @@ else()
     endif()
 endif()
 
+set(PREFIX "")
+if(GDT_TARGET MATCHES "^android")
+    set(PREFIX lib) # Android no admite otro nombre: Godot exporta el APK sin la librería, y solo lo dice en el log
+endif()
 set_target_properties(game PROPERTIES
-    PREFIX "" OUTPUT_NAME game.${GDT_TARGET}.${GDT_BUILD_TYPE}
+    PREFIX "${PREFIX}" OUTPUT_NAME game.${GDT_TARGET}.${GDT_BUILD_TYPE}
     RUNTIME_OUTPUT_DIRECTORY $<1:${BIN_DIR}> LIBRARY_OUTPUT_DIRECTORY $<1:${BIN_DIR}>
     ARCHIVE_OUTPUT_DIRECTORY $<1:${CMAKE_BINARY_DIR}>) # .lib de importación y .a de iOS
 

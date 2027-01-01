@@ -130,6 +130,8 @@ cambia 's|^enabled = true|enabled = true\nfolder = "./cpp/"|' game.toml; "$GDT" 
 [ ! -e gdt/gen/common.hpp ] && ! grep -q -- '-include' cpp/compile_flags.txt || { echo "  ❌ gdt mete algo"; exit 1; }
 echo "  ✅ con ellos sí, y gdt no mete nada"
 
+[ "$(grep -c '^android.*"bin/libgame' gdt/game.gdextension)" = 8 ] || { echo "  ❌ en Android las .so empiezan por lib"; exit 1; }
+
 echo "══ project.cmake ══"
 printf '#if MY_FLAG != 7\n#error falta MY_FLAG\n#endif\n' > cpp/flag.cpp
 if "$GDT" build > salida.txt 2>&1; then echo "  ❌ MY_FLAG no debía existir"; exit 1; fi
