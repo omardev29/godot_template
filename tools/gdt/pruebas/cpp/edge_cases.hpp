@@ -19,7 +19,9 @@ public:
 	void constrained(T t) requires requires(T u) { u + 1; } {}
 	int after_block() { return 3; }
 	static constexpr int X = 1, Y = 2;
+#ifndef _MSC_VER // Visual Studio no la compila
 	bool less = 1 < 2, lesser = X < 3, greater = Y > 2; // no es la plantilla X<3, greater = Y>
+#endif
 	enum Mode { MODE_A, MODE_B };
 	enum Mode mode_field = MODE_B;
 	enum { ANON_A, ANON_B } anonymous = ANON_B;
