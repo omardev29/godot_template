@@ -68,7 +68,7 @@ Error MovieWriter::_write_begin(const Vector2i &p_movie_size, uint32_t p_fps, co
 	return Error(0);
 }
 
-Error MovieWriter::_write_frame(const Ref<Image> &p_frame_image, const void *p_audio_frame_block) {
+Error MovieWriter::_write_frame(const Ref<Image> &p_frame_image, const int32_t *p_audio_frame_block) {
 	return Error(0);
 }
 

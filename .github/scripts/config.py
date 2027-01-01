@@ -49,7 +49,7 @@ ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
 
 DEFAULTS = {
     "game": dict(name="", version=""),
-    "godot": dict(version="4.7-stable"),
+    "godot": dict(version="4.8-stable"),
     "ci": dict(build_image="", export_image=""),
     "build": dict(profile="2d", modules=[], disable_modules=[], gdbuild="", dynamic_classes=[], optimize="speed", lto="full", options={}),
     "export": dict(platforms=["windows", "linux", "web"], upx="linux"),
@@ -132,7 +132,7 @@ def load(project):
             errors.append(f"[ci] {k}: '{v}' no es una imagen de Docker, como 'ghcr.io/usuario/imagen:latest'.")
     # Acaba en nombres de tags, de ficheros y en lineas de comandos.
     if not re.fullmatch(r"\d+\.\d+(\.\d+)?-[a-z0-9]+", cfg["godot"]["version"]):
-        errors.append("[godot] version: tiene que ser un tag de Godot, como '4.7-stable'.")
+        errors.append("[godot] version: tiene que ser un tag de Godot, como '4.8-stable'.")
     if cfg["deploy"]["itch"] and not re.fullmatch(r"[\w-]+/[\w-]+", cfg["deploy"]["itch"]):
         errors.append("[deploy] itch: tiene que ser 'usuario/juego', como en la URL.")
     if cfg["android"]["package"] and not re.fullmatch(r"[a-zA-Z]\w*(\.[a-zA-Z]\w*)+", cfg["android"]["package"]):
@@ -188,7 +188,7 @@ UNUSED_2D = ("betsy csg cvtt fbx gltf godot_physics_3d gridmap jolt_physics ligh
              "mobile_vr mono navigation_3d objectdb_profiler openxr raycast text_server_fb upnp vhacd "
              "webrtc webxr xatlas_unwrap").split()
 UNUSED_3D = "mobile_vr mono objectdb_profiler openxr text_server_fb webxr".split()
-# `tilemap` no existe como modulo en 4.7 (se ignora); en 4.8 TileMapLayer vive ahi.
+# En `tilemap` vive TileMapLayer desde 4.8.
 MINIMAL = "gdscript text_server_fb freetype svg webp godot_physics_2d tilemap".split()
 
 

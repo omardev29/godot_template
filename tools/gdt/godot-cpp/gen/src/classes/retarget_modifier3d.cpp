@@ -52,6 +52,20 @@ Ref<SkeletonProfile> RetargetModifier3D::get_profile() const {
 	return Ref<SkeletonProfile>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<SkeletonProfile>(_gde_method_bind, _owner));
 }
 
+void RetargetModifier3D::set_copy_bone_skin_scale(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RetargetModifier3D::get_class_static(), "set_copy_bone_skin_scale", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool RetargetModifier3D::is_copying_bone_skin_scale() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RetargetModifier3D::get_class_static(), "is_copying_bone_skin_scale", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void RetargetModifier3D::set_use_global_pose(bool p_use_global_pose) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RetargetModifier3D::get_class_static(), "set_use_global_pose", 2586408642);
 	CHECK_METHOD_BIND(_gde_method_bind);

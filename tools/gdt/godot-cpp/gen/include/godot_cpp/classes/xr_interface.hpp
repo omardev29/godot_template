@@ -40,6 +40,7 @@
 #include <godot_cpp/variant/projection.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
@@ -91,6 +92,7 @@ public:
 		XR_VRS_TEXTURE_FORMAT_UNIFIED = 0,
 		XR_VRS_TEXTURE_FORMAT_FRAGMENT_SHADING_RATE = 1,
 		XR_VRS_TEXTURE_FORMAT_FRAGMENT_DENSITY_MAP = 2,
+		XR_VRS_TEXTURE_FORMAT_RASTERIZATION_RATE_MAP = 3,
 	};
 
 	StringName get_name() const;
@@ -116,6 +118,8 @@ public:
 	bool is_passthrough_enabled();
 	bool start_passthrough();
 	void stop_passthrough();
+	TypedArray<Projection> get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_near, double p_far);
+	TypedArray<Transform3D> get_camera_offsets(const StringName &p_tracker_name);
 	Transform3D get_transform_for_view(uint32_t p_view, const Transform3D &p_cam_transform);
 	Projection get_projection_for_view(uint32_t p_view, double p_aspect, double p_near, double p_far);
 	Array get_supported_environment_blend_modes();

@@ -58,6 +58,14 @@ public:
 		ALIGNMENT_MAX = 3,
 	};
 
+	enum SizingMode {
+		TAB_SIZING_FIT_CONTENT = 0,
+		TAB_SIZING_UNIFORM = 1,
+		TAB_SIZING_JUSTIFY = 2,
+		TAB_SIZING_EXPAND = 3,
+		TAB_SIZING_MAX = 4,
+	};
+
 	enum CloseButtonDisplayPolicy {
 		CLOSE_BUTTON_SHOW_NEVER = 0,
 		CLOSE_BUTTON_SHOW_ACTIVE_ONLY = 1,
@@ -97,6 +105,8 @@ public:
 	int32_t get_tab_idx_at_point(const Vector2 &p_point) const;
 	void set_tab_alignment(TabBar::AlignmentMode p_alignment);
 	TabBar::AlignmentMode get_tab_alignment() const;
+	void set_tab_sizing(TabBar::SizingMode p_tab_sizing);
+	TabBar::SizingMode get_tab_sizing() const;
 	void set_clip_tabs(bool p_clip_tabs);
 	bool get_clip_tabs() const;
 	int32_t get_tab_offset() const;
@@ -138,5 +148,6 @@ public:
 } // namespace godot
 
 VARIANT_ENUM_CAST(TabBar::AlignmentMode);
+VARIANT_ENUM_CAST(TabBar::SizingMode);
 VARIANT_ENUM_CAST(TabBar::CloseButtonDisplayPolicy);
 

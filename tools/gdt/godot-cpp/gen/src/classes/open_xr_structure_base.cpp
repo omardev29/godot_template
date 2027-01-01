@@ -38,6 +38,14 @@
 
 namespace godot {
 
+uint64_t OpenXRStructureBase::get_header(uint64_t p_next) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRStructureBase::get_class_static(), "get_header", 3744713108);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	int64_t p_next_encoded;
+	PtrToArg<int64_t>::encode(p_next, &p_next_encoded);
+	return ::godot::internal::_call_native_mb_ret<uint64_t>(_gde_method_bind, _owner, &p_next_encoded);
+}
+
 uint64_t OpenXRStructureBase::get_structure_type() {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRStructureBase::get_class_static(), "get_structure_type", 2455072627);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));

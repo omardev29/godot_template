@@ -25,6 +25,10 @@
 #include <godot_cpp/classes/animation_node_blend_space2d.hpp>
 #include <godot_cpp/classes/animation_node_blend_tree.hpp>
 #include <godot_cpp/classes/animation_node_extension.hpp>
+#include <godot_cpp/classes/animation_node_observer.hpp>
+#include <godot_cpp/classes/animation_node_observer_blend_space.hpp>
+#include <godot_cpp/classes/animation_node_observer_one_shot.hpp>
+#include <godot_cpp/classes/animation_node_observer_transition.hpp>
 #include <godot_cpp/classes/animation_node_one_shot.hpp>
 #include <godot_cpp/classes/animation_node_output.hpp>
 #include <godot_cpp/classes/animation_node_state_machine.hpp>
@@ -113,6 +117,7 @@
 #include <godot_cpp/classes/bone_attachment3d.hpp>
 #include <godot_cpp/classes/bone_constraint3d.hpp>
 #include <godot_cpp/classes/bone_map.hpp>
+#include <godot_cpp/classes/bone_space_adjuster3d.hpp>
 #include <godot_cpp/classes/bone_twist_disperser3d.hpp>
 #include <godot_cpp/classes/box_container.hpp>
 #include <godot_cpp/classes/box_mesh.hpp>
@@ -290,6 +295,8 @@
 #include <godot_cpp/classes/font_file.hpp>
 #include <godot_cpp/classes/font_variation.hpp>
 #include <godot_cpp/classes/framebuffer_cache_rd.hpp>
+#include <godot_cpp/classes/fuzzy_search.hpp>
+#include <godot_cpp/classes/fuzzy_search_match.hpp>
 #include <godot_cpp/classes/gd_extension.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
 #include <godot_cpp/classes/gd_script.hpp>
@@ -417,6 +424,7 @@
 #include <godot_cpp/classes/lightmapper_rd.hpp>
 #include <godot_cpp/classes/limit_angular_velocity_modifier3d.hpp>
 #include <godot_cpp/classes/line2d.hpp>
+#include <godot_cpp/classes/line_base3d.hpp>
 #include <godot_cpp/classes/line_edit.hpp>
 #include <godot_cpp/classes/link_button.hpp>
 #include <godot_cpp/classes/logger.hpp>
@@ -506,6 +514,7 @@
 #include <godot_cpp/classes/open_xr_dpad_binding_modifier.hpp>
 #include <godot_cpp/classes/open_xr_extension_wrapper.hpp>
 #include <godot_cpp/classes/open_xr_extension_wrapper_extension.hpp>
+#include <godot_cpp/classes/open_xr_foveated_inset_viewport.hpp>
 #include <godot_cpp/classes/open_xr_frame_synthesis_extension.hpp>
 #include <godot_cpp/classes/open_xr_future_extension.hpp>
 #include <godot_cpp/classes/open_xr_future_result.hpp>
@@ -542,6 +551,9 @@
 #include <godot_cpp/classes/open_xr_spatial_component_plane_alignment_list.hpp>
 #include <godot_cpp/classes/open_xr_spatial_component_plane_semantic_label_list.hpp>
 #include <godot_cpp/classes/open_xr_spatial_component_polygon2d_list.hpp>
+#include <godot_cpp/classes/open_xr_spatial_container_extension.hpp>
+#include <godot_cpp/classes/open_xr_spatial_container_self_rendering_extension.hpp>
+#include <godot_cpp/classes/open_xr_spatial_container_state.hpp>
 #include <godot_cpp/classes/open_xr_spatial_context_persistence_config.hpp>
 #include <godot_cpp/classes/open_xr_spatial_entity_extension.hpp>
 #include <godot_cpp/classes/open_xr_spatial_entity_tracker.hpp>
@@ -584,6 +596,10 @@
 #include <godot_cpp/classes/physical_sky_material.hpp>
 #include <godot_cpp/classes/physics_body2d.hpp>
 #include <godot_cpp/classes/physics_body3d.hpp>
+#include <godot_cpp/classes/physics_cast_motion_result2d.hpp>
+#include <godot_cpp/classes/physics_cast_motion_result3d.hpp>
+#include <godot_cpp/classes/physics_collide_shape_result2d.hpp>
+#include <godot_cpp/classes/physics_collide_shape_result3d.hpp>
 #include <godot_cpp/classes/physics_direct_body_state2d.hpp>
 #include <godot_cpp/classes/physics_direct_body_state2d_extension.hpp>
 #include <godot_cpp/classes/physics_direct_body_state3d.hpp>
@@ -592,6 +608,14 @@
 #include <godot_cpp/classes/physics_direct_space_state2d_extension.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d_extension.hpp>
+#include <godot_cpp/classes/physics_get_rest_info_result2d.hpp>
+#include <godot_cpp/classes/physics_get_rest_info_result3d.hpp>
+#include <godot_cpp/classes/physics_intersect_point_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_point_result3d.hpp>
+#include <godot_cpp/classes/physics_intersect_ray_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_ray_result3d.hpp>
+#include <godot_cpp/classes/physics_intersect_shape_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_shape_result3d.hpp>
 #include <godot_cpp/classes/physics_material.hpp>
 #include <godot_cpp/classes/physics_point_query_parameters2d.hpp>
 #include <godot_cpp/classes/physics_point_query_parameters3d.hpp>
@@ -698,6 +722,7 @@
 #include <godot_cpp/classes/resource_importer_ogg_vorbis.hpp>
 #include <godot_cpp/classes/resource_importer_scene.hpp>
 #include <godot_cpp/classes/resource_importer_shader_file.hpp>
+#include <godot_cpp/classes/resource_importer_streamed_texture.hpp>
 #include <godot_cpp/classes/resource_importer_svg.hpp>
 #include <godot_cpp/classes/resource_importer_texture.hpp>
 #include <godot_cpp/classes/resource_importer_texture_atlas.hpp>
@@ -714,6 +739,7 @@
 #include <godot_cpp/classes/rigid_body3d.hpp>
 #include <godot_cpp/classes/root_motion_view.hpp>
 #include <godot_cpp/classes/scene_multiplayer.hpp>
+#include <godot_cpp/classes/scene_paint2d_editor.hpp>
 #include <godot_cpp/classes/scene_replication_config.hpp>
 #include <godot_cpp/classes/scene_state.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
@@ -794,6 +820,7 @@
 #include <godot_cpp/classes/stream_peer_tcp.hpp>
 #include <godot_cpp/classes/stream_peer_tls.hpp>
 #include <godot_cpp/classes/stream_peer_uds.hpp>
+#include <godot_cpp/classes/streamed_texture2d.hpp>
 #include <godot_cpp/classes/style_box.hpp>
 #include <godot_cpp/classes/style_box_empty.hpp>
 #include <godot_cpp/classes/style_box_flat.hpp>
@@ -831,6 +858,7 @@
 #include <godot_cpp/classes/texture_layered_rd.hpp>
 #include <godot_cpp/classes/texture_progress_bar.hpp>
 #include <godot_cpp/classes/texture_rect.hpp>
+#include <godot_cpp/classes/texture_streaming.hpp>
 #include <godot_cpp/classes/theme.hpp>
 #include <godot_cpp/classes/theme_db.hpp>
 #include <godot_cpp/classes/thread.hpp>
@@ -847,6 +875,7 @@
 #include <godot_cpp/classes/tls_options.hpp>
 #include <godot_cpp/classes/torus_mesh.hpp>
 #include <godot_cpp/classes/touch_screen_button.hpp>
+#include <godot_cpp/classes/trail3d.hpp>
 #include <godot_cpp/classes/translation.hpp>
 #include <godot_cpp/classes/translation_domain.hpp>
 #include <godot_cpp/classes/translation_server.hpp>
@@ -884,6 +913,7 @@
 #include <godot_cpp/classes/visible_on_screen_notifier3d.hpp>
 #include <godot_cpp/classes/visual_instance3d.hpp>
 #include <godot_cpp/classes/visual_shader.hpp>
+#include <godot_cpp/classes/visual_shader_group.hpp>
 #include <godot_cpp/classes/visual_shader_node.hpp>
 #include <godot_cpp/classes/visual_shader_node_billboard.hpp>
 #include <godot_cpp/classes/visual_shader_node_boolean_constant.hpp>
@@ -914,7 +944,10 @@
 #include <godot_cpp/classes/visual_shader_node_frame.hpp>
 #include <godot_cpp/classes/visual_shader_node_fresnel.hpp>
 #include <godot_cpp/classes/visual_shader_node_global_expression.hpp>
+#include <godot_cpp/classes/visual_shader_node_group.hpp>
 #include <godot_cpp/classes/visual_shader_node_group_base.hpp>
+#include <godot_cpp/classes/visual_shader_node_group_input.hpp>
+#include <godot_cpp/classes/visual_shader_node_group_output.hpp>
 #include <godot_cpp/classes/visual_shader_node_if.hpp>
 #include <godot_cpp/classes/visual_shader_node_input.hpp>
 #include <godot_cpp/classes/visual_shader_node_int_constant.hpp>

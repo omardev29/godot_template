@@ -78,4 +78,24 @@ void OpenXRSpatialMarkerTrackingCapability::do_entity_update(const RID &p_spatia
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_spatial_context, &p_component_data, (p_next_snapshot_create != nullptr ? &p_next_snapshot_create->_owner : nullptr), (p_next_snapshot_query != nullptr ? &p_next_snapshot_query->_owner : nullptr));
 }
 
+OpenXRSpatialEntityExtension::TrackingState OpenXRSpatialMarkerTrackingCapability::get_built_in_tracking_state() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialMarkerTrackingCapability::get_class_static(), "get_built_in_tracking_state", 434811308);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (OpenXRSpatialEntityExtension::TrackingState(0)));
+	return (OpenXRSpatialEntityExtension::TrackingState)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
+bool OpenXRSpatialMarkerTrackingCapability::start_built_in_tracking(BitField<OpenXRSpatialMarkerTrackingCapability::MarkerTypeFlags> p_marker_types) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialMarkerTrackingCapability::get_class_static(), "start_built_in_tracking", 4090240782);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_marker_types);
+}
+
+void OpenXRSpatialMarkerTrackingCapability::stop_built_in_tracking(bool p_clear_trackers) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialMarkerTrackingCapability::get_class_static(), "stop_built_in_tracking", 3216645846);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_clear_trackers_encoded;
+	PtrToArg<bool>::encode(p_clear_trackers, &p_clear_trackers_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_clear_trackers_encoded);
+}
+
 } // namespace godot

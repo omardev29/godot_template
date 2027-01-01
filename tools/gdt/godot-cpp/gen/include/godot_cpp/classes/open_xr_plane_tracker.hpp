@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/open_xr_spatial_entity_tracker.hpp>
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector2.hpp>
@@ -47,7 +48,6 @@
 namespace godot {
 
 class Mesh;
-class PackedVector2Array;
 class Shape3D;
 
 class OpenXRPlaneTracker : public OpenXRSpatialEntityTracker {
@@ -63,6 +63,8 @@ public:
 	void set_mesh_data(const Transform3D &p_origin, const PackedVector2Array &p_vertices, const PackedInt32Array &p_indices = PackedInt32Array());
 	void clear_mesh_data();
 	Transform3D get_mesh_offset() const;
+	PackedVector2Array get_vertices() const;
+	PackedInt32Array get_indices() const;
 	Ref<Mesh> get_mesh();
 	Ref<Shape3D> get_shape(float p_thickness = 0.01);
 

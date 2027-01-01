@@ -303,10 +303,10 @@ int64_t Array::find(const Variant &p_what, int64_t p_from) const {
 	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_find, (GDExtensionTypePtr)&opaque, &p_what, &p_from_encoded);
 }
 
-int64_t Array::find_custom(const Callable &p_method, int64_t p_from) const {
+int64_t Array::find_custom(const Callable &p_callable, int64_t p_from) const {
 	int64_t p_from_encoded;
 	PtrToArg<int64_t>::encode(p_from, &p_from_encoded);
-	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_find_custom, (GDExtensionTypePtr)&opaque, &p_method, &p_from_encoded);
+	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_find_custom, (GDExtensionTypePtr)&opaque, &p_callable, &p_from_encoded);
 }
 
 int64_t Array::rfind(const Variant &p_what, int64_t p_from) const {
@@ -315,10 +315,10 @@ int64_t Array::rfind(const Variant &p_what, int64_t p_from) const {
 	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_rfind, (GDExtensionTypePtr)&opaque, &p_what, &p_from_encoded);
 }
 
-int64_t Array::rfind_custom(const Callable &p_method, int64_t p_from) const {
+int64_t Array::rfind_custom(const Callable &p_callable, int64_t p_from) const {
 	int64_t p_from_encoded;
 	PtrToArg<int64_t>::encode(p_from, &p_from_encoded);
-	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_rfind_custom, (GDExtensionTypePtr)&opaque, &p_method, &p_from_encoded);
+	return ::godot::internal::_call_builtin_method_ptr_ret<int64_t>(_method_bindings.method_rfind_custom, (GDExtensionTypePtr)&opaque, &p_callable, &p_from_encoded);
 }
 
 int64_t Array::count(const Variant &p_value) const {
@@ -395,24 +395,24 @@ Array Array::slice(int64_t p_begin, int64_t p_end, int64_t p_step, bool p_deep) 
 	return ::godot::internal::_call_builtin_method_ptr_ret<Array>(_method_bindings.method_slice, (GDExtensionTypePtr)&opaque, &p_begin_encoded, &p_end_encoded, &p_step_encoded, &p_deep_encoded);
 }
 
-Array Array::filter(const Callable &p_method) const {
-	return ::godot::internal::_call_builtin_method_ptr_ret<Array>(_method_bindings.method_filter, (GDExtensionTypePtr)&opaque, &p_method);
+Array Array::filter(const Callable &p_callable) const {
+	return ::godot::internal::_call_builtin_method_ptr_ret<Array>(_method_bindings.method_filter, (GDExtensionTypePtr)&opaque, &p_callable);
 }
 
-Array Array::map(const Callable &p_method) const {
-	return ::godot::internal::_call_builtin_method_ptr_ret<Array>(_method_bindings.method_map, (GDExtensionTypePtr)&opaque, &p_method);
+Array Array::map(const Callable &p_callable) const {
+	return ::godot::internal::_call_builtin_method_ptr_ret<Array>(_method_bindings.method_map, (GDExtensionTypePtr)&opaque, &p_callable);
 }
 
-Variant Array::reduce(const Callable &p_method, const Variant &p_accum) const {
-	return ::godot::internal::_call_builtin_method_ptr_ret<Variant>(_method_bindings.method_reduce, (GDExtensionTypePtr)&opaque, &p_method, &p_accum);
+Variant Array::reduce(const Callable &p_callable, const Variant &p_accum) const {
+	return ::godot::internal::_call_builtin_method_ptr_ret<Variant>(_method_bindings.method_reduce, (GDExtensionTypePtr)&opaque, &p_callable, &p_accum);
 }
 
-bool Array::any(const Callable &p_method) const {
-	return ::godot::internal::_call_builtin_method_ptr_ret<int8_t>(_method_bindings.method_any, (GDExtensionTypePtr)&opaque, &p_method);
+bool Array::any(const Callable &p_callable) const {
+	return ::godot::internal::_call_builtin_method_ptr_ret<int8_t>(_method_bindings.method_any, (GDExtensionTypePtr)&opaque, &p_callable);
 }
 
-bool Array::all(const Callable &p_method) const {
-	return ::godot::internal::_call_builtin_method_ptr_ret<int8_t>(_method_bindings.method_all, (GDExtensionTypePtr)&opaque, &p_method);
+bool Array::all(const Callable &p_callable) const {
+	return ::godot::internal::_call_builtin_method_ptr_ret<int8_t>(_method_bindings.method_all, (GDExtensionTypePtr)&opaque, &p_callable);
 }
 
 Variant Array::max() const {

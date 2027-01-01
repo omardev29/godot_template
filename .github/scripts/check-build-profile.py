@@ -262,7 +262,7 @@ def check_renderers(profile, project_root, custom_py):
     # un unico valor y el comentario dice "hack until we have WebGPU support".
     web = pedidos.get("web")
     if web and web != "gl_compatibility":
-        print(f"::error::rendering_method.web='{web}' es imposible: Godot 4.7 limita web a")
+        print(f"::error::rendering_method.web='{web}' es imposible: Godot 4.8 limita web a")
         print("::error::gl_compatibility (main/main.cpp:2644, enum con un solo valor).")
         fail = 1
 

@@ -96,8 +96,10 @@ public:
 	Vector3 get_bone_pose_position(int32_t p_bone_idx) const;
 	Quaternion get_bone_pose_rotation(int32_t p_bone_idx) const;
 	Vector3 get_bone_pose_scale(int32_t p_bone_idx) const;
-	void reset_bone_pose(int32_t p_bone_idx);
-	void reset_bone_poses();
+	void set_bone_skin_scale(int32_t p_bone_idx, const Vector3 &p_skin_scale);
+	Vector3 get_bone_skin_scale(int32_t p_bone_idx) const;
+	void reset_bone_pose(int32_t p_bone_idx, bool p_reset_bone_skin_scale = false);
+	void reset_bone_poses(bool p_reset_bone_skin_scale = false);
 	bool is_bone_enabled(int32_t p_bone_idx) const;
 	void set_bone_enabled(int32_t p_bone_idx, bool p_enabled = true);
 	Transform3D get_bone_global_pose(int32_t p_bone_idx) const;

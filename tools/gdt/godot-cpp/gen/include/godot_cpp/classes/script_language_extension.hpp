@@ -111,6 +111,7 @@ public:
 	virtual String _validate_path(const String &p_path) const;
 	virtual Object *_create_script() const;
 	virtual bool _has_named_classes() const;
+	virtual PackedStringArray _get_recognized_extensions() const;
 	virtual bool _supports_builtin_mode() const;
 	virtual bool _supports_documentation() const;
 	virtual bool _can_inherit_from_file() const;
@@ -142,7 +143,6 @@ public:
 	virtual void _reload_all_scripts();
 	virtual void _reload_scripts(const Array &p_scripts, bool p_soft_reload);
 	virtual void _reload_tool_script(const Ref<Script> &p_script, bool p_soft_reload);
-	virtual PackedStringArray _get_recognized_extensions() const;
 	virtual TypedArray<Dictionary> _get_public_functions() const;
 	virtual Dictionary _get_public_constants() const;
 	virtual TypedArray<Dictionary> _get_public_annotations() const;
@@ -209,6 +209,9 @@ protected:
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_has_named_classes), decltype(&T::_has_named_classes)>) {
 			BIND_VIRTUAL_METHOD(T, _has_named_classes, 36873697);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_get_recognized_extensions), decltype(&T::_get_recognized_extensions)>) {
+			BIND_VIRTUAL_METHOD(T, _get_recognized_extensions, 1139954409);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_supports_builtin_mode), decltype(&T::_supports_builtin_mode)>) {
 			BIND_VIRTUAL_METHOD(T, _supports_builtin_mode, 36873697);
@@ -302,9 +305,6 @@ protected:
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_reload_tool_script), decltype(&T::_reload_tool_script)>) {
 			BIND_VIRTUAL_METHOD(T, _reload_tool_script, 1957307671);
-		}
-		if constexpr (!std::is_same_v<decltype(&B::_get_recognized_extensions), decltype(&T::_get_recognized_extensions)>) {
-			BIND_VIRTUAL_METHOD(T, _get_recognized_extensions, 1139954409);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_get_public_functions), decltype(&T::_get_public_functions)>) {
 			BIND_VIRTUAL_METHOD(T, _get_public_functions, 3995934104);

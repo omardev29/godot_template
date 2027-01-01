@@ -97,4 +97,16 @@ EditorInspector *EditorInspector::create_default_inspector(LineEdit *p_filter_li
 	return ::godot::internal::_call_native_mb_ret_obj<EditorInspector>(_gde_method_bind, nullptr, (p_filter_line_edit != nullptr ? &p_filter_line_edit->_owner : nullptr));
 }
 
+void EditorInspector::set_property_clipboard(const Variant &p_value) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInspector::get_class_static(), "set_property_clipboard", 1114965689);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, nullptr, &p_value);
+}
+
+Variant EditorInspector::get_property_clipboard() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInspector::get_class_static(), "get_property_clipboard", 1460262497);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Variant()));
+	return ::godot::internal::_call_native_mb_ret<Variant>(_gde_method_bind, nullptr);
+}
+
 } // namespace godot

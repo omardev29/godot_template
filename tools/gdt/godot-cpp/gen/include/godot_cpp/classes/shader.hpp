@@ -65,6 +65,7 @@ public:
 	void set_default_texture_parameter(const StringName &p_name, const Ref<Texture> &p_texture, int32_t p_index = 0);
 	Ref<Texture> get_default_texture_parameter(const StringName &p_name, int32_t p_index = 0) const;
 	Array get_shader_uniform_list(bool p_get_groups = false);
+	void set_include_path(const String &p_path);
 	void inspect_native_shader_code();
 
 protected:

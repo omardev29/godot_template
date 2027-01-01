@@ -29,7 +29,7 @@ documentar: es poder responder a dos preguntas concretas sin investigar desde ce
 
 **Ninguna de las 3 sin fijar está en el camino caliente** (`export.yml` + `tests.yml`). Todas
 viven en `build_templates.yml`, que se ejecuta **una vez por versión de Godot** — o sea casi
-nunca, con 4.7 congelado.
+nunca, con 4.8 congelado.
 
 ---
 
@@ -81,10 +81,10 @@ y luego falla con un mensaje explícito.
 | Vulkan SDK (macOS) | `1.4.357.0` | `build_templates.yml` | LunarG |
 | LLVM (Windows) | `22.1.8` | `build_templates.yml` | GitHub Releases |
 | SCons | `4.10.1` | macOS, Windows, iOS | PyPI |
-| emsdk | `4.0.11` | Web | (en la imagen de build) |
+| emsdk | `6.0.12` | Web | (en la imagen de build) |
 | butler | `15.24.0` | `deploy.yml` | broth.itch.zone |
-| Godot | `4.7-stable` | `game.toml` | `godotengine/godot-builds`, con su SHA-512 |
-| godot-cpp | `7d69bf2`, generado para 4.7 | `tools/gdt/godot-cpp` | copiado en el repo |
+| Godot | `4.8-stable` | `game.toml` | `godotengine/godot-builds`, con su SHA-512 |
+| godot-cpp | `7d69bf2`, generado para 4.8 | `tools/gdt/godot-cpp` | copiado en el repo |
 
 **El Vulkan SDK merece una nota.** El script `install_vulkan_sdk_macos.sh` que trae Godot pide
 **`latest`** a LunarG. Era el único paso del pipeline que podía romperse de un día para otro
@@ -139,11 +139,11 @@ node16: ~12-15 meses desde el fin de vida upstream, que fue abril de 2026).
 
 - **Síntoma**: *"the requested runner image is deprecated"* y luego fallo duro.
 - **Arreglo**: cambiar `macos-15` por la nueva en 5 sitios. Y comprobar que el Xcode de esa
-  imagen sigue aceptando el proyecto que genera Godot 4.7 (ver §7).
+  imagen sigue aceptando el proyecto que genera Godot 4.8 (ver §7).
 
 ### 🟡 Agosto 2027 — Google Play API 37
 
-Play exige API 36 desde agosto de 2026 y Godot 4.7 **ya trae `targetSdk: 36`**. La siguiente
+Play exige API 36 desde agosto de 2026 y Godot 4.8 **ya trae `targetSdk: 36`**. La siguiente
 subida es la que muerde.
 
 - **Arreglo**: como el AAB usa `use_gradle_build=true`, basta con poner
@@ -171,7 +171,7 @@ Lo que caduca no es el juego: es **la infraestructura que lo construye**.
 | Próximo límite | **agosto 2027**, API 37 |
 
 **Se estira barato** mientras uses el AAB: `target_sdk` en el preset y listo. El límite real
-llegará el día que Google exija un `compileSdk` que el `android_source.zip` de Godot 4.7 no
+llegará el día que Google exija un `compileSdk` que el `android_source.zip` de Godot 4.8 no
 soporte — ahí sí habría que subir de motor. Estimación: **2028-2029**.
 
 ### iOS — el que no depende de nosotros
@@ -181,7 +181,7 @@ aislado de esa fecha** porque exporta un **proyecto Xcode sin firmar**: el SDK l
 Xcode al compilar, no Godot.
 
 El riesgo real es **fricción progresiva**: con los años, Xcode dejará de aceptar sin quejas el
-proyecto que genera Godot 4.7. No es un muro con fecha, es un desgaste. Estimación:
+proyecto que genera Godot 4.8. No es un muro con fecha, es un desgaste. Estimación:
 **2-4 años**.
 
 **Qué hacer cuando pase**: si Xcode se queja del proyecto generado, la salida no es parchear

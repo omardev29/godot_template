@@ -62,6 +62,12 @@ echo "══ El juego, sin editor ══"
 limite 60 "$GODOT" --headless --path . 2>&1 </dev/null | tee salida.txt | grep -aE '✅|❌|OK|FALLO|^ERROR|SCRIPT|leaked' || true
 grep -q 'GDT EN JUEGO: OK' salida.txt || { echo "  ❌ el juego no ha terminado bien"; cat salida.txt; exit 1; }
 if grep -qE '^ERROR|leaked' salida.txt; then echo "  ❌ errores al ejecutar o al cerrar"; exit 1; fi
+# En Windows no se sabe si un método es virtual, así que no avisa.
+if [ -z "$WIN" ]; then
+	[ "$(grep -c 'has the name of an inherited' salida.txt)" = 1 ] && grep -q 'Puppy::kind() has the name of an inherited method' salida.txt \
+		|| { echo "  ❌ solo tenía que avisar de Puppy::kind()"; cat salida.txt; exit 1; }
+	echo "  ✅ avisa del método repetido que no es virtual, y solo de ese"
+fi
 
 echo "══ Recompilar solo lo que toca ══"
 "$GDT" build > /dev/null

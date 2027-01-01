@@ -293,6 +293,8 @@ public:
 	bool is_caret_after_selection_origin(int32_t p_caret_index = 0) const;
 	void deselect(int32_t p_caret_index = -1);
 	void delete_selection(int32_t p_caret_index = -1);
+	void set_selection_handle_enabled(bool p_enable);
+	bool is_selection_handle_enabled() const;
 	void set_line_wrapping_mode(TextEdit::LineWrappingMode p_mode);
 	TextEdit::LineWrappingMode get_line_wrapping_mode() const;
 	void set_autowrap_mode(TextServer::AutowrapMode p_autowrap_mode);

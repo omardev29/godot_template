@@ -41,6 +41,7 @@
 
 namespace godot {
 
+class AudioStream;
 class Font;
 class StyleBox;
 class Texture2D;
@@ -66,6 +67,8 @@ public:
 	Ref<Texture2D> get_fallback_icon();
 	void set_fallback_stylebox(const Ref<StyleBox> &p_stylebox);
 	Ref<StyleBox> get_fallback_stylebox();
+	void set_fallback_sound(const Ref<AudioStream> &p_audio);
+	Ref<AudioStream> get_fallback_sound();
 
 protected:
 	template <typename T, typename B>

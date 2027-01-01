@@ -39,6 +39,7 @@
 #include <godot_cpp/variant/basis.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/plane.hpp>
+#include <godot_cpp/variant/projection.hpp>
 #include <godot_cpp/variant/rect2i.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
@@ -226,6 +227,12 @@ RID RenderingServer::texture_drawable_get_default_material() const {
 
 void RenderingServer::texture_replace(const RID &p_texture, const RID &p_by_texture) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "texture_replace", 395945892);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_texture, &p_by_texture);
+}
+
+void RenderingServer::texture_replace_compatible(const RID &p_texture, const RID &p_by_texture) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "texture_replace_compatible", 395945892);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_texture, &p_by_texture);
 }
@@ -596,6 +603,38 @@ void RenderingServer::mesh_surface_update_index_region(const RID &p_mesh, int32_
 	int64_t p_offset_encoded;
 	PtrToArg<int64_t>::encode(p_offset, &p_offset_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_mesh, &p_surface_encoded, &p_offset_encoded, &p_data);
+}
+
+RID RenderingServer::mesh_surface_get_vertex_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "mesh_surface_get_vertex_buffer_rd_rid", 1066463050);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
+	int64_t p_surface_encoded;
+	PtrToArg<int64_t>::encode(p_surface, &p_surface_encoded);
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, &p_mesh, &p_surface_encoded);
+}
+
+RID RenderingServer::mesh_surface_get_attribute_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "mesh_surface_get_attribute_buffer_rd_rid", 1066463050);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
+	int64_t p_surface_encoded;
+	PtrToArg<int64_t>::encode(p_surface, &p_surface_encoded);
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, &p_mesh, &p_surface_encoded);
+}
+
+RID RenderingServer::mesh_surface_get_skin_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "mesh_surface_get_skin_buffer_rd_rid", 1066463050);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
+	int64_t p_surface_encoded;
+	PtrToArg<int64_t>::encode(p_surface, &p_surface_encoded);
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, &p_mesh, &p_surface_encoded);
+}
+
+RID RenderingServer::mesh_surface_get_index_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "mesh_surface_get_index_buffer_rd_rid", 1066463050);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
+	int64_t p_surface_encoded;
+	PtrToArg<int64_t>::encode(p_surface, &p_surface_encoded);
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, &p_mesh, &p_surface_encoded);
 }
 
 void RenderingServer::mesh_set_shadow_mesh(const RID &p_mesh, const RID &p_shadow_mesh) {
@@ -974,6 +1013,14 @@ void RenderingServer::light_set_max_sdfgi_cascade(const RID &p_light, uint32_t p
 	int64_t p_cascade_encoded;
 	PtrToArg<int64_t>::encode(p_cascade, &p_cascade_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_light, &p_cascade_encoded);
+}
+
+void RenderingServer::light_set_allow_contact_shadows(const RID &p_light, bool p_enable) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "light_set_allow_contact_shadows", 1265174801);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enable_encoded;
+	PtrToArg<bool>::encode(p_enable, &p_enable_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_light, &p_enable_encoded);
 }
 
 void RenderingServer::light_omni_set_shadow_mode(const RID &p_light, RenderingServer::LightOmniShadowMode p_mode) {
@@ -1942,6 +1989,12 @@ void RenderingServer::camera_set_frustum(const RID &p_camera, float p_size, cons
 	double p_z_far_encoded;
 	PtrToArg<double>::encode(p_z_far, &p_z_far_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_camera, &p_size_encoded, &p_offset, &p_z_near_encoded, &p_z_far_encoded);
+}
+
+void RenderingServer::camera_set_xr_projections(const RID &p_camera, const TypedArray<Projection> &p_projections, const TypedArray<Transform3D> &p_offsets) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingServer::get_class_static(), "camera_set_xr_projections", 1352140595);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_camera, &p_projections, &p_offsets);
 }
 
 void RenderingServer::camera_set_transform(const RID &p_camera, const Transform3D &p_transform) {

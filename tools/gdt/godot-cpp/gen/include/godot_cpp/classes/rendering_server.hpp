@@ -66,6 +66,7 @@ namespace godot {
 struct Basis;
 class Callable;
 struct Plane;
+struct Projection;
 struct Rect2i;
 struct Vector2;
 struct Vector2i;
@@ -172,6 +173,7 @@ public:
 		ARRAY_FLAG_USE_8_BONE_WEIGHTS = 134217728,
 		ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY = 268435456,
 		ARRAY_FLAG_COMPRESS_ATTRIBUTES = 536870912,
+		ARRAY_FLAG_USE_STORAGE_BUFFER = 1073741824,
 		ARRAY_FLAG_FORMAT_VERSION_BASE = 35,
 		ARRAY_FLAG_FORMAT_VERSION_SHIFT = 35,
 		ARRAY_FLAG_FORMAT_VERSION_1 = 0,
@@ -242,7 +244,8 @@ public:
 		LIGHT_PARAM_SHADOW_BLUR = 18,
 		LIGHT_PARAM_TRANSMITTANCE_BIAS = 19,
 		LIGHT_PARAM_INTENSITY = 20,
-		LIGHT_PARAM_MAX = 21,
+		LIGHT_PARAM_CONTACT_SHADOW_BLUR = 21,
+		LIGHT_PARAM_MAX = 22,
 	};
 
 	enum LightBakeMode {
@@ -872,6 +875,7 @@ public:
 	void texture_drawable_generate_mipmaps(const RID &p_texture);
 	RID texture_drawable_get_default_material() const;
 	void texture_replace(const RID &p_texture, const RID &p_by_texture);
+	void texture_replace_compatible(const RID &p_texture, const RID &p_by_texture);
 	void texture_set_size_override(const RID &p_texture, int32_t p_width, int32_t p_height);
 	void texture_set_path(const RID &p_texture, const String &p_path);
 	String texture_get_path(const RID &p_texture) const;
@@ -922,6 +926,10 @@ public:
 	void mesh_surface_update_attribute_region(const RID &p_mesh, int32_t p_surface, int32_t p_offset, const PackedByteArray &p_data);
 	void mesh_surface_update_skin_region(const RID &p_mesh, int32_t p_surface, int32_t p_offset, const PackedByteArray &p_data);
 	void mesh_surface_update_index_region(const RID &p_mesh, int32_t p_surface, int32_t p_offset, const PackedByteArray &p_data);
+	RID mesh_surface_get_vertex_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const;
+	RID mesh_surface_get_attribute_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const;
+	RID mesh_surface_get_skin_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const;
+	RID mesh_surface_get_index_buffer_rd_rid(const RID &p_mesh, int32_t p_surface) const;
 	void mesh_set_shadow_mesh(const RID &p_mesh, const RID &p_shadow_mesh);
 	RID multimesh_create();
 	void multimesh_allocate_data(const RID &p_multimesh, int32_t p_instances, RenderingServer::MultimeshTransformFormat p_transform_format, bool p_color_format = false, bool p_custom_data_format = false, bool p_use_indirect = false);
@@ -973,6 +981,7 @@ public:
 	void light_set_shadow_caster_mask(const RID &p_light, uint32_t p_mask);
 	void light_set_bake_mode(const RID &p_light, RenderingServer::LightBakeMode p_bake_mode);
 	void light_set_max_sdfgi_cascade(const RID &p_light, uint32_t p_cascade);
+	void light_set_allow_contact_shadows(const RID &p_light, bool p_enable);
 	void light_omni_set_shadow_mode(const RID &p_light, RenderingServer::LightOmniShadowMode p_mode);
 	void light_directional_set_shadow_mode(const RID &p_light, RenderingServer::LightDirectionalShadowMode p_mode);
 	void light_directional_set_blend_splits(const RID &p_light, bool p_enable);
@@ -1103,6 +1112,7 @@ public:
 	void camera_set_perspective(const RID &p_camera, float p_fovy_degrees, float p_z_near, float p_z_far);
 	void camera_set_orthogonal(const RID &p_camera, float p_size, float p_z_near, float p_z_far);
 	void camera_set_frustum(const RID &p_camera, float p_size, const Vector2 &p_offset, float p_z_near, float p_z_far);
+	void camera_set_xr_projections(const RID &p_camera, const TypedArray<Projection> &p_projections, const TypedArray<Transform3D> &p_offsets = {});
 	void camera_set_transform(const RID &p_camera, const Transform3D &p_transform);
 	void camera_set_cull_mask(const RID &p_camera, uint32_t p_layers);
 	void camera_set_environment(const RID &p_camera, const RID &p_env);

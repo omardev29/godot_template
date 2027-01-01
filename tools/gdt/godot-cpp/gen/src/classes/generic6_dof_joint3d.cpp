@@ -146,4 +146,28 @@ bool Generic6DOFJoint3D::get_flag_z(Generic6DOFJoint3D::Flag p_flag) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_flag_encoded);
 }
 
+void Generic6DOFJoint3D::set_angular_target_rotation(const Quaternion &p_target_rotation) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Generic6DOFJoint3D::get_class_static(), "set_angular_target_rotation", 1727505552);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_target_rotation);
+}
+
+Quaternion Generic6DOFJoint3D::get_angular_target_rotation() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Generic6DOFJoint3D::get_class_static(), "get_angular_target_rotation", 1222331677);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Quaternion()));
+	return ::godot::internal::_call_native_mb_ret<Quaternion>(_gde_method_bind, _owner);
+}
+
+bool Generic6DOFJoint3D::has_target_rotation() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Generic6DOFJoint3D::get_class_static(), "has_target_rotation", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
+void Generic6DOFJoint3D::clear_angular_target_rotation() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Generic6DOFJoint3D::get_class_static(), "clear_angular_target_rotation", 3218959716);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
+}
+
 } // namespace godot

@@ -198,20 +198,6 @@ void FileDialog::set_current_path(const String &p_path) {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_path);
 }
 
-void FileDialog::set_mode_overrides_title(bool p_override) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "set_mode_overrides_title", 2586408642);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	int8_t p_override_encoded;
-	PtrToArg<bool>::encode(p_override, &p_override_encoded);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_override_encoded);
-}
-
-bool FileDialog::is_mode_overriding_title() const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "is_mode_overriding_title", 36873697);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
-	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
-}
-
 void FileDialog::set_file_mode(FileDialog::FileMode p_mode) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "set_file_mode", 3654936397);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -376,6 +362,20 @@ void FileDialog::invalidate() {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "invalidate", 3218959716);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
+}
+
+void FileDialog::set_mode_overrides_title(bool p_override) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "set_mode_overrides_title", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_override_encoded;
+	PtrToArg<bool>::encode(p_override, &p_override_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_override_encoded);
+}
+
+bool FileDialog::is_mode_overriding_title() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FileDialog::get_class_static(), "is_mode_overriding_title", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
 } // namespace godot

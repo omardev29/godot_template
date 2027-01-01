@@ -145,6 +145,12 @@ uint32_t OpenXRAPIExtension::get_view_count() const {
 	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+uint32_t OpenXRAPIExtension::get_primary_view_count() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRAPIExtension::get_class_static(), "get_primary_view_count", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 uint64_t OpenXRAPIExtension::get_view_configuration() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRAPIExtension::get_class_static(), "get_view_configuration", 3905245786);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));

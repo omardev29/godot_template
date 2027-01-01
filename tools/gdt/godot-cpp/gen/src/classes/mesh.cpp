@@ -111,6 +111,20 @@ Ref<Resource> Mesh::create_placeholder() const {
 	return Ref<Resource>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<Resource>(_gde_method_bind, _owner));
 }
 
+Ref<Mesh> Mesh::create_outline(float p_margin) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Mesh::get_class_static(), "create_outline", 1208642001);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<Mesh>()));
+	double p_margin_encoded;
+	PtrToArg<double>::encode(p_margin, &p_margin_encoded);
+	return Ref<Mesh>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<Mesh>(_gde_method_bind, _owner, &p_margin_encoded));
+}
+
+Ref<TriangleMesh> Mesh::generate_triangle_mesh() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Mesh::get_class_static(), "generate_triangle_mesh", 3476533166);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<TriangleMesh>()));
+	return Ref<TriangleMesh>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<TriangleMesh>(_gde_method_bind, _owner));
+}
+
 Ref<ConcavePolygonShape3D> Mesh::create_trimesh_shape() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Mesh::get_class_static(), "create_trimesh_shape", 4160111210);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<ConcavePolygonShape3D>()));
@@ -125,20 +139,6 @@ Ref<ConvexPolygonShape3D> Mesh::create_convex_shape(bool p_clean, bool p_simplif
 	int8_t p_simplify_encoded;
 	PtrToArg<bool>::encode(p_simplify, &p_simplify_encoded);
 	return Ref<ConvexPolygonShape3D>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<ConvexPolygonShape3D>(_gde_method_bind, _owner, &p_clean_encoded, &p_simplify_encoded));
-}
-
-Ref<Mesh> Mesh::create_outline(float p_margin) const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Mesh::get_class_static(), "create_outline", 1208642001);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<Mesh>()));
-	double p_margin_encoded;
-	PtrToArg<double>::encode(p_margin, &p_margin_encoded);
-	return Ref<Mesh>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<Mesh>(_gde_method_bind, _owner, &p_margin_encoded));
-}
-
-Ref<TriangleMesh> Mesh::generate_triangle_mesh() const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Mesh::get_class_static(), "generate_triangle_mesh", 3476533166);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<TriangleMesh>()));
-	return Ref<TriangleMesh>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<TriangleMesh>(_gde_method_bind, _owner));
 }
 
 int32_t Mesh::_get_surface_count() const {

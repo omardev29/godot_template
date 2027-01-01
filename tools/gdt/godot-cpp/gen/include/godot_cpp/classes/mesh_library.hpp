@@ -38,6 +38,7 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
@@ -56,6 +57,7 @@ class MeshLibrary : public Resource {
 public:
 	void create_item(int32_t p_id);
 	void set_item_name(int32_t p_id, const String &p_name);
+	void set_item_category(int32_t p_id, const StringName &p_category);
 	void set_item_mesh(int32_t p_id, const Ref<Mesh> &p_mesh);
 	void set_item_mesh_transform(int32_t p_id, const Transform3D &p_mesh_transform);
 	void set_item_mesh_cast_shadow(int32_t p_id, RenderingServer::ShadowCastingSetting p_shadow_casting_setting);
@@ -65,6 +67,7 @@ public:
 	void set_item_shapes(int32_t p_id, const Array &p_shapes);
 	void set_item_preview(int32_t p_id, const Ref<Texture2D> &p_texture);
 	String get_item_name(int32_t p_id) const;
+	StringName get_item_category(int32_t p_id) const;
 	Ref<Mesh> get_item_mesh(int32_t p_id) const;
 	Transform3D get_item_mesh_transform(int32_t p_id) const;
 	RenderingServer::ShadowCastingSetting get_item_mesh_cast_shadow(int32_t p_id) const;

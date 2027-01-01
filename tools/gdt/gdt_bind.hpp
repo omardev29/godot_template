@@ -9,6 +9,7 @@
 #include "gdt.hpp"
 #include "gdt_class.hpp"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/window.hpp>
@@ -19,6 +20,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/variant.hpp>
 
+#include <cstring>
 #include <initializer_list>
 #include <type_traits>
 #include <utility>
@@ -70,9 +72,46 @@ template <class R, class... A> auto drop_noexcept(R (*f)(A...)) { return f; }
 
 using Names = std::initializer_list<const char *>;
 
+// Since 4.8 a class cannot register a method its parents, yours or Godot's, already have.
+template <class T>
+bool is_inherited(const ::godot::StringName &name) {
+	return ::godot::ClassDBSingleton::get_singleton()->class_has_method(T::get_parent_class_static(), name);
+}
+
+// Is it a virtual method? The language does not tell, but member pointers do, except in Visual Studio's ABI.
+template <class F>
+bool may_be_virtual(F f) {
+#ifdef _MSC_VER
+	return true;
+#else
+	struct {
+		intptr_t code, adjust;
+	} p = {};
+	static_assert(sizeof(p) == sizeof(f));
+	std::memcpy(&p, &f, sizeof(f));
+#if defined(__aarch64__) || defined(__arm__) || defined(__wasm__)
+	return p.adjust & 1;
+#else
+	return p.code & 1;
+#endif
+#endif
+}
+
 template <class T, class F, class... D>
 void method(F f, const char *name, Names args, D... defaults) {
 	::godot::MethodDefinition d{ ::godot::StringName(text(name)) };
+	if (is_inherited<T>(d.name)) {
+		// A virtual one of yours needs nothing: the call already ends here. The others cannot be reached.
+		bool reached = false;
+		if constexpr (!Signature<F>::is_static) {
+			reached = ::godot::ClassDB::get_method(T::get_class_static(), d.name) && may_be_virtual(f);
+		}
+		if (!reached) {
+			WARN_PRINT(::godot::vformat("%s::%s() has the name of an inherited method: GDScript and signals call that one. Make the parent's virtual, rename yours or mark it [[Hidden]].",
+					::godot::String(T::get_class_static()), ::godot::String(d.name)));
+		}
+		return;
+	}
 	for (const char *a : args) {
 		d.args.push_back(::godot::StringName(text(a)));
 	}
@@ -84,13 +123,20 @@ void method(F f, const char *name, Names args, D... defaults) {
 }
 
 // godot-cpp needs the methods of a property to be bound in a class of the game. These may not be:
-// private ones, and those inherited from Godot (set_z_index...). They are bound here.
+// private ones, and those inherited from Godot (set_z_index...). They are bound here, and with another
+// name if theirs is taken.
+template <class T>
+::godot::StringName accessor_name(const char *name) {
+	const ::godot::StringName n = text(name);
+	return is_inherited<T>(n) ? ::godot::StringName("_gdt_" + ::godot::String(T::get_class_static()) + "_" + ::godot::String(n)) : n;
+}
+
 template <class T, class C, class R, class... A> auto as_own(R (C::*f)(A...)) { return static_cast<R (T::*)(A...)>(f); }
 template <class T, class C, class R, class... A> auto as_own(R (C::*f)(A...) const) { return static_cast<R (T::*)(A...) const>(f); }
 
 template <class T, class F>
 void accessor(F f, const char *name) {
-	const ::godot::StringName n = text(name);
+	const ::godot::StringName n = accessor_name<T>(name);
 	if (!::godot::ClassDB::get_method(T::get_class_static(), n)) {
 		::godot::ClassDB::bind_method(::godot::MethodDefinition{ n }, as_own<T>(drop_noexcept(f)));
 	}
@@ -170,8 +216,12 @@ void property(M, const char *name, G get, S set, const Options &o) {
 	}
 	p.usage = o.usage;
 	const ::godot::String n = text(name);
-	const ::godot::StringName g = o.getter ? ::godot::StringName(text(o.getter)) : ::godot::StringName("_gdt_get_" + n);
-	const ::godot::StringName s = o.setter ? ::godot::StringName(text(o.setter)) : ::godot::StringName("_gdt_set_" + n);
+	if (is_inherited<T>("_gdt_get_" + n)) {
+		WARN_PRINT(::godot::vformat("%s::%s has the name of an inherited field: Godot uses that one. Rename yours or mark it [[Hidden]].", ::godot::String(T::get_class_static()), n));
+		return;
+	}
+	const ::godot::StringName g = o.getter ? accessor_name<T>(o.getter) : ::godot::StringName("_gdt_get_" + n);
+	const ::godot::StringName s = o.setter ? accessor_name<T>(o.setter) : ::godot::StringName("_gdt_set_" + n);
 	if (!o.getter) {
 		::godot::ClassDB::bind_method(::godot::MethodDefinition{ g }, get);
 	}

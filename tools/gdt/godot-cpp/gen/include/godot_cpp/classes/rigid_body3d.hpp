@@ -101,6 +101,8 @@ public:
 	bool is_contact_monitor_enabled() const;
 	void set_use_continuous_collision_detection(bool p_enable);
 	bool is_using_continuous_collision_detection() const;
+	Vector3 get_velocity_at_local_position(const Vector3 &p_local_position) const;
+	Vector3 get_velocity_at_position(const Vector3 &p_global_point) const;
 	void set_axis_velocity(const Vector3 &p_axis_velocity);
 	void apply_central_impulse(const Vector3 &p_impulse);
 	void apply_impulse(const Vector3 &p_impulse, const Vector3 &p_position = Vector3(0, 0, 0));

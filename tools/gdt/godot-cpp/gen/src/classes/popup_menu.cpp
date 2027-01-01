@@ -296,6 +296,16 @@ void PopupMenu::set_item_checked(int32_t p_index, bool p_checked) {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_index_encoded, &p_checked_encoded);
 }
 
+void PopupMenu::set_item_indeterminate(int32_t p_index, bool p_indeterminate) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PopupMenu::get_class_static(), "set_item_indeterminate", 300928843);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	int8_t p_indeterminate_encoded;
+	PtrToArg<bool>::encode(p_indeterminate, &p_indeterminate_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_index_encoded, &p_indeterminate_encoded);
+}
+
 void PopupMenu::set_item_id(int32_t p_index, int32_t p_id) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PopupMenu::get_class_static(), "set_item_id", 3937882851);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -522,6 +532,14 @@ Color PopupMenu::get_item_icon_modulate(int32_t p_index) const {
 
 bool PopupMenu::is_item_checked(int32_t p_index) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PopupMenu::get_class_static(), "is_item_checked", 1116898809);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_index_encoded);
+}
+
+bool PopupMenu::is_item_indeterminate(int32_t p_index) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PopupMenu::get_class_static(), "is_item_indeterminate", 1116898809);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
 	int64_t p_index_encoded;
 	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);

@@ -41,8 +41,22 @@
 
 namespace godot {
 
+void BaseButton::press() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BaseButton::get_class_static(), "press", 3218959716);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
+}
+
 void BaseButton::set_pressed(bool p_pressed) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BaseButton::get_class_static(), "set_pressed", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_pressed_encoded;
+	PtrToArg<bool>::encode(p_pressed, &p_pressed_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_pressed_encoded);
+}
+
+void BaseButton::set_pressed_no_signal(bool p_pressed) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BaseButton::get_class_static(), "set_pressed_no_signal", 2586408642);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	int8_t p_pressed_encoded;
 	PtrToArg<bool>::encode(p_pressed, &p_pressed_encoded);
@@ -53,14 +67,6 @@ bool BaseButton::is_pressed() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BaseButton::get_class_static(), "is_pressed", 36873697);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
-}
-
-void BaseButton::set_pressed_no_signal(bool p_pressed) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BaseButton::get_class_static(), "set_pressed_no_signal", 2586408642);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	int8_t p_pressed_encoded;
-	PtrToArg<bool>::encode(p_pressed, &p_pressed_encoded);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_pressed_encoded);
 }
 
 bool BaseButton::is_hovered() const {

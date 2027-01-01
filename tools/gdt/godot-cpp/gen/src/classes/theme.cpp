@@ -36,6 +36,7 @@
 #include <godot_cpp/core/engine_ptrcall.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
+#include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/style_box.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
@@ -295,6 +296,48 @@ PackedStringArray Theme::get_constant_list(const String &p_theme_type) const {
 
 PackedStringArray Theme::get_constant_type_list() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "get_constant_type_list", 1139954409);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedStringArray()));
+	return ::godot::internal::_call_native_mb_ret<PackedStringArray>(_gde_method_bind, _owner);
+}
+
+void Theme::set_sound(const StringName &p_name, const StringName &p_theme_type, const Ref<AudioStream> &p_sound) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "set_sound", 2577918927);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name, &p_theme_type, (p_sound != nullptr ? &p_sound->_owner : nullptr));
+}
+
+Ref<AudioStream> Theme::get_sound(const StringName &p_name, const StringName &p_theme_type) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "get_sound", 1175136407);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<AudioStream>()));
+	return Ref<AudioStream>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<AudioStream>(_gde_method_bind, _owner, &p_name, &p_theme_type));
+}
+
+bool Theme::has_sound(const StringName &p_name, const StringName &p_theme_type) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "has_sound", 471820014);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_name, &p_theme_type);
+}
+
+void Theme::rename_sound(const StringName &p_old_name, const StringName &p_name, const StringName &p_theme_type) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "rename_sound", 642128662);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_old_name, &p_name, &p_theme_type);
+}
+
+void Theme::clear_sound(const StringName &p_name, const StringName &p_theme_type) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "clear_sound", 3740211285);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name, &p_theme_type);
+}
+
+PackedStringArray Theme::get_sound_list(const String &p_theme_type) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "get_sound_list", 4291131558);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedStringArray()));
+	return ::godot::internal::_call_native_mb_ret<PackedStringArray>(_gde_method_bind, _owner, &p_theme_type);
+}
+
+PackedStringArray Theme::get_sound_type_list() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Theme::get_class_static(), "get_sound_type_list", 1139954409);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedStringArray()));
 	return ::godot::internal::_call_native_mb_ret<PackedStringArray>(_gde_method_bind, _owner);
 }

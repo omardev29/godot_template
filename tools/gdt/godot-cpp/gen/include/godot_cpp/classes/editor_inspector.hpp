@@ -59,6 +59,8 @@ public:
 	void expand_revertable();
 	static EditorProperty *instantiate_property_editor(Object *p_object, Variant::Type p_type, const String &p_path, PropertyHint p_hint, const String &p_hint_text, uint32_t p_usage, bool p_wide = false);
 	static EditorInspector *create_default_inspector(LineEdit *p_filter_line_edit = nullptr);
+	static void set_property_clipboard(const Variant &p_value);
+	static Variant get_property_clipboard();
 
 protected:
 	template <typename T, typename B>

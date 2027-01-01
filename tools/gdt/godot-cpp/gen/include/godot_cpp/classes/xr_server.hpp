@@ -35,6 +35,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/projection.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 
@@ -56,7 +57,7 @@ class XRServer : public Object {
 
 public:
 	enum TrackerType {
-		TRACKER_HEAD = 1,
+		TRACKER_CAMERA = 1,
 		TRACKER_CONTROLLER = 2,
 		TRACKER_BASESTATION = 4,
 		TRACKER_ANCHOR = 8,
@@ -66,6 +67,7 @@ public:
 		TRACKER_ANY_KNOWN = 127,
 		TRACKER_UNKNOWN = 128,
 		TRACKER_ANY = 255,
+		TRACKER_HEAD = 1,
 	};
 
 	enum RotationMode {
@@ -96,6 +98,8 @@ public:
 	void remove_tracker(const Ref<XRTracker> &p_tracker);
 	Dictionary get_trackers(int32_t p_tracker_types);
 	Ref<XRTracker> get_tracker(const StringName &p_tracker_name) const;
+	TypedArray<Projection> get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_near, double p_far);
+	TypedArray<Transform3D> get_camera_offsets(const StringName &p_tracker_name);
 	Ref<XRInterface> get_primary_interface() const;
 	void set_primary_interface(const Ref<XRInterface> &p_interface);
 

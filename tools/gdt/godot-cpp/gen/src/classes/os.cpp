@@ -424,6 +424,12 @@ String OS::get_locale() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
+PackedStringArray OS::get_preferred_locales() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OS::get_class_static(), "get_preferred_locales", 1139954409);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedStringArray()));
+	return ::godot::internal::_call_native_mb_ret<PackedStringArray>(_gde_method_bind, _owner);
+}
+
 String OS::get_locale_language() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OS::get_class_static(), "get_locale_language", 201670096);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (String()));

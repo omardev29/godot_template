@@ -239,34 +239,6 @@ void EditorPlugin::remove_import_plugin(const Ref<EditorImportPlugin> &p_importe
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_importer != nullptr ? &p_importer->_owner : nullptr));
 }
 
-void EditorPlugin::add_scene_format_importer_plugin(const Ref<EditorSceneFormatImporter> &p_scene_format_importer, bool p_first_priority) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_scene_format_importer_plugin", 2764104752);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	int8_t p_first_priority_encoded;
-	PtrToArg<bool>::encode(p_first_priority, &p_first_priority_encoded);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_format_importer != nullptr ? &p_scene_format_importer->_owner : nullptr), &p_first_priority_encoded);
-}
-
-void EditorPlugin::remove_scene_format_importer_plugin(const Ref<EditorSceneFormatImporter> &p_scene_format_importer) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_scene_format_importer_plugin", 2637776123);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_format_importer != nullptr ? &p_scene_format_importer->_owner : nullptr));
-}
-
-void EditorPlugin::add_scene_post_import_plugin(const Ref<EditorScenePostImportPlugin> &p_scene_import_plugin, bool p_first_priority) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_scene_post_import_plugin", 3492436322);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	int8_t p_first_priority_encoded;
-	PtrToArg<bool>::encode(p_first_priority, &p_first_priority_encoded);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_import_plugin != nullptr ? &p_scene_import_plugin->_owner : nullptr), &p_first_priority_encoded);
-}
-
-void EditorPlugin::remove_scene_post_import_plugin(const Ref<EditorScenePostImportPlugin> &p_scene_import_plugin) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_scene_post_import_plugin", 3045178206);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_import_plugin != nullptr ? &p_scene_import_plugin->_owner : nullptr));
-}
-
 void EditorPlugin::add_export_plugin(const Ref<EditorExportPlugin> &p_plugin) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_export_plugin", 4095952207);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -289,18 +261,6 @@ void EditorPlugin::remove_export_platform(const Ref<EditorExportPlatform> &p_pla
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_export_platform", 3431312373);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_platform != nullptr ? &p_platform->_owner : nullptr));
-}
-
-void EditorPlugin::add_node_3d_gizmo_plugin(const Ref<EditorNode3DGizmoPlugin> &p_plugin) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_node_3d_gizmo_plugin", 1541015022);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_plugin != nullptr ? &p_plugin->_owner : nullptr));
-}
-
-void EditorPlugin::remove_node_3d_gizmo_plugin(const Ref<EditorNode3DGizmoPlugin> &p_plugin) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_node_3d_gizmo_plugin", 1541015022);
-	CHECK_METHOD_BIND(_gde_method_bind);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_plugin != nullptr ? &p_plugin->_owner : nullptr));
 }
 
 void EditorPlugin::add_inspector_plugin(const Ref<EditorInspectorPlugin> &p_plugin) {
@@ -351,6 +311,46 @@ void EditorPlugin::remove_context_menu_plugin(const Ref<EditorContextMenuPlugin>
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_context_menu_plugin", 2281511854);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_plugin != nullptr ? &p_plugin->_owner : nullptr));
+}
+
+void EditorPlugin::add_node_3d_gizmo_plugin(const Ref<EditorNode3DGizmoPlugin> &p_plugin) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_node_3d_gizmo_plugin", 1541015022);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_plugin != nullptr ? &p_plugin->_owner : nullptr));
+}
+
+void EditorPlugin::remove_node_3d_gizmo_plugin(const Ref<EditorNode3DGizmoPlugin> &p_plugin) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_node_3d_gizmo_plugin", 1541015022);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_plugin != nullptr ? &p_plugin->_owner : nullptr));
+}
+
+void EditorPlugin::add_scene_format_importer_plugin(const Ref<EditorSceneFormatImporter> &p_scene_format_importer, bool p_first_priority) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_scene_format_importer_plugin", 2764104752);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_first_priority_encoded;
+	PtrToArg<bool>::encode(p_first_priority, &p_first_priority_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_format_importer != nullptr ? &p_scene_format_importer->_owner : nullptr), &p_first_priority_encoded);
+}
+
+void EditorPlugin::remove_scene_format_importer_plugin(const Ref<EditorSceneFormatImporter> &p_scene_format_importer) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_scene_format_importer_plugin", 2637776123);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_format_importer != nullptr ? &p_scene_format_importer->_owner : nullptr));
+}
+
+void EditorPlugin::add_scene_post_import_plugin(const Ref<EditorScenePostImportPlugin> &p_scene_import_plugin, bool p_first_priority) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "add_scene_post_import_plugin", 3492436322);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_first_priority_encoded;
+	PtrToArg<bool>::encode(p_first_priority, &p_first_priority_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_import_plugin != nullptr ? &p_scene_import_plugin->_owner : nullptr), &p_first_priority_encoded);
+}
+
+void EditorPlugin::remove_scene_post_import_plugin(const Ref<EditorScenePostImportPlugin> &p_scene_import_plugin) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorPlugin::get_class_static(), "remove_scene_post_import_plugin", 3045178206);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_scene_import_plugin != nullptr ? &p_scene_import_plugin->_owner : nullptr));
 }
 
 EditorInterface *EditorPlugin::get_editor_interface() {

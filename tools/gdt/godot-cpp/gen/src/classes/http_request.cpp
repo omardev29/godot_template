@@ -142,6 +142,34 @@ String HTTPRequest::get_download_file() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
+void HTTPRequest::set_keep_partial_download(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(HTTPRequest::get_class_static(), "set_keep_partial_download", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool HTTPRequest::is_keeping_partial_download() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(HTTPRequest::get_class_static(), "is_keeping_partial_download", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
+void HTTPRequest::set_append_to_download_file(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(HTTPRequest::get_class_static(), "set_append_to_download_file", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool HTTPRequest::is_appending_to_download_file() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(HTTPRequest::get_class_static(), "is_appending_to_download_file", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 int32_t HTTPRequest::get_downloaded_bytes() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(HTTPRequest::get_class_static(), "get_downloaded_bytes", 3905245786);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));

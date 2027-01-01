@@ -78,6 +78,7 @@ public:
 		BAKE_ERROR_TEXTURE_SIZE_TOO_SMALL = 9,
 		BAKE_ERROR_LIGHTMAP_TOO_SMALL = 10,
 		BAKE_ERROR_ATLAS_TOO_SMALL = 11,
+		BAKE_ERROR_TEXTURE_EXCEEDS_DEVICE_LIMIT = 12,
 	};
 
 	enum EnvironmentMode {
@@ -131,6 +132,8 @@ public:
 	bool is_using_texture_for_bounces() const;
 	void set_camera_attributes(const Ref<CameraAttributes> &p_camera_attributes);
 	Ref<CameraAttributes> get_camera_attributes() const;
+	void set_specular_intensity(float p_specular_intensity);
+	float get_specular_intensity() const;
 
 protected:
 	template <typename T, typename B>

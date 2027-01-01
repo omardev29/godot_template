@@ -80,6 +80,9 @@ public:
 		CUSTOMIZATION_LAYOUT = 6,
 		CUSTOMIZATION_OVERWRITE_WARNING = 7,
 		CUSTOMIZATION_DELETE = 8,
+		CUSTOMIZATION_NAVIGATION_BUTTONS = 9,
+		CUSTOMIZATION_DRIVE_SELECTOR = 10,
+		CUSTOMIZATION_FILTERS = 11,
 	};
 
 	void clear_filters();
@@ -105,8 +108,6 @@ public:
 	void set_current_dir(const String &p_dir);
 	void set_current_file(const String &p_file);
 	void set_current_path(const String &p_path);
-	void set_mode_overrides_title(bool p_override);
-	bool is_mode_overriding_title() const;
 	void set_file_mode(FileDialog::FileMode p_mode);
 	FileDialog::FileMode get_file_mode() const;
 	void set_display_mode(FileDialog::DisplayMode p_mode);
@@ -132,6 +133,8 @@ public:
 	static void set_get_thumbnail_callback(const Callable &p_callback);
 	void popup_file_dialog();
 	void invalidate();
+	void set_mode_overrides_title(bool p_override);
+	bool is_mode_overriding_title() const;
 
 protected:
 	template <typename T, typename B>

@@ -676,16 +676,20 @@ String DisplayServer::clipboard_get_primary() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
-TypedArray<Rect2> DisplayServer::get_display_cutouts() const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "get_display_cutouts", 3995934104);
+TypedArray<Rect2> DisplayServer::get_display_cutouts(int32_t p_screen) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "get_display_cutouts", 1388654637);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Rect2>()));
-	return ::godot::internal::_call_native_mb_ret<TypedArray<Rect2>>(_gde_method_bind, _owner);
+	int64_t p_screen_encoded;
+	PtrToArg<int64_t>::encode(p_screen, &p_screen_encoded);
+	return ::godot::internal::_call_native_mb_ret<TypedArray<Rect2>>(_gde_method_bind, _owner, &p_screen_encoded);
 }
 
-Rect2i DisplayServer::get_display_safe_area() const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "get_display_safe_area", 410525958);
+Rect2i DisplayServer::get_display_safe_area(int32_t p_screen) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "get_display_safe_area", 2439012528);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Rect2i()));
-	return ::godot::internal::_call_native_mb_ret<Rect2i>(_gde_method_bind, _owner);
+	int64_t p_screen_encoded;
+	PtrToArg<int64_t>::encode(p_screen, &p_screen_encoded);
+	return ::godot::internal::_call_native_mb_ret<Rect2i>(_gde_method_bind, _owner, &p_screen_encoded);
 }
 
 int32_t DisplayServer::get_screen_count() const {
@@ -1190,6 +1194,14 @@ void DisplayServer::window_set_ime_position(const Vector2i &p_position, int32_t 
 	int64_t p_window_id_encoded;
 	PtrToArg<int64_t>::encode(p_window_id, &p_window_id_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_position, &p_window_id_encoded);
+}
+
+void DisplayServer::window_set_ime_rect(const Rect2i &p_rect, int32_t p_window_id) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "window_set_ime_rect", 2829673102);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_window_id_encoded;
+	PtrToArg<int64_t>::encode(p_window_id, &p_window_id_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_rect, &p_window_id_encoded);
 }
 
 void DisplayServer::window_set_vsync_mode(DisplayServer::VSyncMode p_vsync_mode, int32_t p_window_id) {
@@ -1976,6 +1988,20 @@ void DisplayServer::cursor_set_custom_image(const Ref<Resource> &p_cursor, Displ
 	int64_t p_shape_encoded;
 	PtrToArg<int64_t>::encode(p_shape, &p_shape_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_cursor != nullptr ? &p_cursor->_owner : nullptr), &p_shape_encoded, &p_hotspot);
+}
+
+int32_t DisplayServer::send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "send_toast_notification", 3914862447);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_title, &p_text, (p_image != nullptr ? &p_image->_owner : nullptr), &p_callback);
+}
+
+void DisplayServer::hide_toast_notification(int32_t p_id) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(DisplayServer::get_class_static(), "hide_toast_notification", 1286410249);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_id_encoded;
+	PtrToArg<int64_t>::encode(p_id, &p_id_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_id_encoded);
 }
 
 bool DisplayServer::get_swap_cancel_ok() {

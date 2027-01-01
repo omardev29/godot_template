@@ -240,6 +240,7 @@ public:
 
 	bool has_feature(TextServer::Feature p_feature) const;
 	String get_name() const;
+	String get_short_name() const;
 	int64_t get_features() const;
 	bool load_support_data(const String &p_filename);
 	String get_support_data_filename() const;

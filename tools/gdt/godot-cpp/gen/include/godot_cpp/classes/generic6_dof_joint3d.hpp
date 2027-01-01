@@ -33,6 +33,7 @@
 #pragma once
 
 #include <godot_cpp/classes/joint3d.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
 
@@ -67,7 +68,9 @@ public:
 		PARAM_ANGULAR_SPRING_STIFFNESS = 19,
 		PARAM_ANGULAR_SPRING_DAMPING = 20,
 		PARAM_ANGULAR_SPRING_EQUILIBRIUM_POINT = 21,
-		PARAM_MAX = 22,
+		PARAM_LINEAR_DRIVE_FORCE_LIMIT = 22,
+		PARAM_ANGULAR_DRIVE_TORQUE_LIMIT = 23,
+		PARAM_MAX = 24,
 	};
 
 	enum Flag {
@@ -75,6 +78,7 @@ public:
 		FLAG_ENABLE_ANGULAR_LIMIT = 1,
 		FLAG_ENABLE_LINEAR_SPRING = 3,
 		FLAG_ENABLE_ANGULAR_SPRING = 2,
+		FLAG_ENABLE_ANGULAR_MOTOR = 4,
 		FLAG_ENABLE_MOTOR = 4,
 		FLAG_ENABLE_LINEAR_MOTOR = 5,
 		FLAG_MAX = 6,
@@ -92,6 +96,10 @@ public:
 	bool get_flag_y(Generic6DOFJoint3D::Flag p_flag) const;
 	void set_flag_z(Generic6DOFJoint3D::Flag p_flag, bool p_value);
 	bool get_flag_z(Generic6DOFJoint3D::Flag p_flag) const;
+	void set_angular_target_rotation(const Quaternion &p_target_rotation);
+	Quaternion get_angular_target_rotation() const;
+	bool has_target_rotation() const;
+	void clear_angular_target_rotation();
 
 protected:
 	template <typename T, typename B>

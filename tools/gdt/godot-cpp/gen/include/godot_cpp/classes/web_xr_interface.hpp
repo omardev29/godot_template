@@ -67,6 +67,8 @@ public:
 	String get_enabled_features() const;
 	void set_requested_reference_space_types(const String &p_requested_reference_space_types);
 	String get_requested_reference_space_types() const;
+	void set_disable_webxr_layers(bool p_disable);
+	bool get_disable_webxr_layers() const;
 	bool is_input_source_active(int32_t p_input_source_id) const;
 	Ref<XRControllerTracker> get_input_source_tracker(int32_t p_input_source_id) const;
 	WebXRInterface::TargetRayMode get_input_source_target_ray_mode(int32_t p_input_source_id) const;

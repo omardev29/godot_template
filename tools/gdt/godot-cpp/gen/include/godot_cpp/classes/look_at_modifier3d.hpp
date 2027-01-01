@@ -90,6 +90,8 @@ public:
 	bool is_using_angle_limitation() const;
 	void set_symmetry_limitation(bool p_enabled);
 	bool is_limitation_symmetry() const;
+	void set_use_rest_for_limitation(bool p_enabled);
+	bool is_using_rest_for_limitation() const;
 	void set_primary_limit_angle(float p_angle);
 	float get_primary_limit_angle() const;
 	void set_primary_damp_threshold(float p_power);

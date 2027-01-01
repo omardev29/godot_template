@@ -33,6 +33,7 @@
 #pragma once
 
 #include <godot_cpp/classes/global_constants.hpp>
+#include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/range.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -50,6 +51,12 @@ class SpinBox : public Range {
 public:
 	void set_horizontal_alignment(HorizontalAlignment p_alignment);
 	HorizontalAlignment get_horizontal_alignment() const;
+	void set_format(const String &p_format);
+	String get_format() const;
+	void set_plural_format(const String &p_format);
+	String get_plural_format() const;
+	void set_format_auto_translate_mode(Node::AutoTranslateMode p_mode);
+	Node::AutoTranslateMode get_format_auto_translate_mode() const;
 	void set_suffix(const String &p_suffix);
 	String get_suffix() const;
 	void set_prefix(const String &p_prefix);

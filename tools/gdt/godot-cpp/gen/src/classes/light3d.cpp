@@ -210,6 +210,20 @@ uint32_t Light3D::get_shadow_caster_mask() const {
 	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+void Light3D::set_allow_contact_shadows(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Light3D::get_class_static(), "set_allow_contact_shadows", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool Light3D::get_allow_contact_shadows() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Light3D::get_class_static(), "get_allow_contact_shadows", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void Light3D::set_bake_mode(Light3D::BakeMode p_bake_mode) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Light3D::get_class_static(), "set_bake_mode", 37739303);
 	CHECK_METHOD_BIND(_gde_method_bind);

@@ -94,4 +94,18 @@ bool InputEventScreenTouch::is_double_tap() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+void InputEventScreenTouch::set_long_press(bool p_long_press) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(InputEventScreenTouch::get_class_static(), "set_long_press", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_long_press_encoded;
+	PtrToArg<bool>::encode(p_long_press, &p_long_press_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_long_press_encoded);
+}
+
+bool InputEventScreenTouch::is_long_press() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(InputEventScreenTouch::get_class_static(), "is_long_press", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 } // namespace godot

@@ -72,8 +72,8 @@ RID RenderingDevice::texture_create_shared(const Ref<RDTextureView> &p_view, con
 	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, (p_view != nullptr ? &p_view->_owner : nullptr), &p_with_texture);
 }
 
-RID RenderingDevice::texture_create_shared_from_slice(const Ref<RDTextureView> &p_view, const RID &p_with_texture, uint32_t p_layer, uint32_t p_mipmap, uint32_t p_mipmaps, RenderingDevice::TextureSliceType p_slice_type) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingDevice::get_class_static(), "texture_create_shared_from_slice", 1808971279);
+RID RenderingDevice::texture_create_shared_from_slice(const Ref<RDTextureView> &p_view, const RID &p_with_texture, uint32_t p_layer, uint32_t p_mipmap, uint32_t p_mipmaps, RenderingDevice::TextureSliceType p_slice_type, uint32_t p_layers) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingDevice::get_class_static(), "texture_create_shared_from_slice", 1274035419);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
 	int64_t p_layer_encoded;
 	PtrToArg<int64_t>::encode(p_layer, &p_layer_encoded);
@@ -83,7 +83,9 @@ RID RenderingDevice::texture_create_shared_from_slice(const Ref<RDTextureView> &
 	PtrToArg<int64_t>::encode(p_mipmaps, &p_mipmaps_encoded);
 	int64_t p_slice_type_encoded;
 	PtrToArg<int64_t>::encode(p_slice_type, &p_slice_type_encoded);
-	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, (p_view != nullptr ? &p_view->_owner : nullptr), &p_with_texture, &p_layer_encoded, &p_mipmap_encoded, &p_mipmaps_encoded, &p_slice_type_encoded);
+	int64_t p_layers_encoded;
+	PtrToArg<int64_t>::encode(p_layers, &p_layers_encoded);
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner, (p_view != nullptr ? &p_view->_owner : nullptr), &p_with_texture, &p_layer_encoded, &p_mipmap_encoded, &p_mipmaps_encoded, &p_slice_type_encoded, &p_layers_encoded);
 }
 
 RID RenderingDevice::texture_create_from_extension(RenderingDevice::TextureType p_type, RenderingDevice::DataFormat p_format, RenderingDevice::TextureSamples p_samples, BitField<RenderingDevice::TextureUsageBits> p_usage_flags, uint64_t p_image, uint64_t p_width, uint64_t p_height, uint64_t p_depth, uint64_t p_layers, uint64_t p_mipmaps) {
@@ -206,6 +208,12 @@ Ref<RDTextureFormat> RenderingDevice::texture_get_format(const RID &p_texture) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingDevice::get_class_static(), "texture_get_format", 1374471690);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<RDTextureFormat>()));
 	return Ref<RDTextureFormat>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<RDTextureFormat>(_gde_method_bind, _owner, &p_texture));
+}
+
+RenderingDevice::TextureSamples RenderingDevice::texture_get_nearest_supported_samples(const Ref<RDTextureFormat> &p_format) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RenderingDevice::get_class_static(), "texture_get_nearest_supported_samples", 1603719724);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RenderingDevice::TextureSamples(0)));
+	return (RenderingDevice::TextureSamples)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, (p_format != nullptr ? &p_format->_owner : nullptr));
 }
 
 uint64_t RenderingDevice::texture_get_native_handle(const RID &p_texture) {

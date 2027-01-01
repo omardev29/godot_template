@@ -334,6 +334,20 @@ bool AnimationPlayer::is_movie_quit_on_finish_enabled() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+void AnimationPlayer::set_clear_cache_on_stop_enabled(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(AnimationPlayer::get_class_static(), "set_clear_cache_on_stop_enabled", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool AnimationPlayer::is_clear_cache_on_stop_enabled() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(AnimationPlayer::get_class_static(), "is_clear_cache_on_stop_enabled", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 double AnimationPlayer::get_current_animation_position() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(AnimationPlayer::get_class_static(), "get_current_animation_position", 1740695150);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0.0));

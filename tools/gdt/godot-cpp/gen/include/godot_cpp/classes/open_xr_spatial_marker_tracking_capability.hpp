@@ -33,6 +33,7 @@
 #pragma once
 
 #include <godot_cpp/classes/open_xr_extension_wrapper.hpp>
+#include <godot_cpp/classes/open_xr_spatial_entity_extension.hpp>
 #include <godot_cpp/classes/open_xr_structure_base.hpp>
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/callable.hpp>
@@ -52,12 +53,22 @@ class OpenXRSpatialMarkerTrackingCapability : public OpenXRExtensionWrapper {
 	GDEXTENSION_CLASS(OpenXRSpatialMarkerTrackingCapability, OpenXRExtensionWrapper)
 
 public:
+	enum MarkerTypeFlags : uint64_t {
+		MARKER_QR_CODE = 1,
+		MARKER_MICRO_QR_CODE = 2,
+		MARKER_ARUCO = 4,
+		MARKER_APRIL_TAG = 8,
+	};
+
 	bool is_qrcode_supported();
 	bool is_micro_qrcode_supported();
 	bool is_aruco_supported();
 	bool is_april_tag_supported();
 	Ref<OpenXRFutureResult> start_entity_discovery(const RID &p_spatial_context, const TypedArray<Ref<OpenXRSpatialComponentData>> &p_component_data, const Ref<OpenXRStructureBase> &p_next_snapshot_create = nullptr, const Ref<OpenXRStructureBase> &p_next_snapshot_query = nullptr, const Callable &p_user_callback = Callable());
 	void do_entity_update(const RID &p_spatial_context, const TypedArray<Ref<OpenXRSpatialComponentData>> &p_component_data, const Ref<OpenXRStructureBase> &p_next_snapshot_create = nullptr, const Ref<OpenXRStructureBase> &p_next_snapshot_query = nullptr);
+	OpenXRSpatialEntityExtension::TrackingState get_built_in_tracking_state();
+	bool start_built_in_tracking(BitField<OpenXRSpatialMarkerTrackingCapability::MarkerTypeFlags> p_marker_types);
+	void stop_built_in_tracking(bool p_clear_trackers = true);
 
 protected:
 	template <typename T, typename B>
@@ -69,4 +80,6 @@ public:
 };
 
 } // namespace godot
+
+VARIANT_BITFIELD_CAST(OpenXRSpatialMarkerTrackingCapability::MarkerTypeFlags);
 

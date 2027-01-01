@@ -38,6 +38,7 @@
 
 #include <godot_cpp/classes/control.hpp>
 #include <godot_cpp/classes/editor_command_palette.hpp>
+#include <godot_cpp/classes/editor_dock.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_inspector.hpp>
 #include <godot_cpp/classes/editor_paths.hpp>
@@ -49,6 +50,7 @@
 #include <godot_cpp/classes/file_system_dock.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/resource.hpp>
+#include <godot_cpp/classes/scene_paint2d_editor.hpp>
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/script_editor.hpp>
 #include <godot_cpp/classes/sub_viewport.hpp>
@@ -84,6 +86,12 @@ EditorInterface::~EditorInterface() {
 		ClassDB::_unregister_engine_singleton(EditorInterface::get_class_static());
 		singleton = nullptr;
 	}
+}
+
+bool EditorInterface::is_exiting() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "is_exiting", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
 void EditorInterface::restart_editor(bool p_save) {
@@ -142,6 +150,12 @@ EditorUndoRedoManager *EditorInterface::get_editor_undo_redo() const {
 	return ::godot::internal::_call_native_mb_ret_obj<EditorUndoRedoManager>(_gde_method_bind, _owner);
 }
 
+ScenePaint2DEditor *EditorInterface::get_scene_paint_2d() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "get_scene_paint_2d", 4188778635);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
+	return ::godot::internal::_call_native_mb_ret_obj<ScenePaint2DEditor>(_gde_method_bind, _owner);
+}
+
 TypedArray<Ref<Texture2D>> EditorInterface::make_mesh_previews(const TypedArray<Ref<Mesh>> &p_meshes, int32_t p_preview_size) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "make_mesh_previews", 878078554);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Ref<Texture2D>>()));
@@ -176,12 +190,6 @@ Control *EditorInterface::get_base_control() const {
 	return ::godot::internal::_call_native_mb_ret_obj<Control>(_gde_method_bind, _owner);
 }
 
-VBoxContainer *EditorInterface::get_editor_main_screen() const {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "get_editor_main_screen", 1706218421);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
-	return ::godot::internal::_call_native_mb_ret_obj<VBoxContainer>(_gde_method_bind, _owner);
-}
-
 ScriptEditor *EditorInterface::get_script_editor() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "get_script_editor", 90868003);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
@@ -202,10 +210,22 @@ SubViewport *EditorInterface::get_editor_viewport_3d(int32_t p_idx) const {
 	return ::godot::internal::_call_native_mb_ret_obj<SubViewport>(_gde_method_bind, _owner, &p_idx_encoded);
 }
 
+VBoxContainer *EditorInterface::get_editor_main_screen() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "get_editor_main_screen", 1706218421);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
+	return ::godot::internal::_call_native_mb_ret_obj<VBoxContainer>(_gde_method_bind, _owner);
+}
+
 void EditorInterface::set_main_screen_editor(const String &p_name) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "set_main_screen_editor", 83702148);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name);
+}
+
+EditorDock *EditorInterface::get_dock_by_name(const String &p_name) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorInterface::get_class_static(), "get_dock_by_name", 2597074523);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
+	return ::godot::internal::_call_native_mb_ret_obj<EditorDock>(_gde_method_bind, _owner, &p_name);
 }
 
 void EditorInterface::set_distraction_free_mode(bool p_enter) {

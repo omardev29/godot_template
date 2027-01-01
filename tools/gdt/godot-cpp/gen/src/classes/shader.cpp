@@ -83,6 +83,12 @@ Array Shader::get_shader_uniform_list(bool p_get_groups) {
 	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_get_groups_encoded);
 }
 
+void Shader::set_include_path(const String &p_path) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Shader::get_class_static(), "set_include_path", 83702148);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_path);
+}
+
 void Shader::inspect_native_shader_code() {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Shader::get_class_static(), "inspect_native_shader_code", 3218959716);
 	CHECK_METHOD_BIND(_gde_method_bind);

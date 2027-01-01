@@ -101,6 +101,13 @@ public:
 	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
 	void set_structured_text_bidi_override_options(const Array &p_args);
 	Array get_structured_text_bidi_override_options() const;
+	void set_resize_font_to_fit(bool p_enabled);
+	bool is_resize_font_to_fit_enabled() const;
+	void set_minimum_font_size(int32_t p_size);
+	int32_t get_minimum_font_size() const;
+	void set_maximum_font_size(int32_t p_size);
+	int32_t get_maximum_font_size() const;
+	int32_t get_rendered_font_size() const;
 	Rect2 get_character_bounds(int32_t p_pos) const;
 
 protected:

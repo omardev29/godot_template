@@ -248,6 +248,24 @@ bool CopyTransformModifier3D::is_axis_z_inverted(int32_t p_index) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_index_encoded);
 }
 
+void CopyTransformModifier3D::set_global(int32_t p_index, bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(CopyTransformModifier3D::get_class_static(), "set_global", 300928843);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_index_encoded, &p_enabled_encoded);
+}
+
+bool CopyTransformModifier3D::is_global(int32_t p_index) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(CopyTransformModifier3D::get_class_static(), "is_global", 1116898809);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_index_encoded);
+}
+
 void CopyTransformModifier3D::set_relative(int32_t p_index, bool p_enabled) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(CopyTransformModifier3D::get_class_static(), "set_relative", 300928843);
 	CHECK_METHOD_BIND(_gde_method_bind);

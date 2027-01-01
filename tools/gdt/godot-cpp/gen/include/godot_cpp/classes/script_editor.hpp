@@ -32,8 +32,8 @@
 
 #pragma once
 
+#include <godot_cpp/classes/editor_dock.hpp>
 #include <godot_cpp/classes/global_constants.hpp>
-#include <godot_cpp/classes/panel_container.hpp>
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
@@ -49,8 +49,8 @@ class Script;
 class ScriptEditorBase;
 class String;
 
-class ScriptEditor : public PanelContainer {
-	GDEXTENSION_CLASS(ScriptEditor, PanelContainer)
+class ScriptEditor : public EditorDock {
+	GDEXTENSION_CLASS(ScriptEditor, EditorDock)
 
 public:
 	ScriptEditorBase *get_current_editor() const;
@@ -73,7 +73,7 @@ public:
 protected:
 	template <typename T, typename B>
 	static void register_virtuals() {
-		PanelContainer::register_virtuals<T, B>();
+		EditorDock::register_virtuals<T, B>();
 	}
 
 public:

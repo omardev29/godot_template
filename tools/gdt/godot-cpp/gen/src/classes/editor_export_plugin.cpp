@@ -100,6 +100,12 @@ void EditorExportPlugin::add_apple_embedded_platform_cpp_code(const String &p_co
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_code);
 }
 
+void EditorExportPlugin::add_apple_embedded_platform_spm_package(const String &p_url, const String &p_version, const PackedStringArray &p_products) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorExportPlugin::get_class_static(), "add_apple_embedded_platform_spm_package", 3533781844);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_url, &p_version, &p_products);
+}
+
 void EditorExportPlugin::add_ios_project_static_lib(const String &p_path) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorExportPlugin::get_class_static(), "add_ios_project_static_lib", 83702148);
 	CHECK_METHOD_BIND(_gde_method_bind);

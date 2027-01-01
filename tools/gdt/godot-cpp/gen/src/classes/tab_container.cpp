@@ -115,6 +115,20 @@ TabBar::AlignmentMode TabContainer::get_tab_alignment() const {
 	return (TabBar::AlignmentMode)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+void TabContainer::set_tab_sizing(TabBar::SizingMode p_tab_sizing) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TabContainer::get_class_static(), "set_tab_sizing", 3891044528);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_tab_sizing_encoded;
+	PtrToArg<int64_t>::encode(p_tab_sizing, &p_tab_sizing_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_tab_sizing_encoded);
+}
+
+TabBar::SizingMode TabContainer::get_tab_sizing() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TabContainer::get_class_static(), "get_tab_sizing", 2145546792);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (TabBar::SizingMode(0)));
+	return (TabBar::SizingMode)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 void TabContainer::set_tabs_position(TabContainer::TabPosition p_tabs_position) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TabContainer::get_class_static(), "set_tabs_position", 256673370);
 	CHECK_METHOD_BIND(_gde_method_bind);

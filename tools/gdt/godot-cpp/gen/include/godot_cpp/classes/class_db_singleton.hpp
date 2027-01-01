@@ -103,6 +103,7 @@ public:
 	StringName class_get_integer_constant_enum(const StringName &p_class, const StringName &p_name, bool p_no_inheritance = false) const;
 	bool is_class_enum_bitfield(const StringName &p_class, const StringName &p_enum, bool p_no_inheritance = false) const;
 	bool is_class_enabled(const StringName &p_class) const;
+	bool is_class_exposed(const StringName &p_class) const;
 
 protected:
 	template <typename T, typename B>
@@ -217,6 +218,9 @@ VARIANT_ENUM_CAST(ClassDBSingleton::APIType);
 	} \
 	static bool is_class_enabled(const StringName &p_class) { \
 		return ClassDBSingleton::get_singleton()->is_class_enabled(p_class); \
+	} \
+	static bool is_class_exposed(const StringName &p_class) { \
+		return ClassDBSingleton::get_singleton()->is_class_exposed(p_class); \
 	} \
 	
 

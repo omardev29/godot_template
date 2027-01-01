@@ -56,6 +56,7 @@ public:
 		DOCK_LAYOUT_VERTICAL = 1,
 		DOCK_LAYOUT_HORIZONTAL = 2,
 		DOCK_LAYOUT_FLOATING = 4,
+		DOCK_LAYOUT_MAIN_SCREEN = 8,
 		DOCK_LAYOUT_ALL = 7,
 	};
 
@@ -72,7 +73,8 @@ public:
 		DOCK_SLOT_BOTTOM = 8,
 		DOCK_SLOT_BOTTOM_L = 9,
 		DOCK_SLOT_BOTTOM_R = 10,
-		DOCK_SLOT_MAX = 11,
+		DOCK_SLOT_MAIN_SCREEN = 11,
+		DOCK_SLOT_MAX = 12,
 	};
 
 	void open();
@@ -88,6 +90,8 @@ public:
 	bool is_transient() const;
 	void set_closable(bool p_closable);
 	bool is_closable() const;
+	void set_allow_switch_screen(bool p_allow);
+	bool is_allow_switch_screen() const;
 	void set_icon_name(const StringName &p_icon_name);
 	StringName get_icon_name() const;
 	void set_dock_icon(const Ref<Texture2D> &p_icon);
@@ -102,22 +106,26 @@ public:
 	EditorDock::DockSlot get_default_slot() const;
 	void set_available_layouts(BitField<EditorDock::DockLayout> p_layouts);
 	BitField<EditorDock::DockLayout> get_available_layouts() const;
-	virtual void _update_layout(int32_t p_layout);
+	virtual void _update_layout_and_slot(int32_t p_layout, int32_t p_slot);
 	virtual void _save_layout_to_config(const Ref<ConfigFile> &p_config, const String &p_section) const;
 	virtual void _load_layout_from_config(const Ref<ConfigFile> &p_config, const String &p_section);
+	virtual void _update_layout(int32_t p_layout);
 
 protected:
 	template <typename T, typename B>
 	static void register_virtuals() {
 		MarginContainer::register_virtuals<T, B>();
-		if constexpr (!std::is_same_v<decltype(&B::_update_layout), decltype(&T::_update_layout)>) {
-			BIND_VIRTUAL_METHOD(T, _update_layout, 1286410249);
+		if constexpr (!std::is_same_v<decltype(&B::_update_layout_and_slot), decltype(&T::_update_layout_and_slot)>) {
+			BIND_VIRTUAL_METHOD(T, _update_layout_and_slot, 3937882851);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_save_layout_to_config), decltype(&T::_save_layout_to_config)>) {
 			BIND_VIRTUAL_METHOD(T, _save_layout_to_config, 3076455711);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_load_layout_from_config), decltype(&T::_load_layout_from_config)>) {
 			BIND_VIRTUAL_METHOD(T, _load_layout_from_config, 2838822993);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_update_layout), decltype(&T::_update_layout)>) {
+			BIND_VIRTUAL_METHOD(T, _update_layout, 1286410249);
 		}
 	}
 

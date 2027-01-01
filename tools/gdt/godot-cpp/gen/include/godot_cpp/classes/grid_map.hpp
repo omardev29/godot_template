@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/basis.hpp>
+#include <godot_cpp/variant/color.hpp>
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/vector3.hpp>
@@ -120,6 +121,10 @@ public:
 	RID get_bake_mesh_instance(int32_t p_idx);
 	void clear_baked_meshes();
 	void make_baked_meshes(bool p_gen_lightmap_uv = false, float p_lightmap_uv_texel_size = 0.1);
+	void set_debug_show_octants(bool p_enable);
+	bool get_debug_show_octants() const;
+	void set_debug_octant_color(const Color &p_color);
+	Color get_debug_octant_color() const;
 
 protected:
 	template <typename T, typename B>

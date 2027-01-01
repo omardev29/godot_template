@@ -70,6 +70,7 @@ class TextServerExtension : public TextServer {
 public:
 	virtual bool _has_feature(TextServer::Feature p_feature) const;
 	virtual String _get_name() const;
+	virtual String _get_short_name() const;
 	virtual int64_t _get_features() const;
 	virtual void _free_rid(const RID &p_rid);
 	virtual bool _has(const RID &p_rid);
@@ -86,6 +87,7 @@ public:
 	virtual RID _create_font_linked_variation(const RID &p_font_rid);
 	virtual void _font_set_data(const RID &p_font_rid, const PackedByteArray &p_data);
 	virtual void _font_set_data_ptr(const RID &p_font_rid, const uint8_t *p_data_ptr, int64_t p_data_size);
+	virtual bool _font_validate(const RID &p_font_rid) const;
 	virtual void _font_set_face_index(const RID &p_font_rid, int64_t p_face_index);
 	virtual int64_t _font_get_face_index(const RID &p_font_rid) const;
 	virtual int64_t _font_get_face_count(const RID &p_font_rid) const;
@@ -328,6 +330,9 @@ protected:
 		if constexpr (!std::is_same_v<decltype(&B::_get_name), decltype(&T::_get_name)>) {
 			BIND_VIRTUAL_METHOD(T, _get_name, 201670096);
 		}
+		if constexpr (!std::is_same_v<decltype(&B::_get_short_name), decltype(&T::_get_short_name)>) {
+			BIND_VIRTUAL_METHOD(T, _get_short_name, 201670096);
+		}
 		if constexpr (!std::is_same_v<decltype(&B::_get_features), decltype(&T::_get_features)>) {
 			BIND_VIRTUAL_METHOD(T, _get_features, 3905245786);
 		}
@@ -375,6 +380,9 @@ protected:
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_font_set_data_ptr), decltype(&T::_font_set_data_ptr)>) {
 			BIND_VIRTUAL_METHOD(T, _font_set_data_ptr, 4288446313);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_font_validate), decltype(&T::_font_validate)>) {
+			BIND_VIRTUAL_METHOD(T, _font_validate, 4155700596);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_font_set_face_index), decltype(&T::_font_set_face_index)>) {
 			BIND_VIRTUAL_METHOD(T, _font_set_face_index, 3411492887);

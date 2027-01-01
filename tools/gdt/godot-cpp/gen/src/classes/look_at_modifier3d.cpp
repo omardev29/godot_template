@@ -280,6 +280,20 @@ bool LookAtModifier3D::is_limitation_symmetry() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+void LookAtModifier3D::set_use_rest_for_limitation(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(LookAtModifier3D::get_class_static(), "set_use_rest_for_limitation", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool LookAtModifier3D::is_using_rest_for_limitation() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(LookAtModifier3D::get_class_static(), "is_using_rest_for_limitation", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void LookAtModifier3D::set_primary_limit_angle(float p_angle) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(LookAtModifier3D::get_class_static(), "set_primary_limit_angle", 373806689);
 	CHECK_METHOD_BIND(_gde_method_bind);

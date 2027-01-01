@@ -4,12 +4,28 @@ description: Descarga el source oficial de Godot en godot/, lo comprueba y aplic
 # Una sola copia de este bloque para los jobs de cada plataforma de build_templates.yml.
 inputs:
   godot_version:
-    description: 'Tag de Godot, ej. 4.7-stable'
+    description: 'Tag de Godot, ej. 4.8-stable'
     required: true
 
 runs:
   using: composite
   steps:
+    # Las imagenes de CI ya traen el source en GODOT_CACHE. En los runners sin imagen, lo guarda GitHub.
+    - name: Cache folder
+      id: where
+      shell: bash
+      run: |
+        if [ -z "${GODOT_CACHE:-}" ]; then
+          echo "dir=.godot-cache" >> "$GITHUB_OUTPUT"
+          echo "GODOT_CACHE=.godot-cache" >> "$GITHUB_ENV"
+        fi
+    - name: Cache
+      if: steps.where.outputs.dir != ''
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+      with:
+        path: .godot-cache
+        key: godot-source-${{ inputs.godot_version }}
+        enableCrossOsArchive: true
     - name: Download and patch source
       shell: bash
       env:

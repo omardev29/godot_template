@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/physics_server3d_extension_motion_result.hpp>
 #include <godot_cpp/variant/aabb.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
@@ -238,6 +239,8 @@ public:
 	virtual float _generic_6dof_joint_get_param(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisParam p_param) const;
 	virtual void _generic_6dof_joint_set_flag(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisFlag p_flag, bool p_enable);
 	virtual bool _generic_6dof_joint_get_flag(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisFlag p_flag) const;
+	virtual void _generic_6dof_joint_set_angular_target_rotation(const RID &p_joint, const Quaternion &p_target_rotation);
+	virtual Quaternion _generic_6dof_joint_get_angular_target_rotation(const RID &p_joint) const;
 	virtual PhysicsServer3D::JointType _joint_get_type(const RID &p_joint) const;
 	virtual void _joint_set_solver_priority(const RID &p_joint, int32_t p_priority);
 	virtual int32_t _joint_get_solver_priority(const RID &p_joint) const;
@@ -794,6 +797,12 @@ protected:
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_generic_6dof_joint_get_flag), decltype(&T::_generic_6dof_joint_get_flag)>) {
 			BIND_VIRTUAL_METHOD(T, _generic_6dof_joint_get_flag, 4158090196);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_generic_6dof_joint_set_angular_target_rotation), decltype(&T::_generic_6dof_joint_set_angular_target_rotation)>) {
+			BIND_VIRTUAL_METHOD(T, _generic_6dof_joint_set_angular_target_rotation, 514574805);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_generic_6dof_joint_get_angular_target_rotation), decltype(&T::_generic_6dof_joint_get_angular_target_rotation)>) {
+			BIND_VIRTUAL_METHOD(T, _generic_6dof_joint_get_angular_target_rotation, 3909263396);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_joint_get_type), decltype(&T::_joint_get_type)>) {
 			BIND_VIRTUAL_METHOD(T, _joint_get_type, 4290791900);

@@ -70,7 +70,8 @@ public:
 		PARAM_SHADOW_BLUR = 18,
 		PARAM_TRANSMITTANCE_BIAS = 19,
 		PARAM_INTENSITY = 20,
-		PARAM_MAX = 21,
+		PARAM_CONTACT_SHADOW_BLUR = 21,
+		PARAM_MAX = 22,
 	};
 
 	enum BakeMode {
@@ -103,6 +104,8 @@ public:
 	bool get_shadow_reverse_cull_face() const;
 	void set_shadow_caster_mask(uint32_t p_caster_mask);
 	uint32_t get_shadow_caster_mask() const;
+	void set_allow_contact_shadows(bool p_enabled);
+	bool get_allow_contact_shadows() const;
 	void set_bake_mode(Light3D::BakeMode p_bake_mode);
 	Light3D::BakeMode get_bake_mode() const;
 	void set_projector(const Ref<Texture2D> &p_projector);

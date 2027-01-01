@@ -101,7 +101,9 @@ public:
 		FORMAT_RG16I = 44,
 		FORMAT_RGB16I = 45,
 		FORMAT_RGBA16I = 46,
-		FORMAT_MAX = 47,
+		FORMAT_ASTC_6x6 = 47,
+		FORMAT_ASTC_6x6_HDR = 48,
+		FORMAT_MAX = 49,
 	};
 
 	enum Interpolation {
@@ -142,6 +144,14 @@ public:
 		COMPRESS_SOURCE_NORMAL = 2,
 	};
 
+	enum CompressProfile {
+		COMPRESS_PROFILE_AUTOMATIC = 0,
+		COMPRESS_PROFILE_MAX_QUALITY = 1,
+		COMPRESS_PROFILE_COMPRESSED = 2,
+		COMPRESS_PROFILE_MAX_COMPRESSION = 3,
+		COMPRESS_PROFILE_MAX = 4,
+	};
+
 	enum ASTCFormat {
 		ASTC_FORMAT_4x4 = 0,
 		ASTC_FORMAT_8x8 = 1,
@@ -166,7 +176,7 @@ public:
 	void crop(int32_t p_width, int32_t p_height);
 	void flip_x();
 	void flip_y();
-	Error generate_mipmaps(bool p_renormalize = false);
+	Error generate_mipmaps(bool p_renormalize = false, bool p_preserve_alpha_test_coverage = false, float p_alpha_test_threshold = 0.5);
 	void clear_mipmaps();
 	static Ref<Image> create(int32_t p_width, int32_t p_height, bool p_use_mipmaps, Image::Format p_format);
 	static Ref<Image> create_empty(int32_t p_width, int32_t p_height, bool p_use_mipmaps, Image::Format p_format);
@@ -188,8 +198,8 @@ public:
 	Image::AlphaMode detect_alpha() const;
 	bool is_invisible() const;
 	Image::UsedChannels detect_used_channels(Image::CompressSource p_source = (Image::CompressSource)0) const;
-	Error compress(Image::CompressMode p_mode, Image::CompressSource p_source = (Image::CompressSource)0, Image::ASTCFormat p_astc_format = (Image::ASTCFormat)0);
-	Error compress_from_channels(Image::CompressMode p_mode, Image::UsedChannels p_channels, Image::ASTCFormat p_astc_format = (Image::ASTCFormat)0);
+	Error compress(Image::CompressMode p_mode, Image::CompressSource p_source = (Image::CompressSource)0, Image::CompressProfile p_profile = (Image::CompressProfile)0);
+	Error compress_from_channels(Image::CompressMode p_mode, Image::UsedChannels p_channels, Image::CompressProfile p_profile = (Image::CompressProfile)0);
 	Error decompress();
 	bool is_compressed() const;
 	void rotate_90(ClockDirection p_direction);
@@ -246,5 +256,6 @@ VARIANT_ENUM_CAST(Image::AlphaMode);
 VARIANT_ENUM_CAST(Image::CompressMode);
 VARIANT_ENUM_CAST(Image::UsedChannels);
 VARIANT_ENUM_CAST(Image::CompressSource);
+VARIANT_ENUM_CAST(Image::CompressProfile);
 VARIANT_ENUM_CAST(Image::ASTCFormat);
 

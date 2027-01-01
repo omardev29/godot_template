@@ -45,6 +45,7 @@
 
 namespace godot {
 
+class AudioStream;
 class Font;
 class String;
 class StyleBox;
@@ -61,7 +62,8 @@ public:
 		DATA_TYPE_FONT_SIZE = 3,
 		DATA_TYPE_ICON = 4,
 		DATA_TYPE_STYLEBOX = 5,
-		DATA_TYPE_MAX = 6,
+		DATA_TYPE_SOUND = 6,
+		DATA_TYPE_MAX = 7,
 	};
 
 	void set_icon(const StringName &p_name, const StringName &p_theme_type, const Ref<Texture2D> &p_texture);
@@ -106,6 +108,13 @@ public:
 	void clear_constant(const StringName &p_name, const StringName &p_theme_type);
 	PackedStringArray get_constant_list(const String &p_theme_type) const;
 	PackedStringArray get_constant_type_list() const;
+	void set_sound(const StringName &p_name, const StringName &p_theme_type, const Ref<AudioStream> &p_sound);
+	Ref<AudioStream> get_sound(const StringName &p_name, const StringName &p_theme_type) const;
+	bool has_sound(const StringName &p_name, const StringName &p_theme_type) const;
+	void rename_sound(const StringName &p_old_name, const StringName &p_name, const StringName &p_theme_type);
+	void clear_sound(const StringName &p_name, const StringName &p_theme_type);
+	PackedStringArray get_sound_list(const String &p_theme_type) const;
+	PackedStringArray get_sound_type_list() const;
 	void set_default_base_scale(float p_base_scale);
 	float get_default_base_scale() const;
 	bool has_default_base_scale() const;

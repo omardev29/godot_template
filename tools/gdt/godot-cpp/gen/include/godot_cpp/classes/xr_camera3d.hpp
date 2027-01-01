@@ -33,6 +33,7 @@
 #pragma once
 
 #include <godot_cpp/classes/camera3d.hpp>
+#include <godot_cpp/variant/string_name.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
 
@@ -44,6 +45,9 @@ class XRCamera3D : public Camera3D {
 	GDEXTENSION_CLASS(XRCamera3D, Camera3D)
 
 public:
+	void set_tracker(const StringName &p_tracker_name);
+	StringName get_tracker() const;
+
 protected:
 	template <typename T, typename B>
 	static void register_virtuals() {

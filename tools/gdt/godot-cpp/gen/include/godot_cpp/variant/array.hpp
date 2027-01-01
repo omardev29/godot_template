@@ -193,9 +193,9 @@ public:
 	Variant back() const;
 	Variant pick_random() const;
 	int64_t find(const Variant &p_what, int64_t p_from = 0) const;
-	int64_t find_custom(const Callable &p_method, int64_t p_from = 0) const;
+	int64_t find_custom(const Callable &p_callable, int64_t p_from = 0) const;
 	int64_t rfind(const Variant &p_what, int64_t p_from = -1) const;
-	int64_t rfind_custom(const Callable &p_method, int64_t p_from = -1) const;
+	int64_t rfind_custom(const Callable &p_callable, int64_t p_from = -1) const;
 	int64_t count(const Variant &p_value) const;
 	bool has(const Variant &p_value) const;
 	Variant pop_back();
@@ -210,11 +210,11 @@ public:
 	Array duplicate(bool p_deep = false) const;
 	Array duplicate_deep(int64_t p_deep_subresources_mode = 1) const;
 	Array slice(int64_t p_begin, int64_t p_end = 2147483647, int64_t p_step = 1, bool p_deep = false) const;
-	Array filter(const Callable &p_method) const;
-	Array map(const Callable &p_method) const;
-	Variant reduce(const Callable &p_method, const Variant &p_accum) const;
-	bool any(const Callable &p_method) const;
-	bool all(const Callable &p_method) const;
+	Array filter(const Callable &p_callable) const;
+	Array map(const Callable &p_callable) const;
+	Variant reduce(const Callable &p_callable, const Variant &p_accum) const;
+	bool any(const Callable &p_callable) const;
+	bool all(const Callable &p_callable) const;
 	Variant max() const;
 	Variant min() const;
 	bool is_typed() const;

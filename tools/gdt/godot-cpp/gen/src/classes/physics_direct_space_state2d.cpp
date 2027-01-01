@@ -36,11 +36,23 @@
 #include <godot_cpp/core/engine_ptrcall.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
+#include <godot_cpp/classes/physics_cast_motion_result2d.hpp>
+#include <godot_cpp/classes/physics_collide_shape_result2d.hpp>
+#include <godot_cpp/classes/physics_get_rest_info_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_point_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_ray_result2d.hpp>
+#include <godot_cpp/classes/physics_intersect_shape_result2d.hpp>
 #include <godot_cpp/classes/physics_point_query_parameters2d.hpp>
 #include <godot_cpp/classes/physics_ray_query_parameters2d.hpp>
 #include <godot_cpp/classes/physics_shape_query_parameters2d.hpp>
 
 namespace godot {
+
+Dictionary PhysicsDirectSpaceState2D::intersect_ray(const Ref<PhysicsRayQueryParameters2D> &p_parameters) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_ray", 1590275562);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Dictionary()));
+	return ::godot::internal::_call_native_mb_ret<Dictionary>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr));
+}
 
 TypedArray<Dictionary> PhysicsDirectSpaceState2D::intersect_point(const Ref<PhysicsPointQueryParameters2D> &p_parameters, int32_t p_max_results) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_point", 2118456068);
@@ -48,12 +60,6 @@ TypedArray<Dictionary> PhysicsDirectSpaceState2D::intersect_point(const Ref<Phys
 	int64_t p_max_results_encoded;
 	PtrToArg<int64_t>::encode(p_max_results, &p_max_results_encoded);
 	return ::godot::internal::_call_native_mb_ret<TypedArray<Dictionary>>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), &p_max_results_encoded);
-}
-
-Dictionary PhysicsDirectSpaceState2D::intersect_ray(const Ref<PhysicsRayQueryParameters2D> &p_parameters) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_ray", 1590275562);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Dictionary()));
-	return ::godot::internal::_call_native_mb_ret<Dictionary>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr));
 }
 
 TypedArray<Dictionary> PhysicsDirectSpaceState2D::intersect_shape(const Ref<PhysicsShapeQueryParameters2D> &p_parameters, int32_t p_max_results) {
@@ -82,6 +88,42 @@ Dictionary PhysicsDirectSpaceState2D::get_rest_info(const Ref<PhysicsShapeQueryP
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "get_rest_info", 2803666496);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Dictionary()));
 	return ::godot::internal::_call_native_mb_ret<Dictionary>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::intersect_ray_into(const Ref<PhysicsRayQueryParameters2D> &p_parameters, const Ref<PhysicsIntersectRayResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_ray_into", 2480877099);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::intersect_point_into(const Ref<PhysicsPointQueryParameters2D> &p_parameters, const Ref<PhysicsIntersectPointResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_point_into", 2338147429);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::intersect_shape_into(const Ref<PhysicsShapeQueryParameters2D> &p_parameters, const Ref<PhysicsIntersectShapeResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "intersect_shape_into", 1052395953);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::cast_motion_into(const Ref<PhysicsShapeQueryParameters2D> &p_parameters, const Ref<PhysicsCastMotionResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "cast_motion_into", 1136743640);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::collide_shape_into(const Ref<PhysicsShapeQueryParameters2D> &p_parameters, const Ref<PhysicsCollideShapeResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "collide_shape_into", 2406737026);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
+}
+
+bool PhysicsDirectSpaceState2D::get_rest_info_into(const Ref<PhysicsShapeQueryParameters2D> &p_parameters, const Ref<PhysicsGetRestInfoResult2D> &p_result) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsDirectSpaceState2D::get_class_static(), "get_rest_info_into", 328042613);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, (p_parameters != nullptr ? &p_parameters->_owner : nullptr), (p_result != nullptr ? &p_result->_owner : nullptr));
 }
 
 } // namespace godot

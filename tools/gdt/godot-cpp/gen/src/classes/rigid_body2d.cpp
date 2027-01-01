@@ -266,6 +266,18 @@ RigidBody2D::CCDMode RigidBody2D::get_continuous_collision_detection_mode() cons
 	return (RigidBody2D::CCDMode)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+Vector2 RigidBody2D::get_velocity_at_local_position(const Vector2 &p_local_position) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RigidBody2D::get_class_static(), "get_velocity_at_local_position", 2656412154);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector2()));
+	return ::godot::internal::_call_native_mb_ret<Vector2>(_gde_method_bind, _owner, &p_local_position);
+}
+
+Vector2 RigidBody2D::get_velocity_at_position(const Vector2 &p_global_point) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RigidBody2D::get_class_static(), "get_velocity_at_position", 2656412154);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector2()));
+	return ::godot::internal::_call_native_mb_ret<Vector2>(_gde_method_bind, _owner, &p_global_point);
+}
+
 void RigidBody2D::set_axis_velocity(const Vector2 &p_axis_velocity) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(RigidBody2D::get_class_static(), "set_axis_velocity", 743155724);
 	CHECK_METHOD_BIND(_gde_method_bind);

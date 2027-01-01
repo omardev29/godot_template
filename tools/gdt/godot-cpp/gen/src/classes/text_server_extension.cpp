@@ -50,6 +50,10 @@ String TextServerExtension::_get_name() const {
 	return String();
 }
 
+String TextServerExtension::_get_short_name() const {
+	return String();
+}
+
 int64_t TextServerExtension::_get_features() const {
 	return 0;
 }
@@ -107,6 +111,10 @@ RID TextServerExtension::_create_font_linked_variation(const RID &p_font_rid) {
 void TextServerExtension::_font_set_data(const RID &p_font_rid, const PackedByteArray &p_data) {}
 
 void TextServerExtension::_font_set_data_ptr(const RID &p_font_rid, const uint8_t *p_data_ptr, int64_t p_data_size) {}
+
+bool TextServerExtension::_font_validate(const RID &p_font_rid) const {
+	return false;
+}
 
 void TextServerExtension::_font_set_face_index(const RID &p_font_rid, int64_t p_face_index) {}
 

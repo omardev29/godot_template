@@ -57,6 +57,8 @@ public:
 	BoxContainer::AlignmentMode get_alignment() const;
 	void set_vertical(bool p_vertical);
 	bool is_vertical() const;
+	void set_reverse_sort(bool p_reverse_sort);
+	bool is_reverse_sort() const;
 
 protected:
 	template <typename T, typename B>

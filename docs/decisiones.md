@@ -42,7 +42,7 @@ Compilar export templates a medida del juego: módulos, optimización y build pr
    - `platform=macos target=template_release production=yes lto=full arch=x86_64|arm64` → lipo → `macos.zip` (layout `macos_template.app`)
    - `platform=android target=template_release production=yes lto=full` (**arm64, arm32, x86_64, x86_32**; NDK **derivado de `get_ndk_version()`**; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
-   - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **4.0.11**; **solo la variante nothreads**, ver sección 14)
+   - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **6.0.12**; **solo la variante nothreads**, ver sección 14)
 6. **Publica cada template** en el release `templates-{version}-{hash}` del repo que lanza el workflow: `publish_templates.py`
 
 ### SCons flags usadas
@@ -374,8 +374,8 @@ Cada uno va en su `<nombre>.template.zip`.
 
 ### 14. Web: Emscripten pinneado + variante nothreads
 
-- Godot 4.6/4.7 exige **Emscripten ≥ 4.0.0** (`platform/web/detect.py` hace `sys.exit` si es menor). Se usa **4.0.11** (la versión de la CI oficial de Godot 4.6 y 4.7) en lugar de
-  `latest`, que es una lotería.
+- Godot 4.8 exige **Emscripten ≥ 6.0.1** (`platform/web/detect.py` para el build si es menor). Se usa **6.0.12**, la de la CI
+  oficial de Godot, en lugar de `latest`, que es una lotería.
 - Se compila **solo la variante nothreads** (`threads=no` → `web_nothreads_release.zip`).
 
   El nombre del template lo construye `_get_template_name()` en

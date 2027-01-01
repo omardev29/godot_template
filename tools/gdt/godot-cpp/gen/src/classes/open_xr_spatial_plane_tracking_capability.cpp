@@ -54,4 +54,24 @@ Ref<OpenXRFutureResult> OpenXRSpatialPlaneTrackingCapability::start_entity_disco
 	return Ref<OpenXRFutureResult>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<OpenXRFutureResult>(_gde_method_bind, _owner, &p_spatial_context, &p_component_data, (p_next_snapshot_create != nullptr ? &p_next_snapshot_create->_owner : nullptr), (p_next_snapshot_query != nullptr ? &p_next_snapshot_query->_owner : nullptr), &p_user_callback));
 }
 
+OpenXRSpatialEntityExtension::TrackingState OpenXRSpatialPlaneTrackingCapability::get_built_in_tracking_state() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialPlaneTrackingCapability::get_class_static(), "get_built_in_tracking_state", 434811308);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (OpenXRSpatialEntityExtension::TrackingState(0)));
+	return (OpenXRSpatialEntityExtension::TrackingState)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
+bool OpenXRSpatialPlaneTrackingCapability::start_built_in_tracking() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialPlaneTrackingCapability::get_class_static(), "start_built_in_tracking", 2240911060);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
+void OpenXRSpatialPlaneTrackingCapability::stop_built_in_tracking(bool p_clear_trackers) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialPlaneTrackingCapability::get_class_static(), "stop_built_in_tracking", 3216645846);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_clear_trackers_encoded;
+	PtrToArg<bool>::encode(p_clear_trackers, &p_clear_trackers_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_clear_trackers_encoded);
+}
+
 } // namespace godot

@@ -53,6 +53,7 @@ namespace godot {
 class Callable;
 class Control;
 class EditorCommandPalette;
+class EditorDock;
 class EditorFileSystem;
 class EditorInspector;
 class EditorPaths;
@@ -64,6 +65,7 @@ class EditorUndoRedoManager;
 class FileSystemDock;
 class Mesh;
 class Resource;
+class ScenePaint2DEditor;
 class Script;
 class ScriptEditor;
 class SubViewport;
@@ -80,6 +82,7 @@ class EditorInterface : public Object {
 public:
 	static EditorInterface *get_singleton();
 
+	bool is_exiting() const;
 	void restart_editor(bool p_save = true);
 	EditorCommandPalette *get_command_palette() const;
 	EditorFileSystem *get_resource_filesystem() const;
@@ -89,16 +92,18 @@ public:
 	Ref<EditorSettings> get_editor_settings() const;
 	EditorToaster *get_editor_toaster() const;
 	EditorUndoRedoManager *get_editor_undo_redo() const;
+	ScenePaint2DEditor *get_scene_paint_2d() const;
 	TypedArray<Ref<Texture2D>> make_mesh_previews(const TypedArray<Ref<Mesh>> &p_meshes, int32_t p_preview_size);
 	void set_plugin_enabled(const String &p_plugin, bool p_enabled);
 	bool is_plugin_enabled(const String &p_plugin) const;
 	Ref<Theme> get_editor_theme() const;
 	Control *get_base_control() const;
-	VBoxContainer *get_editor_main_screen() const;
 	ScriptEditor *get_script_editor() const;
 	SubViewport *get_editor_viewport_2d() const;
 	SubViewport *get_editor_viewport_3d(int32_t p_idx = 0) const;
+	VBoxContainer *get_editor_main_screen() const;
 	void set_main_screen_editor(const String &p_name);
+	EditorDock *get_dock_by_name(const String &p_name);
 	void set_distraction_free_mode(bool p_enter);
 	bool is_distraction_free_mode_enabled() const;
 	bool is_multi_window_enabled() const;

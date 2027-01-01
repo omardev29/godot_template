@@ -36,6 +36,8 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
@@ -127,6 +129,7 @@ public:
 	Vector3 get_accelerometer() const;
 	Vector3 get_magnetometer() const;
 	Vector3 get_gyroscope() const;
+	Quaternion get_device_orientation() const;
 	Vector3 get_joy_accelerometer(int32_t p_device) const;
 	Vector3 get_joy_gravity(int32_t p_device) const;
 	Vector3 get_joy_gyroscope(int32_t p_device) const;
@@ -141,10 +144,17 @@ public:
 	void set_joy_motion_sensors_calibration(int32_t p_device, const Dictionary &p_calibration_info);
 	bool is_joy_motion_sensors_calibrated(int32_t p_device) const;
 	bool is_joy_motion_sensors_calibrating(int32_t p_device) const;
+	void set_joy_motion_sensors_auto_calibration_enabled(int32_t p_device, bool p_enable);
+	bool is_joy_motion_sensors_auto_calibration_enabled(int32_t p_device) const;
+	Vector2 get_joy_touchpad_finger_position(int32_t p_device, int32_t p_finger, int32_t p_touchpad = 0) const;
+	float get_joy_touchpad_finger_pressure(int32_t p_device, int32_t p_finger, int32_t p_touchpad = 0) const;
+	PackedInt32Array get_joy_touchpad_fingers(int32_t p_device, int32_t p_touchpad = 0) const;
+	int32_t get_joy_num_touchpads(int32_t p_device) const;
 	void set_gravity(const Vector3 &p_value);
 	void set_accelerometer(const Vector3 &p_value);
 	void set_magnetometer(const Vector3 &p_value);
 	void set_gyroscope(const Vector3 &p_value);
+	void set_device_orientation(const Quaternion &p_value);
 	void set_joy_light(int32_t p_device, const Color &p_color);
 	bool has_joy_light(int32_t p_device) const;
 	Vector2 get_last_mouse_velocity();

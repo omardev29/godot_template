@@ -58,6 +58,12 @@ bool OpenXRInterface::is_user_present() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+OpenXRInterface::ViewConfiguration OpenXRInterface::get_active_view_configuration() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRInterface::get_class_static(), "get_active_view_configuration", 3905272016);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (OpenXRInterface::ViewConfiguration(0)));
+	return (OpenXRInterface::ViewConfiguration)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 float OpenXRInterface::get_display_refresh_rate() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRInterface::get_class_static(), "get_display_refresh_rate", 1740695150);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0.0));
@@ -70,6 +76,12 @@ void OpenXRInterface::set_display_refresh_rate(float p_refresh_rate) {
 	double p_refresh_rate_encoded;
 	PtrToArg<double>::encode(p_refresh_rate, &p_refresh_rate_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_refresh_rate_encoded);
+}
+
+Vector2 OpenXRInterface::get_recommended_target_size() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRInterface::get_class_static(), "get_recommended_target_size", 3341600327);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector2()));
+	return ::godot::internal::_call_native_mb_ret<Vector2>(_gde_method_bind, _owner);
 }
 
 double OpenXRInterface::get_render_target_size_multiplier() const {

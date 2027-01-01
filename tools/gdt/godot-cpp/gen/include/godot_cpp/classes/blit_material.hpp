@@ -51,6 +51,7 @@ public:
 		BLEND_MODE_SUB = 2,
 		BLEND_MODE_MUL = 3,
 		BLEND_MODE_DISABLED = 4,
+		BLEND_MODE_PREMULTIPLIED_ALPHA = 5,
 	};
 
 	void set_blend_mode(BlitMaterial::BlendMode p_blend_mode);

@@ -54,6 +54,7 @@
 namespace godot {
 
 class Array;
+class AudioStream;
 class Callable;
 class Font;
 class InputEvent;
@@ -138,6 +139,7 @@ public:
 		SIZE_EXPAND_FILL = 3,
 		SIZE_SHRINK_CENTER = 4,
 		SIZE_SHRINK_END = 8,
+		SIZE_MAXIMIZE = 16,
 	};
 
 	enum MouseFilter {
@@ -243,6 +245,7 @@ public:
 	Control *find_prev_valid_focus() const;
 	Control *find_next_valid_focus() const;
 	Control *find_valid_focus_neighbor(Side p_side) const;
+	void play_theme_sound(const Ref<AudioStream> &p_stream);
 	void set_h_size_flags(BitField<Control::SizeFlags> p_flags);
 	BitField<Control::SizeFlags> get_h_size_flags() const;
 	void set_stretch_ratio(float p_ratio);
@@ -277,30 +280,35 @@ public:
 	void add_theme_font_size_override(const StringName &p_name, int32_t p_font_size);
 	void add_theme_color_override(const StringName &p_name, const Color &p_color);
 	void add_theme_constant_override(const StringName &p_name, int32_t p_constant);
+	void add_theme_sound_override(const StringName &p_name, const Ref<AudioStream> &p_audio);
 	void remove_theme_icon_override(const StringName &p_name);
 	void remove_theme_stylebox_override(const StringName &p_name);
 	void remove_theme_font_override(const StringName &p_name);
 	void remove_theme_font_size_override(const StringName &p_name);
 	void remove_theme_color_override(const StringName &p_name);
 	void remove_theme_constant_override(const StringName &p_name);
+	void remove_theme_sound_override(const StringName &p_name);
 	Ref<Texture2D> get_theme_icon(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	Ref<StyleBox> get_theme_stylebox(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	Ref<Font> get_theme_font(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	int32_t get_theme_font_size(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	Color get_theme_color(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	int32_t get_theme_constant(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
+	Ref<AudioStream> get_theme_sound(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_icon_override(const StringName &p_name) const;
 	bool has_theme_stylebox_override(const StringName &p_name) const;
 	bool has_theme_font_override(const StringName &p_name) const;
 	bool has_theme_font_size_override(const StringName &p_name) const;
 	bool has_theme_color_override(const StringName &p_name) const;
 	bool has_theme_constant_override(const StringName &p_name) const;
+	bool has_theme_sound_override(const StringName &p_name) const;
 	bool has_theme_icon(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_stylebox(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_font(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_font_size(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_color(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	bool has_theme_constant(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
+	bool has_theme_sound(const StringName &p_name, const StringName &p_theme_type = StringName()) const;
 	float get_theme_default_base_scale() const;
 	Ref<Font> get_theme_default_font() const;
 	int32_t get_theme_default_font_size() const;

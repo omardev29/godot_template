@@ -35,6 +35,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
+#include <godot_cpp/variant/typed_dictionary.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
 
@@ -47,6 +48,8 @@ class PackedStringArray;
 class PopupMenu;
 class Shortcut;
 class String;
+class StringName;
+class Variant;
 
 class EditorContextMenuPlugin : public RefCounted {
 	GDEXTENSION_CLASS(EditorContextMenuPlugin, RefCounted)
@@ -67,12 +70,16 @@ public:
 	void add_context_menu_item(const String &p_name, const Callable &p_callback, const Ref<Texture2D> &p_icon = nullptr);
 	void add_context_menu_item_from_shortcut(const String &p_name, const Ref<Shortcut> &p_shortcut, const Ref<Texture2D> &p_icon = nullptr);
 	void add_context_submenu_item(const String &p_name, PopupMenu *p_menu, const Ref<Texture2D> &p_icon = nullptr);
+	virtual void _get_menu_options(const TypedDictionary<StringName, Variant> &p_data);
 	virtual void _popup_menu(const PackedStringArray &p_paths);
 
 protected:
 	template <typename T, typename B>
 	static void register_virtuals() {
 		RefCounted::register_virtuals<T, B>();
+		if constexpr (!std::is_same_v<decltype(&B::_get_menu_options), decltype(&T::_get_menu_options)>) {
+			BIND_VIRTUAL_METHOD(T, _get_menu_options, 4155329257);
+		}
 		if constexpr (!std::is_same_v<decltype(&B::_popup_menu), decltype(&T::_popup_menu)>) {
 			BIND_VIRTUAL_METHOD(T, _popup_menu, 4015028928);
 		}

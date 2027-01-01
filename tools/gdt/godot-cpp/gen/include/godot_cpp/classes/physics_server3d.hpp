@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/variant/aabb.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/variant.hpp>
@@ -147,7 +148,9 @@ public:
 		G6DOF_JOINT_ANGULAR_SPRING_STIFFNESS = 19,
 		G6DOF_JOINT_ANGULAR_SPRING_DAMPING = 20,
 		G6DOF_JOINT_ANGULAR_SPRING_EQUILIBRIUM_POINT = 21,
-		G6DOF_JOINT_MAX = 22,
+		G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT = 22,
+		G6DOF_JOINT_ANGULAR_DRIVE_TORQUE_LIMIT = 23,
+		G6DOF_JOINT_MAX = 24,
 	};
 
 	enum G6DOFJointAxisFlag {
@@ -155,6 +158,7 @@ public:
 		G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT = 1,
 		G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING = 2,
 		G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING = 3,
+		G6DOF_JOINT_FLAG_ENABLE_ANGULAR_MOTOR = 4,
 		G6DOF_JOINT_FLAG_ENABLE_MOTOR = 4,
 		G6DOF_JOINT_FLAG_ENABLE_LINEAR_MOTOR = 5,
 		G6DOF_JOINT_FLAG_MAX = 6,
@@ -438,6 +442,8 @@ public:
 	float generic_6dof_joint_get_param(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisParam p_param) const;
 	void generic_6dof_joint_set_flag(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisFlag p_flag, bool p_enable);
 	bool generic_6dof_joint_get_flag(const RID &p_joint, Vector3::Axis p_axis, PhysicsServer3D::G6DOFJointAxisFlag p_flag) const;
+	void generic_6dof_joint_set_angular_target_rotation(const RID &p_joint, const Quaternion &p_target_rotation);
+	Quaternion generic_6dof_joint_get_angular_target_rotation(const RID &p_joint) const;
 	void free_rid(const RID &p_rid);
 	void set_active(bool p_active);
 	int32_t get_process_info(PhysicsServer3D::ProcessInfo p_process_info);

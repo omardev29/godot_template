@@ -412,6 +412,7 @@ public:
 		TEXTURE_SLICE_2D = 0,
 		TEXTURE_SLICE_CUBEMAP = 1,
 		TEXTURE_SLICE_3D = 2,
+		TEXTURE_SLICE_2D_ARRAY = 3,
 	};
 
 	enum SamplerFilter {
@@ -670,6 +671,7 @@ public:
 		SUPPORTS_RAY_QUERY = 11,
 		SUPPORTS_RAYTRACING_PIPELINE = 12,
 		SUPPORTS_HDR_OUTPUT = 13,
+		SUPPORTS_RASTERIZATION_RATE_MAP = 14,
 	};
 
 	enum Limit {
@@ -771,7 +773,7 @@ public:
 
 	RID texture_create(const Ref<RDTextureFormat> &p_format, const Ref<RDTextureView> &p_view, const TypedArray<PackedByteArray> &p_data = Array());
 	RID texture_create_shared(const Ref<RDTextureView> &p_view, const RID &p_with_texture);
-	RID texture_create_shared_from_slice(const Ref<RDTextureView> &p_view, const RID &p_with_texture, uint32_t p_layer, uint32_t p_mipmap, uint32_t p_mipmaps = 1, RenderingDevice::TextureSliceType p_slice_type = (RenderingDevice::TextureSliceType)0);
+	RID texture_create_shared_from_slice(const Ref<RDTextureView> &p_view, const RID &p_with_texture, uint32_t p_layer, uint32_t p_mipmap, uint32_t p_mipmaps = 1, RenderingDevice::TextureSliceType p_slice_type = (RenderingDevice::TextureSliceType)0, uint32_t p_layers = 0);
 	RID texture_create_from_extension(RenderingDevice::TextureType p_type, RenderingDevice::DataFormat p_format, RenderingDevice::TextureSamples p_samples, BitField<RenderingDevice::TextureUsageBits> p_usage_flags, uint64_t p_image, uint64_t p_width, uint64_t p_height, uint64_t p_depth, uint64_t p_layers, uint64_t p_mipmaps = 1);
 	Error texture_update(const RID &p_texture, uint32_t p_layer, const PackedByteArray &p_data);
 	PackedByteArray texture_get_data(const RID &p_texture, uint32_t p_layer);
@@ -785,6 +787,7 @@ public:
 	Error texture_clear(const RID &p_texture, const Color &p_color, uint32_t p_base_mipmap, uint32_t p_mipmap_count, uint32_t p_base_layer, uint32_t p_layer_count);
 	Error texture_resolve_multisample(const RID &p_from_texture, const RID &p_to_texture);
 	Ref<RDTextureFormat> texture_get_format(const RID &p_texture);
+	RenderingDevice::TextureSamples texture_get_nearest_supported_samples(const Ref<RDTextureFormat> &p_format);
 	uint64_t texture_get_native_handle(const RID &p_texture);
 	int64_t framebuffer_format_create(const TypedArray<Ref<RDAttachmentFormat>> &p_attachments, uint32_t p_view_count = 1);
 	int64_t framebuffer_format_create_multipass(const TypedArray<Ref<RDAttachmentFormat>> &p_attachments, const TypedArray<Ref<RDFramebufferPass>> &p_passes, uint32_t p_view_count = 1);

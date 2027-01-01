@@ -71,6 +71,8 @@ public:
 	Control *get_tab_control(int32_t p_tab_idx) const;
 	void set_tab_alignment(TabBar::AlignmentMode p_alignment);
 	TabBar::AlignmentMode get_tab_alignment() const;
+	void set_tab_sizing(TabBar::SizingMode p_tab_sizing);
+	TabBar::SizingMode get_tab_sizing() const;
 	void set_tabs_position(TabContainer::TabPosition p_tabs_position);
 	TabContainer::TabPosition get_tabs_position() const;
 	void set_clip_tabs(bool p_clip_tabs);

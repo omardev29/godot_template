@@ -236,4 +236,26 @@ Quaternion IterateIK3D::get_joint_limitation_rotation_offset(int32_t p_index, in
 	return ::godot::internal::_call_native_mb_ret<Quaternion>(_gde_method_bind, _owner, &p_index_encoded, &p_joint_encoded);
 }
 
+void IterateIK3D::set_joint_use_rest_for_limitation(int32_t p_index, int32_t p_joint, bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(IterateIK3D::get_class_static(), "set_joint_use_rest_for_limitation", 1383440665);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	int64_t p_joint_encoded;
+	PtrToArg<int64_t>::encode(p_joint, &p_joint_encoded);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_index_encoded, &p_joint_encoded, &p_enabled_encoded);
+}
+
+bool IterateIK3D::is_joint_using_rest_for_limitation(int32_t p_index, int32_t p_joint) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(IterateIK3D::get_class_static(), "is_joint_using_rest_for_limitation", 2522259332);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	int64_t p_joint_encoded;
+	PtrToArg<int64_t>::encode(p_joint, &p_joint_encoded);
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_index_encoded, &p_joint_encoded);
+}
+
 } // namespace godot

@@ -62,9 +62,10 @@ public:
 		ACTION_MODE_BUTTON_RELEASE = 1,
 	};
 
+	void press();
 	void set_pressed(bool p_pressed);
-	bool is_pressed() const;
 	void set_pressed_no_signal(bool p_pressed);
+	bool is_pressed() const;
 	bool is_hovered() const;
 	void set_toggle_mode(bool p_enabled);
 	bool is_toggle_mode() const;

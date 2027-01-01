@@ -1236,7 +1236,7 @@ gdt build android-arm64       # solo la de casi todos los moviles
 
 | Objetivo | Necesitas | Desde |
 |---|---|---|
-| `web` | [Emscripten](https://emscripten.org) 4.0.11, con la variable `EMSDK` (la pone `emsdk_env`) | Cualquiera |
+| `web` | [Emscripten](https://emscripten.org) 6.0.12, con la variable `EMSDK` (la pone `emsdk_env`) | Cualquiera |
 | `android` | El NDK. Se busca en `ANDROID_NDK_ROOT`, o en `ANDROID_HOME`, donde lo instala Android Studio | Cualquiera |
 | `windows-x86_64` | Visual Studio, o MinGW desde Linux | Windows, Linux |
 | `linux-arm64` | Un compilador cruzado en `CC` y `CXX` | Linux |

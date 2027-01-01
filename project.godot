@@ -18,7 +18,7 @@ run/main_scene="uid://dqqbblk6vnnqr"
 ; GLOBAL_GET, asi que pasa por ese mecanismo. Los presets de envio no llevan la
 ; feature y arrancan la escena normal.
 run/main_scene.smoke="res://_ci/smoke.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [display]

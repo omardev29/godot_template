@@ -38,9 +38,11 @@
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/projection.hpp>
 #include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/vector2.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
@@ -75,6 +77,8 @@ public:
 	virtual Vector2 _get_render_target_size();
 	virtual uint32_t _get_view_count();
 	virtual Transform3D _get_camera_transform();
+	virtual TypedArray<Projection> _get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_z_near, double p_z_far);
+	virtual TypedArray<Transform3D> _get_camera_offsets(const StringName &p_tracker_name);
 	virtual Transform3D _get_transform_for_view(uint32_t p_view, const Transform3D &p_cam_transform);
 	virtual PackedFloat64Array _get_projection_for_view(uint32_t p_view, double p_aspect, double p_z_near, double p_z_far);
 	virtual RID _get_vrs_texture();
@@ -137,6 +141,12 @@ protected:
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_get_camera_transform), decltype(&T::_get_camera_transform)>) {
 			BIND_VIRTUAL_METHOD(T, _get_camera_transform, 4183770049);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_get_camera_projections), decltype(&T::_get_camera_projections)>) {
+			BIND_VIRTUAL_METHOD(T, _get_camera_projections, 2969235509);
+		}
+		if constexpr (!std::is_same_v<decltype(&B::_get_camera_offsets), decltype(&T::_get_camera_offsets)>) {
+			BIND_VIRTUAL_METHOD(T, _get_camera_offsets, 689397652);
 		}
 		if constexpr (!std::is_same_v<decltype(&B::_get_transform_for_view), decltype(&T::_get_transform_for_view)>) {
 			BIND_VIRTUAL_METHOD(T, _get_transform_for_view, 518934792);

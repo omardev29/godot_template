@@ -38,7 +38,6 @@
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/shape3d.hpp>
-#include <godot_cpp/variant/packed_vector2_array.hpp>
 
 namespace godot {
 
@@ -96,6 +95,18 @@ Transform3D OpenXRPlaneTracker::get_mesh_offset() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRPlaneTracker::get_class_static(), "get_mesh_offset", 3229777777);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Transform3D()));
 	return ::godot::internal::_call_native_mb_ret<Transform3D>(_gde_method_bind, _owner);
+}
+
+PackedVector2Array OpenXRPlaneTracker::get_vertices() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRPlaneTracker::get_class_static(), "get_vertices", 2961356807);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedVector2Array()));
+	return ::godot::internal::_call_native_mb_ret<PackedVector2Array>(_gde_method_bind, _owner);
+}
+
+PackedInt32Array OpenXRPlaneTracker::get_indices() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRPlaneTracker::get_class_static(), "get_indices", 1930428628);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedInt32Array()));
+	return ::godot::internal::_call_native_mb_ret<PackedInt32Array>(_gde_method_bind, _owner);
 }
 
 Ref<Mesh> OpenXRPlaneTracker::get_mesh() {

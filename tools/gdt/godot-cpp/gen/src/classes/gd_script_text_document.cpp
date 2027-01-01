@@ -118,26 +118,8 @@ Array GDScriptTextDocument::references(const Dictionary &p_params) {
 	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_params);
 }
 
-Array GDScriptTextDocument::foldingRange(const Dictionary &p_params) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GDScriptTextDocument::get_class_static(), "foldingRange", 3877611628);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Array()));
-	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_params);
-}
-
-Array GDScriptTextDocument::codeLens(const Dictionary &p_params) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GDScriptTextDocument::get_class_static(), "codeLens", 3877611628);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Array()));
-	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_params);
-}
-
 Array GDScriptTextDocument::documentLink(const Dictionary &p_params) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GDScriptTextDocument::get_class_static(), "documentLink", 3877611628);
-	CHECK_METHOD_BIND_RET(_gde_method_bind, (Array()));
-	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_params);
-}
-
-Array GDScriptTextDocument::colorPresentation(const Dictionary &p_params) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GDScriptTextDocument::get_class_static(), "colorPresentation", 3877611628);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Array()));
 	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner, &p_params);
 }

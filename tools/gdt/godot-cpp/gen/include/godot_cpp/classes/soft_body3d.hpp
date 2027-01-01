@@ -93,6 +93,7 @@ public:
 	void apply_central_force(const Vector3 &p_force);
 	void set_point_pinned(int32_t p_point_index, bool p_pinned, const NodePath &p_attachment_path = NodePath(""), int32_t p_insert_at = -1);
 	bool is_point_pinned(int32_t p_point_index) const;
+	int32_t get_point_count() const;
 	void set_ray_pickable(bool p_ray_pickable);
 	bool is_ray_pickable() const;
 

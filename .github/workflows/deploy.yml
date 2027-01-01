@@ -41,6 +41,10 @@ on:
         required: false
         type: string
         default: ''
+      ci_image:
+        description: 'Imagen de CI ([ci] export_image)'
+        required: true
+        type: string
       run_id:
         description: 'Run del que bajar los artifacts. Vacio = el actual'
         required: false
@@ -51,6 +55,7 @@ permissions:
   contents: read
   # `gh run download` de otro run necesita leer la API de Actions.
   actions: read
+  packages: read
 
 env:
   # Fijado, no 'latest'. butler se autoactualiza si se le deja, y una herramienta que
@@ -66,6 +71,14 @@ jobs:
     name: itch.io — ${{ matrix.channel }}
     if: inputs.itch != ''
     runs-on: ubuntu-24.04
+    container:
+      image: ${{ inputs.ci_image }}
+      credentials:
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
     # Un canal que falle no debe impedir que los otros se publiquen.
     continue-on-error: true
     strategy:
@@ -129,19 +142,20 @@ jobs:
           test -n "$(ls -A dist 2>/dev/null)" \
             || { echo "::error::El artifact vino vacio"; exit 1; }
 
-          curl -fsSL --retry 5 --retry-delay 3 \
-            -o butler.zip \
-            "https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default"
-          unzip -q butler.zip -d butler-bin
-          chmod +x butler-bin/butler
-          ./butler-bin/butler -V
+          # La imagen lo trae. Otra puede no llevarlo.
+          if ! command -v butler > /dev/null; then
+            curl -fsSL --retry 5 --retry-delay 3 -o butler.zip \
+              "https://broth.itch.zone/butler/linux-amd64/${BUTLER_VERSION}/archive/default"
+            unzip -q butler.zip -d butler-bin; chmod +x butler-bin/butler; export PATH="$PWD/butler-bin:$PATH"
+          fi
+          butler -V
 
           cd dist && zip -qr "../${{ matrix.paquete }}" . && cd ..
           ls -lh "${{ matrix.paquete }}" | awk '{print "  paquete: "$NF" ("$5")"}'
 
           # --userversion deja el numero visible en itch y hace idempotente el push:
           # volver a lanzar el mismo tag no crea una build duplicada.
-          ./butler-bin/butler push \
+          butler push \
             "${{ matrix.paquete }}" \
             "${ITCH}:${{ matrix.channel }}" \
             --userversion "$VERSION"

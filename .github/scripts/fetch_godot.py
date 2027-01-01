@@ -5,9 +5,11 @@
     fetch_godot.py editor <version> <carpeta>    el editor de este sistema; imprime la ruta del ejecutable
 
 La suma sale del SHA512-SUMS.txt del mismo release: detecta una descarga rota o cortada, no
-un release manipulado. Python y no bash: en Windows y macOS no hay los mismos tar, xz y sha512sum.
+un release manipulado. Si GODOT_CACHE/<version> ya lo tiene, no toca la red: las imagenes de CI
+lo llevan dentro, y en los demas runners lo guarda actions/cache. Python y no bash: en Windows y macOS no hay los mismos tar, xz y sha512sum.
 """
 import hashlib
+import os
 import platform
 import shutil
 import sys
@@ -36,20 +38,31 @@ def download(version, asset, target):
     sys.exit(f"::error::No se pudo descargar {url}")
 
 
+def sha512(path):
+    digest = hashlib.sha512()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def fetch(version, asset, tmp):
-    sums, target = tmp / "sums.txt", tmp / asset
-    download(version, "SHA512-SUMS.txt", sums)
+    if cache := os.environ.get("GODOT_CACHE"):
+        tmp = Path(cache) / version
+        tmp.mkdir(parents=True, exist_ok=True)
+    sums, target = tmp / "SHA512-SUMS.txt", tmp / asset
+    if not sums.is_file() or asset not in sums.read_text():
+        download(version, "SHA512-SUMS.txt", sums)
     expected = {name: digest for digest, name in (line.split() for line in sums.read_text().splitlines() if line.strip())}
     if asset not in expected:
         sys.exit(f"::error::Godot {version} no publica {asset}.")
-    download(version, asset, target)
-    digest = hashlib.sha512()
-    with open(target, "rb") as f:
-        while chunk := f.read(1 << 20):
-            digest.update(chunk)
-    if digest.hexdigest() != expected[asset]:
-        sys.exit(f"::error::{asset}: el SHA-512 no coincide.")
-    print(f"✅ {asset}: SHA-512 correcto", file=sys.stderr)
+    cached = target.is_file() and sha512(target) == expected[asset]
+    if not cached:
+        download(version, asset, target)
+        if sha512(target) != expected[asset]:
+            target.unlink()
+            sys.exit(f"::error::{asset}: el SHA-512 no coincide.")
+    print(f"✅ {asset}: SHA-512 correcto ({'ya estaba' if cached else 'descargado'})", file=sys.stderr)
     return target
 
 
@@ -66,7 +79,7 @@ def editor(version, out, tmp):
     arm = platform.machine().lower() in ("arm64", "aarch64")
     asset, binary = {
         "Linux": (f"{name}_linux.{'arm64' if arm else 'x86_64'}.zip", f"{name}_linux.{'arm64' if arm else 'x86_64'}"),
-        "Darwin": (f"{name}_macos.universal.zip", "Godot.app/Contents/MacOS/Godot"),
+        "Darwin": (f"{name}_macos.{'arm64' if arm else 'x86_64'}.zip", "Godot.app/Contents/MacOS/Godot"),
     }[platform.system()]
     with zipfile.ZipFile(fetch(version, asset, tmp)) as z:
         z.extractall(out)

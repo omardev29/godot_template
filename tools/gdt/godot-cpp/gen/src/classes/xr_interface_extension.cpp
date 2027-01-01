@@ -136,6 +136,14 @@ Transform3D XRInterfaceExtension::_get_camera_transform() {
 	return Transform3D();
 }
 
+TypedArray<Projection> XRInterfaceExtension::_get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_z_near, double p_z_far) {
+	return TypedArray<Projection>();
+}
+
+TypedArray<Transform3D> XRInterfaceExtension::_get_camera_offsets(const StringName &p_tracker_name) {
+	return TypedArray<Transform3D>();
+}
+
 Transform3D XRInterfaceExtension::_get_transform_for_view(uint32_t p_view, const Transform3D &p_cam_transform) {
 	return Transform3D();
 }

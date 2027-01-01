@@ -45,6 +45,7 @@ class OpenXRStructureBase : public RefCounted {
 	GDEXTENSION_CLASS(OpenXRStructureBase, RefCounted)
 
 public:
+	uint64_t get_header(uint64_t p_next);
 	uint64_t get_structure_type();
 	void set_next(const Ref<OpenXRStructureBase> &p_entity);
 	Ref<OpenXRStructureBase> get_next() const;

@@ -201,6 +201,24 @@ Ref<XRTracker> XRServer::get_tracker(const StringName &p_tracker_name) const {
 	return Ref<XRTracker>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<XRTracker>(_gde_method_bind, _owner, &p_tracker_name));
 }
 
+TypedArray<Projection> XRServer::get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_near, double p_far) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRServer::get_class_static(), "get_camera_projections", 2969235509);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Projection>()));
+	double p_aspect_encoded;
+	PtrToArg<double>::encode(p_aspect, &p_aspect_encoded);
+	double p_near_encoded;
+	PtrToArg<double>::encode(p_near, &p_near_encoded);
+	double p_far_encoded;
+	PtrToArg<double>::encode(p_far, &p_far_encoded);
+	return ::godot::internal::_call_native_mb_ret<TypedArray<Projection>>(_gde_method_bind, _owner, &p_tracker_name, &p_aspect_encoded, &p_near_encoded, &p_far_encoded);
+}
+
+TypedArray<Transform3D> XRServer::get_camera_offsets(const StringName &p_tracker_name) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRServer::get_class_static(), "get_camera_offsets", 689397652);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Transform3D>()));
+	return ::godot::internal::_call_native_mb_ret<TypedArray<Transform3D>>(_gde_method_bind, _owner, &p_tracker_name);
+}
+
 Ref<XRInterface> XRServer::get_primary_interface() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRServer::get_class_static(), "get_primary_interface", 2143545064);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<XRInterface>()));

@@ -154,12 +154,16 @@ void Image::flip_y() {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
 }
 
-Error Image::generate_mipmaps(bool p_renormalize) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "generate_mipmaps", 1633102583);
+Error Image::generate_mipmaps(bool p_renormalize, bool p_preserve_alpha_test_coverage, float p_alpha_test_threshold) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "generate_mipmaps", 991832544);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Error(0)));
 	int8_t p_renormalize_encoded;
 	PtrToArg<bool>::encode(p_renormalize, &p_renormalize_encoded);
-	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_renormalize_encoded);
+	int8_t p_preserve_alpha_test_coverage_encoded;
+	PtrToArg<bool>::encode(p_preserve_alpha_test_coverage, &p_preserve_alpha_test_coverage_encoded);
+	double p_alpha_test_threshold_encoded;
+	PtrToArg<double>::encode(p_alpha_test_threshold, &p_alpha_test_threshold_encoded);
+	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_renormalize_encoded, &p_preserve_alpha_test_coverage_encoded, &p_alpha_test_threshold_encoded);
 }
 
 void Image::clear_mipmaps() {
@@ -346,28 +350,28 @@ Image::UsedChannels Image::detect_used_channels(Image::CompressSource p_source) 
 	return (Image::UsedChannels)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_source_encoded);
 }
 
-Error Image::compress(Image::CompressMode p_mode, Image::CompressSource p_source, Image::ASTCFormat p_astc_format) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "compress", 2975424957);
+Error Image::compress(Image::CompressMode p_mode, Image::CompressSource p_source, Image::CompressProfile p_profile) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "compress", 3872125418);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Error(0)));
 	int64_t p_mode_encoded;
 	PtrToArg<int64_t>::encode(p_mode, &p_mode_encoded);
 	int64_t p_source_encoded;
 	PtrToArg<int64_t>::encode(p_source, &p_source_encoded);
-	int64_t p_astc_format_encoded;
-	PtrToArg<int64_t>::encode(p_astc_format, &p_astc_format_encoded);
-	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_mode_encoded, &p_source_encoded, &p_astc_format_encoded);
+	int64_t p_profile_encoded;
+	PtrToArg<int64_t>::encode(p_profile, &p_profile_encoded);
+	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_mode_encoded, &p_source_encoded, &p_profile_encoded);
 }
 
-Error Image::compress_from_channels(Image::CompressMode p_mode, Image::UsedChannels p_channels, Image::ASTCFormat p_astc_format) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "compress_from_channels", 4212890953);
+Error Image::compress_from_channels(Image::CompressMode p_mode, Image::UsedChannels p_channels, Image::CompressProfile p_profile) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Image::get_class_static(), "compress_from_channels", 2576825933);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Error(0)));
 	int64_t p_mode_encoded;
 	PtrToArg<int64_t>::encode(p_mode, &p_mode_encoded);
 	int64_t p_channels_encoded;
 	PtrToArg<int64_t>::encode(p_channels, &p_channels_encoded);
-	int64_t p_astc_format_encoded;
-	PtrToArg<int64_t>::encode(p_astc_format, &p_astc_format_encoded);
-	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_mode_encoded, &p_channels_encoded, &p_astc_format_encoded);
+	int64_t p_profile_encoded;
+	PtrToArg<int64_t>::encode(p_profile, &p_profile_encoded);
+	return (Error)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_mode_encoded, &p_channels_encoded, &p_profile_encoded);
 }
 
 Error Image::decompress() {

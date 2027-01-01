@@ -179,7 +179,7 @@ jobs:
           path: gdt
           merge-multiple: true
 
-      # Godot 4.7 aborta al cerrarse si descubre una extension durante --import. Con la
+      # Godot 4.8 aborta al cerrarse si descubre una extension durante --import. Con la
       # extension ya en su lista, no (es lo que hace gdt en local).
       - name: Registrar la extension
         if: needs.resolve-config.outputs.cpp == 'true'
@@ -192,12 +192,21 @@ jobs:
       # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB
       # por una dependencia que no aporta nada aqui). bash existe en el contenedor y
       # en los runners de macOS, asi que un solo shell sirve para toda la matriz.
+      # En Linux viene en la imagen. En macOS lo guarda GitHub.
+      - name: Cache del editor
+        if: matrix.container == ''
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.godot-cache
+          key: godot-editor-${{ runner.os }}-${{ runner.arch }}-${{ needs.resolve-config.outputs.godot_version }}
+
       - name: Editor oficial de Godot
         shell: bash
         env:
           GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
           set -euo pipefail
+          export GODOT_CACHE="${GODOT_CACHE:-$HOME/.godot-cache}"
           BIN=$(python3 .gdci/.github/scripts/fetch_godot.py editor "$GODOT_VER" godot-bin)
           echo "GODOT_BIN=$BIN" >> "$GITHUB_ENV"
           "$BIN" --headless --version
@@ -213,7 +222,7 @@ jobs:
           FILES: ${{ matrix.templates }}
         run: |
           set -euo pipefail
-          V="${GODOT_VER//-/.}"            # Godot espera 4.7.stable, no 4.7-stable
+          V="${GODOT_VER//-/.}"            # Godot espera 4.8.stable, no 4.8-stable
           DIR="$HOME/.local/share/godot/export_templates/$V"
           [ "$RUNNER_OS" != macOS ] || DIR="$HOME/Library/Application Support/Godot/export_templates/$V"
           .gdci/.github/scripts/install_templates.sh install "$DIR"
@@ -307,7 +316,7 @@ jobs:
       # plantilla por defecto ese identificador es GODOT_VERSION_FULL_CONFIG, que es
       # LA MISMA cadena con la que se nombra el directorio de templates
       # (export_template_manager.cpp:1401 vs :1413). Por eso se deriva del basename
-      # en vez de hardcodear "4.7.stable": asi no puede desincronizarse.
+      # en vez de hardcodear "4.8.stable": asi no puede desincronizarse.
       - name: Install Android build template (AAB only)
         if: matrix.preset == 'Android AAB'
         shell: bash
@@ -339,7 +348,7 @@ jobs:
 
           # Importar primero: el checkout es un proyecto fresco sin .godot/, y
           # exportar sin cache de importacion produce un juego sin assets.
-          # Godot 4.7 aborta a veces al cerrarse, con todo ya importado (docs/bugs-ajenos.md, E7).
+          # Godot 4.8 aborta a veces al cerrarse, con todo ya importado (docs/bugs-ajenos.md, E7).
           # La segunda pasada no tiene nada que importar; un fallo de verdad se repite las tres.
           for i in 1 2 3; do
             if "$BIN" --headless --import; then break; fi
@@ -574,9 +583,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     uses: ./.github/workflows/deploy.yml
     with:
       version: ${{ needs.resolve-config.outputs.version }}
+      ci_image: ${{ needs.resolve-config.outputs.ci_image }}
       plataformas: ${{ needs.resolve-config.outputs.plataformas }}
       itch: ${{ needs.resolve-config.outputs.itch }}
       play: ${{ needs.resolve-config.outputs.play }}

@@ -108,6 +108,10 @@ bool ScriptLanguageExtension::_has_named_classes() const {
 	return false;
 }
 
+PackedStringArray ScriptLanguageExtension::_get_recognized_extensions() const {
+	return PackedStringArray();
+}
+
 bool ScriptLanguageExtension::_supports_builtin_mode() const {
 	return false;
 }
@@ -215,10 +219,6 @@ void ScriptLanguageExtension::_reload_all_scripts() {}
 void ScriptLanguageExtension::_reload_scripts(const Array &p_scripts, bool p_soft_reload) {}
 
 void ScriptLanguageExtension::_reload_tool_script(const Ref<Script> &p_script, bool p_soft_reload) {}
-
-PackedStringArray ScriptLanguageExtension::_get_recognized_extensions() const {
-	return PackedStringArray();
-}
 
 TypedArray<Dictionary> ScriptLanguageExtension::_get_public_functions() const {
 	return TypedArray<Dictionary>();

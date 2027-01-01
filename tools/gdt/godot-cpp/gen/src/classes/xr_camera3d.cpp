@@ -38,4 +38,16 @@
 
 namespace godot {
 
+void XRCamera3D::set_tracker(const StringName &p_tracker_name) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRCamera3D::get_class_static(), "set_tracker", 3304788590);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_tracker_name);
+}
+
+StringName XRCamera3D::get_tracker() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRCamera3D::get_class_static(), "get_tracker", 2002593661);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (StringName()));
+	return ::godot::internal::_call_native_mb_ret<StringName>(_gde_method_bind, _owner);
+}
+
 } // namespace godot

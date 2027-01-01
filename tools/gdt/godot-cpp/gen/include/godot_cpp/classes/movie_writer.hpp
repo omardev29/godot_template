@@ -58,7 +58,7 @@ public:
 	virtual bool _handles_file(const String &p_path) const;
 	virtual PackedStringArray _get_supported_extensions() const;
 	virtual Error _write_begin(const Vector2i &p_movie_size, uint32_t p_fps, const String &p_base_path);
-	virtual Error _write_frame(const Ref<Image> &p_frame_image, const void *p_audio_frame_block);
+	virtual Error _write_frame(const Ref<Image> &p_frame_image, const int32_t *p_audio_frame_block);
 	virtual void _write_end();
 
 protected:

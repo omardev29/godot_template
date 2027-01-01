@@ -105,6 +105,7 @@ public:
 		FEATURE_ACCESSIBILITY_SCREEN_READER = 34,
 		FEATURE_HDR_OUTPUT = 35,
 		FEATURE_PIP_MODE = 36,
+		FEATURE_EMBEDDED = 37,
 	};
 
 	enum AccessibilityRole {
@@ -243,6 +244,12 @@ public:
 		SCREEN_SENSOR = 6,
 	};
 
+	enum SensorOrientation {
+		SENSOR_ORIENTATION_UNDEFINED = 0,
+		SENSOR_ORIENTATION_PORTRAIT = 1,
+		SENSOR_ORIENTATION_LANDSCAPE = 2,
+	};
+
 	enum VirtualKeyboardType {
 		KEYBOARD_TYPE_DEFAULT = 0,
 		KEYBOARD_TYPE_MULTILINE = 1,
@@ -341,6 +348,12 @@ public:
 		WINDOW_EDGE_MAX = 8,
 	};
 
+	enum NotificationStatus {
+		NOTIFICATION_ACTIVATED = 0,
+		NOTIFICATION_DISMISSED = 1,
+		NOTIFICATION_FAILED = 2,
+	};
+
 	enum VSyncMode {
 		VSYNC_DISABLED = 0,
 		VSYNC_ENABLED = 1,
@@ -374,6 +387,7 @@ public:
 	static const int MAIN_WINDOW_ID = 0;
 	static const int INVALID_WINDOW_ID = -1;
 	static const int INVALID_INDICATOR_ID = -1;
+	static const int INVALID_NOTIFICATION_ID = -1;
 
 	static DisplayServer *get_singleton();
 
@@ -455,8 +469,8 @@ public:
 	bool clipboard_has_image() const;
 	void clipboard_set_primary(const String &p_clipboard_primary);
 	String clipboard_get_primary() const;
-	TypedArray<Rect2> get_display_cutouts() const;
-	Rect2i get_display_safe_area() const;
+	TypedArray<Rect2> get_display_cutouts(int32_t p_screen = -1) const;
+	Rect2i get_display_safe_area(int32_t p_screen = -1) const;
 	int32_t get_screen_count() const;
 	int32_t get_primary_screen() const;
 	int32_t get_keyboard_focus_screen() const;
@@ -520,6 +534,7 @@ public:
 	void window_set_exclusive(int32_t p_window_id, bool p_exclusive);
 	void window_set_ime_active(bool p_active, int32_t p_window_id = 0);
 	void window_set_ime_position(const Vector2i &p_position, int32_t p_window_id = 0);
+	void window_set_ime_rect(const Rect2i &p_rect, int32_t p_window_id = 0);
 	void window_set_vsync_mode(DisplayServer::VSyncMode p_vsync_mode, int32_t p_window_id = 0);
 	DisplayServer::VSyncMode window_get_vsync_mode(int32_t p_window_id = 0) const;
 	bool window_is_hdr_output_supported(int32_t p_window_id = 0) const;
@@ -625,6 +640,8 @@ public:
 	void cursor_set_shape(DisplayServer::CursorShape p_shape);
 	DisplayServer::CursorShape cursor_get_shape() const;
 	void cursor_set_custom_image(const Ref<Resource> &p_cursor, DisplayServer::CursorShape p_shape = (DisplayServer::CursorShape)0, const Vector2 &p_hotspot = Vector2(0, 0));
+	int32_t send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback);
+	void hide_toast_notification(int32_t p_id);
 	bool get_swap_cancel_ok();
 	void enable_for_stealing_focus(int64_t p_process_id);
 	Error dialog_show(const String &p_title, const String &p_description, const PackedStringArray &p_buttons, const Callable &p_callback);
@@ -688,6 +705,7 @@ VARIANT_ENUM_CAST(DisplayServer::AccessibilityScrollUnit);
 VARIANT_ENUM_CAST(DisplayServer::AccessibilityScrollHint);
 VARIANT_ENUM_CAST(DisplayServer::MouseMode);
 VARIANT_ENUM_CAST(DisplayServer::ScreenOrientation);
+VARIANT_ENUM_CAST(DisplayServer::SensorOrientation);
 VARIANT_ENUM_CAST(DisplayServer::VirtualKeyboardType);
 VARIANT_ENUM_CAST(DisplayServer::CursorShape);
 VARIANT_ENUM_CAST(DisplayServer::FileDialogMode);
@@ -696,6 +714,7 @@ VARIANT_ENUM_CAST(DisplayServer::ProgressState);
 VARIANT_ENUM_CAST(DisplayServer::WindowFlags);
 VARIANT_ENUM_CAST(DisplayServer::WindowEvent);
 VARIANT_ENUM_CAST(DisplayServer::WindowResizeEdge);
+VARIANT_ENUM_CAST(DisplayServer::NotificationStatus);
 VARIANT_ENUM_CAST(DisplayServer::VSyncMode);
 VARIANT_ENUM_CAST(DisplayServer::HandleType);
 VARIANT_ENUM_CAST(DisplayServer::TTSUtteranceEvent);

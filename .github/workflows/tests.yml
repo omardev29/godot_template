@@ -73,7 +73,7 @@ on:
         type: string
         default: '300'
       ci_image:
-        description: 'Imagen de CI, ej: ghcr.io/tu-usuario/godot-ci-export:4.7 (OBLIGATORIA en modo manual)'
+        description: 'Imagen de CI, ej: ghcr.io/tu-usuario/godot-ci-export:4.8 (OBLIGATORIA en modo manual)'
         required: false
         type: string
         default: ''

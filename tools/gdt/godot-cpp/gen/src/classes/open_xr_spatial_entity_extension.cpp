@@ -61,10 +61,10 @@ bool OpenXRSpatialEntityExtension::supports_component_type(OpenXRSpatialEntityEx
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_capability_encoded, &p_component_type_encoded);
 }
 
-Ref<OpenXRFutureResult> OpenXRSpatialEntityExtension::create_spatial_context(const TypedArray<Ref<OpenXRSpatialCapabilityConfigurationBaseHeader>> &p_capability_configurations, const Ref<OpenXRStructureBase> &p_next, const Callable &p_user_callback) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialEntityExtension::get_class_static(), "create_spatial_context", 1874506473);
+Ref<OpenXRFutureResult> OpenXRSpatialEntityExtension::create_spatial_context(const TypedArray<Ref<OpenXRSpatialCapabilityConfigurationBaseHeader>> &p_capability_configurations, const Ref<OpenXRStructureBase> &p_next, const Callable &p_user_callback, const Callable &p_failed_callback) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(OpenXRSpatialEntityExtension::get_class_static(), "create_spatial_context", 1586751596);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<OpenXRFutureResult>()));
-	return Ref<OpenXRFutureResult>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<OpenXRFutureResult>(_gde_method_bind, _owner, &p_capability_configurations, (p_next != nullptr ? &p_next->_owner : nullptr), &p_user_callback));
+	return Ref<OpenXRFutureResult>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<OpenXRFutureResult>(_gde_method_bind, _owner, &p_capability_configurations, (p_next != nullptr ? &p_next->_owner : nullptr), &p_user_callback, &p_failed_callback));
 }
 
 bool OpenXRSpatialEntityExtension::get_spatial_context_ready(const RID &p_spatial_context) const {

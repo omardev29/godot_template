@@ -155,6 +155,12 @@ int64_t ResourceLoader::get_resource_uid(const String &p_path) {
 	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_path);
 }
 
+String ResourceLoader::get_resource_type(const String &p_path) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ResourceLoader::get_class_static(), "get_resource_type", 1703090593);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (String()));
+	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner, &p_path);
+}
+
 PackedStringArray ResourceLoader::list_directory(const String &p_directory_path) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ResourceLoader::get_class_static(), "list_directory", 3538744774);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedStringArray()));

@@ -138,6 +138,12 @@ PackedInt32Array EditorNode3DGizmo::get_subgizmo_selection() const {
 	return ::godot::internal::_call_native_mb_ret<PackedInt32Array>(_gde_method_bind, _owner);
 }
 
+bool EditorNode3DGizmo::is_selected() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorNode3DGizmo::get_class_static(), "is_selected", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void EditorNode3DGizmo::_redraw() {}
 
 String EditorNode3DGizmo::_get_handle_name(int32_t p_id, bool p_secondary) const {

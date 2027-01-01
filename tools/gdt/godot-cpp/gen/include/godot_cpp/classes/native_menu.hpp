@@ -107,6 +107,7 @@ public:
 	int32_t find_item_index_with_tag(const RID &p_rid, const Variant &p_tag) const;
 	int32_t find_item_index_with_submenu(const RID &p_rid, const RID &p_submenu_rid) const;
 	bool is_item_checked(const RID &p_rid, int32_t p_idx) const;
+	bool is_item_indeterminate(const RID &p_rid, int32_t p_idx) const;
 	bool is_item_checkable(const RID &p_rid, int32_t p_idx) const;
 	bool is_item_radio_checkable(const RID &p_rid, int32_t p_idx) const;
 	Callable get_item_callback(const RID &p_rid, int32_t p_idx) const;
@@ -123,6 +124,7 @@ public:
 	Ref<Texture2D> get_item_icon(const RID &p_rid, int32_t p_idx) const;
 	int32_t get_item_indentation_level(const RID &p_rid, int32_t p_idx) const;
 	void set_item_checked(const RID &p_rid, int32_t p_idx, bool p_checked);
+	void set_item_indeterminate(const RID &p_rid, int32_t p_idx, bool p_indeterminate);
 	void set_item_checkable(const RID &p_rid, int32_t p_idx, bool p_checkable);
 	void set_item_radio_checkable(const RID &p_rid, int32_t p_idx, bool p_checkable);
 	void set_item_callback(const RID &p_rid, int32_t p_idx, const Callable &p_callback);

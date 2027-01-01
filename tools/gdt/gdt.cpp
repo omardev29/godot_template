@@ -787,7 +787,7 @@ static vector<fs::path> source_files(const fs::path &dir) {
 
 static const char *EXTENSION = R"([configuration]
 entry_symbol = "gdt_entry"
-compatibility_minimum = "4.7"
+compatibility_minimum = "4.8"
 reloadable = true
 
 [libraries]

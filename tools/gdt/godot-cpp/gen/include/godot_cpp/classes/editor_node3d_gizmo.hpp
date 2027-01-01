@@ -76,6 +76,7 @@ public:
 	void set_hidden(bool p_hidden);
 	bool is_subgizmo_selected(int32_t p_id) const;
 	PackedInt32Array get_subgizmo_selection() const;
+	bool is_selected() const;
 	virtual void _redraw();
 	virtual String _get_handle_name(int32_t p_id, bool p_secondary) const;
 	virtual bool _is_handle_highlighted(int32_t p_id, bool p_secondary) const;

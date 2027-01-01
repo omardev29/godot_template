@@ -190,5 +190,5 @@ pruebas no fuera lo que publicas. No compensa: [agrupar llamadas](cpp.md#que-vay
 - **`#if` que parten una llave** (dos cabeceras de clase para un mismo cuerpo): solo se mira la primera rama. En
   los demás `#if` se miran todas, y el compilador descarta lo que no exista.
 - **Herencia múltiple:** la clase de Godot tiene que ser la primera.
-- godot-cpp se compila para la API de **Godot 4.7**. Funciona en versiones posteriores de Godot 4, pero
+- godot-cpp se compila para la API de **Godot 4.8**. Funciona en versiones posteriores de Godot 4, pero
   no en anteriores.

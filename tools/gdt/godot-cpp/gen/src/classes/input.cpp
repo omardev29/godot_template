@@ -369,6 +369,12 @@ Vector3 Input::get_gyroscope() const {
 	return ::godot::internal::_call_native_mb_ret<Vector3>(_gde_method_bind, _owner);
 }
 
+Quaternion Input::get_device_orientation() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_device_orientation", 1222331677);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Quaternion()));
+	return ::godot::internal::_call_native_mb_ret<Quaternion>(_gde_method_bind, _owner);
+}
+
 Vector3 Input::get_joy_accelerometer(int32_t p_device) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_joy_accelerometer", 711720468);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector3()));
@@ -483,6 +489,66 @@ bool Input::is_joy_motion_sensors_calibrating(int32_t p_device) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_device_encoded);
 }
 
+void Input::set_joy_motion_sensors_auto_calibration_enabled(int32_t p_device, bool p_enable) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "set_joy_motion_sensors_auto_calibration_enabled", 300928843);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	int8_t p_enable_encoded;
+	PtrToArg<bool>::encode(p_enable, &p_enable_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_device_encoded, &p_enable_encoded);
+}
+
+bool Input::is_joy_motion_sensors_auto_calibration_enabled(int32_t p_device) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "is_joy_motion_sensors_auto_calibration_enabled", 1116898809);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_device_encoded);
+}
+
+Vector2 Input::get_joy_touchpad_finger_position(int32_t p_device, int32_t p_finger, int32_t p_touchpad) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_joy_touchpad_finger_position", 4135671252);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector2()));
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	int64_t p_finger_encoded;
+	PtrToArg<int64_t>::encode(p_finger, &p_finger_encoded);
+	int64_t p_touchpad_encoded;
+	PtrToArg<int64_t>::encode(p_touchpad, &p_touchpad_encoded);
+	return ::godot::internal::_call_native_mb_ret<Vector2>(_gde_method_bind, _owner, &p_device_encoded, &p_finger_encoded, &p_touchpad_encoded);
+}
+
+float Input::get_joy_touchpad_finger_pressure(int32_t p_device, int32_t p_finger, int32_t p_touchpad) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_joy_touchpad_finger_pressure", 4212583121);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0.0));
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	int64_t p_finger_encoded;
+	PtrToArg<int64_t>::encode(p_finger, &p_finger_encoded);
+	int64_t p_touchpad_encoded;
+	PtrToArg<int64_t>::encode(p_touchpad, &p_touchpad_encoded);
+	return ::godot::internal::_call_native_mb_ret<double>(_gde_method_bind, _owner, &p_device_encoded, &p_finger_encoded, &p_touchpad_encoded);
+}
+
+PackedInt32Array Input::get_joy_touchpad_fingers(int32_t p_device, int32_t p_touchpad) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_joy_touchpad_fingers", 3923454890);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedInt32Array()));
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	int64_t p_touchpad_encoded;
+	PtrToArg<int64_t>::encode(p_touchpad, &p_touchpad_encoded);
+	return ::godot::internal::_call_native_mb_ret<PackedInt32Array>(_gde_method_bind, _owner, &p_device_encoded, &p_touchpad_encoded);
+}
+
+int32_t Input::get_joy_num_touchpads(int32_t p_device) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "get_joy_num_touchpads", 923996154);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	int64_t p_device_encoded;
+	PtrToArg<int64_t>::encode(p_device, &p_device_encoded);
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_device_encoded);
+}
+
 void Input::set_gravity(const Vector3 &p_value) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "set_gravity", 3460891852);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -503,6 +569,12 @@ void Input::set_magnetometer(const Vector3 &p_value) {
 
 void Input::set_gyroscope(const Vector3 &p_value) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "set_gyroscope", 3460891852);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_value);
+}
+
+void Input::set_device_orientation(const Quaternion &p_value) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Input::get_class_static(), "set_device_orientation", 1727505552);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_value);
 }

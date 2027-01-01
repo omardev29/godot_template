@@ -94,6 +94,14 @@ public:
 		UPDATE_WIDTH_UNIT = 128,
 	};
 
+	enum ResourceAccessFlag : uint64_t {
+		RESOURCE_ACCESS_RESOURCES = 1,
+		RESOURCE_ACCESS_USERDATA = 2,
+		RESOURCE_ACCESS_FILESYSTEM = 4,
+		RESOURCE_ACCESS_PIPE = 8,
+		RESOURCE_ACCESS_NETWORK = 16,
+	};
+
 	enum ImageUnit {
 		IMAGE_UNIT_PIXEL = 0,
 		IMAGE_UNIT_PERCENT = 1,
@@ -182,6 +190,13 @@ public:
 	int32_t get_tab_size() const;
 	void set_fit_content(bool p_enabled);
 	bool is_fit_content_enabled() const;
+	void set_resize_font_to_fit(bool p_enabled);
+	bool is_resize_font_to_fit_enabled() const;
+	void set_minimum_font_size(int32_t p_size);
+	int32_t get_minimum_font_size() const;
+	void set_maximum_font_size(int32_t p_size);
+	int32_t get_maximum_font_size() const;
+	int32_t get_rendered_font_size() const;
 	void set_selection_enabled(bool p_enabled);
 	bool is_selection_enabled() const;
 	void set_context_menu_enabled(bool p_enabled);
@@ -238,6 +253,8 @@ public:
 	PopupMenu *get_menu() const;
 	bool is_menu_visible() const;
 	void menu_option(int32_t p_option);
+	BitField<RichTextLabel::ResourceAccessFlag> get_resource_access_flags() const;
+	void set_resource_access_flags(BitField<RichTextLabel::ResourceAccessFlag> p_flags);
 
 protected:
 	template <typename T, typename B>
@@ -254,5 +271,6 @@ VARIANT_ENUM_CAST(RichTextLabel::ListType);
 VARIANT_ENUM_CAST(RichTextLabel::MenuItems);
 VARIANT_ENUM_CAST(RichTextLabel::MetaUnderline);
 VARIANT_BITFIELD_CAST(RichTextLabel::ImageUpdateMask);
+VARIANT_BITFIELD_CAST(RichTextLabel::ResourceAccessFlag);
 VARIANT_ENUM_CAST(RichTextLabel::ImageUnit);
 

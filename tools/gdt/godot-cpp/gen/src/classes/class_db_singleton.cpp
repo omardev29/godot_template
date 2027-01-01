@@ -269,4 +269,10 @@ bool ClassDBSingleton::is_class_enabled(const StringName &p_class) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_class);
 }
 
+bool ClassDBSingleton::is_class_exposed(const StringName &p_class) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ClassDBSingleton::get_class_static(), "is_class_exposed", 2619796661);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_class);
+}
+
 } // namespace godot

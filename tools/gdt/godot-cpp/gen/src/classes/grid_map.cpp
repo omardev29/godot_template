@@ -429,4 +429,30 @@ void GridMap::make_baked_meshes(bool p_gen_lightmap_uv, float p_lightmap_uv_texe
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_gen_lightmap_uv_encoded, &p_lightmap_uv_texel_size_encoded);
 }
 
+void GridMap::set_debug_show_octants(bool p_enable) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GridMap::get_class_static(), "set_debug_show_octants", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enable_encoded;
+	PtrToArg<bool>::encode(p_enable, &p_enable_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enable_encoded);
+}
+
+bool GridMap::get_debug_show_octants() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GridMap::get_class_static(), "get_debug_show_octants", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
+void GridMap::set_debug_octant_color(const Color &p_color) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GridMap::get_class_static(), "set_debug_octant_color", 2920490490);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_color);
+}
+
+Color GridMap::get_debug_octant_color() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(GridMap::get_class_static(), "get_debug_octant_color", 3444240500);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Color()));
+	return ::godot::internal::_call_native_mb_ret<Color>(_gde_method_bind, _owner);
+}
+
 } // namespace godot

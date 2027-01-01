@@ -174,6 +174,12 @@ String EditorExportPreset::get_encryption_key() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
+PackedByteArray EditorExportPreset::resolve_encryption_key() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorExportPreset::get_class_static(), "resolve_encryption_key", 2115431945);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (PackedByteArray()));
+	return ::godot::internal::_call_native_mb_ret<PackedByteArray>(_gde_method_bind, _owner);
+}
+
 EditorExportPreset::ScriptExportMode EditorExportPreset::get_script_export_mode() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorExportPreset::get_class_static(), "get_script_export_mode", 2835358398);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (EditorExportPreset::ScriptExportMode(0)));

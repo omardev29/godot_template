@@ -36,6 +36,7 @@
 #include <godot_cpp/core/engine_ptrcall.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
+#include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/style_box.hpp>
@@ -451,6 +452,12 @@ Control *Control::find_valid_focus_neighbor(Side p_side) const {
 	return ::godot::internal::_call_native_mb_ret_obj<Control>(_gde_method_bind, _owner, &p_side_encoded);
 }
 
+void Control::play_theme_sound(const Ref<AudioStream> &p_stream) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "play_theme_sound", 2210767741);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_stream != nullptr ? &p_stream->_owner : nullptr));
+}
+
 void Control::set_h_size_flags(BitField<Control::SizeFlags> p_flags) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "set_h_size_flags", 394851643);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -667,6 +674,12 @@ void Control::add_theme_constant_override(const StringName &p_name, int32_t p_co
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name, &p_constant_encoded);
 }
 
+void Control::add_theme_sound_override(const StringName &p_name, const Ref<AudioStream> &p_audio) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "add_theme_sound_override", 3407455952);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name, (p_audio != nullptr ? &p_audio->_owner : nullptr));
+}
+
 void Control::remove_theme_icon_override(const StringName &p_name) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "remove_theme_icon_override", 3304788590);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -699,6 +712,12 @@ void Control::remove_theme_color_override(const StringName &p_name) {
 
 void Control::remove_theme_constant_override(const StringName &p_name) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "remove_theme_constant_override", 3304788590);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name);
+}
+
+void Control::remove_theme_sound_override(const StringName &p_name) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "remove_theme_sound_override", 3304788590);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name);
 }
@@ -739,6 +758,12 @@ int32_t Control::get_theme_constant(const StringName &p_name, const StringName &
 	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner, &p_name, &p_theme_type);
 }
 
+Ref<AudioStream> Control::get_theme_sound(const StringName &p_name, const StringName &p_theme_type) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "get_theme_sound", 1579966710);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<AudioStream>()));
+	return Ref<AudioStream>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<AudioStream>(_gde_method_bind, _owner, &p_name, &p_theme_type));
+}
+
 bool Control::has_theme_icon_override(const StringName &p_name) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "has_theme_icon_override", 2619796661);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
@@ -775,6 +800,12 @@ bool Control::has_theme_constant_override(const StringName &p_name) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_name);
 }
 
+bool Control::has_theme_sound_override(const StringName &p_name) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "has_theme_sound_override", 2619796661);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_name);
+}
+
 bool Control::has_theme_icon(const StringName &p_name, const StringName &p_theme_type) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "has_theme_icon", 866386512);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
@@ -807,6 +838,12 @@ bool Control::has_theme_color(const StringName &p_name, const StringName &p_them
 
 bool Control::has_theme_constant(const StringName &p_name, const StringName &p_theme_type) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "has_theme_constant", 866386512);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_name, &p_theme_type);
+}
+
+bool Control::has_theme_sound(const StringName &p_name, const StringName &p_theme_type) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Control::get_class_static(), "has_theme_sound", 866386512);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_name, &p_theme_type);
 }

@@ -58,7 +58,7 @@ escrito a mano.
 > `VULKAN_MIN_SDK_VERSION` en `export_plugin.cpp:304`. Es el precio de Vulkan. Con
 > `gl_compatibility` te quedas en 24.
 
-**Sobre el plazo de Google Play**: exige API 36 desde agosto de 2026 y Godot 4.7 ya trae
+**Sobre el plazo de Google Play**: exige API 36 desde agosto de 2026 y Godot 4.8 ya trae
 `targetSdk: 36`. Cumple. La siguiente subida (previsiblemente API 37, agosto de 2027) es la
 que obligará a moverse — y como el preset usa `use_gradle_build=true` para el AAB, entonces
 bastará con tocar `target_sdk` sin recompilar el motor.
@@ -92,8 +92,8 @@ El rastreo completo está en [`.github/DEPENDS.md`](../.github/DEPENDS.md). Lo e
 | **~2027** | node20 muere; `msvc-dev-cmd` no tiene sucesor | Solo afecta a compilar el motor. Tres salidas, abajo |
 | **~2027** | GitHub retira `macos-15` | Cambiar la cadena en 5 sitios |
 | **Ago 2027** | Play exigirá API 37 | `[android] target_sdk = 37` |
-| **2028-29** | Play pedirá un `compileSdk` que 4.7 no soporta | **Aquí sí toca subir de motor** |
-| **2-4 años** | Xcode deja de aceptar el proyecto de 4.7 | Ídem: subir de motor |
+| **2028-29** | Play pedirá un `compileSdk` que 4.8 no soporta | **Aquí sí toca subir de motor** |
+| **2-4 años** | Xcode deja de aceptar el proyecto de 4.8 | Ídem: subir de motor |
 | **Indefinido** | Windows, Linux, macOS, Web | Nada |
 
 **Lo que caduca no es tu juego, es la infraestructura que lo construye.** Un binario de hoy
@@ -105,11 +105,11 @@ seguirá ejecutándose en 2035; los juegos de Godot 3.x de 2018 aún funcionan.
 Cuando Play suba el API objetivo, basta con cambiar `target_sdk` en el preset **porque el AAB
 usa `use_gradle_build=true`** — no hay que recompilar el motor. Con el APK precompilado sí
 habría que hacerlo, porque el `targetSdk` va horneado dentro. Ese margen se agota el día que
-Google pida un `compileSdk` que el `android_source.zip` de 4.7 no soporte.
+Google pida un `compileSdk` que el `android_source.zip` de 4.8 no soporte.
 
 **iOS no depende de nosotros.** El pipeline exporta un proyecto Xcode sin firmar, así que el
 SDK lo pone tu Xcode y quedas aislado de las fechas de Apple. El riesgo es **fricción
-progresiva**: con los años Xcode dejará de aceptar sin quejas lo que genera 4.7. No es un muro
+progresiva**: con los años Xcode dejará de aceptar sin quejas lo que genera 4.8. No es un muro
 con fecha, es desgaste — y cuando llegue, el arreglo no es parchear el proyecto, es subir de
 versión de Godot.
 

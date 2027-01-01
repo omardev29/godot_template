@@ -106,6 +106,20 @@ String WebXRInterface::get_requested_reference_space_types() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
+void WebXRInterface::set_disable_webxr_layers(bool p_disable) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(WebXRInterface::get_class_static(), "set_disable_webxr_layers", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_disable_encoded;
+	PtrToArg<bool>::encode(p_disable, &p_disable_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_disable_encoded);
+}
+
+bool WebXRInterface::get_disable_webxr_layers() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(WebXRInterface::get_class_static(), "get_disable_webxr_layers", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 bool WebXRInterface::is_input_source_active(int32_t p_input_source_id) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(WebXRInterface::get_class_static(), "is_input_source_active", 1116898809);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));

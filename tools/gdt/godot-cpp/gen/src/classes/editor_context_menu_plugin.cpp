@@ -41,6 +41,8 @@
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/string_name.hpp>
+#include <godot_cpp/variant/variant.hpp>
 
 namespace godot {
 
@@ -67,6 +69,8 @@ void EditorContextMenuPlugin::add_context_submenu_item(const String &p_name, Pop
 	CHECK_METHOD_BIND(_gde_method_bind);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_name, (p_menu != nullptr ? &p_menu->_owner : nullptr), (p_icon != nullptr ? &p_icon->_owner : nullptr));
 }
+
+void EditorContextMenuPlugin::_get_menu_options(const TypedDictionary<StringName, Variant> &p_data) {}
 
 void EditorContextMenuPlugin::_popup_menu(const PackedStringArray &p_paths) {}
 

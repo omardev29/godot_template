@@ -46,3 +46,25 @@ public:
 	struct If {};
 	If<sizeof(int) <= 8> condition;
 };
+
+// Una clase hija repite nombres de la madre, de la suya o de Godot. Desde 4.8 no se registran otra vez.
+class Animal : public Node2D {
+public:
+	int age = 1;
+	[[Setter(set_legs)]] int legs = 4;
+	virtual String sound() { return "..."; }
+	String kind() { return "animal"; }
+	virtual void set_legs(int v) { legs = v; }
+};
+class Dog : public Animal {
+public:
+	[[Setter(set_legs)]] int paws = 0;
+	String sound() override { return "woof"; }
+	void set_legs(int v) override { legs = v * 2; paws = v; }
+	String call_kind() { return Animal::kind(); }
+};
+class Puppy : public Dog {
+public:
+	String sound() final { return "yip"; }
+	String kind() { return "puppy"; } // no es virtual: GDScript sigue llamando a la de Animal, y avisa
+};

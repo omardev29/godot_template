@@ -1282,6 +1282,18 @@ bool PhysicsServer3D::generic_6dof_joint_get_flag(const RID &p_joint, Vector3::A
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_joint, &p_axis_encoded, &p_flag_encoded);
 }
 
+void PhysicsServer3D::generic_6dof_joint_set_angular_target_rotation(const RID &p_joint, const Quaternion &p_target_rotation) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsServer3D::get_class_static(), "generic_6dof_joint_set_angular_target_rotation", 514574805);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_joint, &p_target_rotation);
+}
+
+Quaternion PhysicsServer3D::generic_6dof_joint_get_angular_target_rotation(const RID &p_joint) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsServer3D::get_class_static(), "generic_6dof_joint_get_angular_target_rotation", 3909263396);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Quaternion()));
+	return ::godot::internal::_call_native_mb_ret<Quaternion>(_gde_method_bind, _owner, &p_joint);
+}
+
 void PhysicsServer3D::free_rid(const RID &p_rid) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicsServer3D::get_class_static(), "free_rid", 2722037293);
 	CHECK_METHOD_BIND(_gde_method_bind);

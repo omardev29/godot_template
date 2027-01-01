@@ -122,6 +122,7 @@ public:
 		ARRAY_FLAG_USE_8_BONE_WEIGHTS = 134217728,
 		ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY = 268435456,
 		ARRAY_FLAG_COMPRESS_ATTRIBUTES = 536870912,
+		ARRAY_FLAG_USE_STORAGE_BUFFER = 1073741824,
 	};
 
 	enum BlendShapeMode {
@@ -139,10 +140,10 @@ public:
 	void surface_set_material(int32_t p_surf_idx, const Ref<Material> &p_material);
 	Ref<Material> surface_get_material(int32_t p_surf_idx) const;
 	Ref<Resource> create_placeholder() const;
-	Ref<ConcavePolygonShape3D> create_trimesh_shape() const;
-	Ref<ConvexPolygonShape3D> create_convex_shape(bool p_clean = true, bool p_simplify = false) const;
 	Ref<Mesh> create_outline(float p_margin) const;
 	Ref<TriangleMesh> generate_triangle_mesh() const;
+	Ref<ConcavePolygonShape3D> create_trimesh_shape() const;
+	Ref<ConvexPolygonShape3D> create_convex_shape(bool p_clean = true, bool p_simplify = false) const;
 	virtual int32_t _get_surface_count() const;
 	virtual int32_t _surface_get_array_len(int32_t p_index) const;
 	virtual int32_t _surface_get_array_index_len(int32_t p_index) const;

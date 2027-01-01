@@ -58,6 +58,14 @@ void MeshLibrary::set_item_name(int32_t p_id, const String &p_name) {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_id_encoded, &p_name);
 }
 
+void MeshLibrary::set_item_category(int32_t p_id, const StringName &p_category) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(MeshLibrary::get_class_static(), "set_item_category", 3780747571);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_id_encoded;
+	PtrToArg<int64_t>::encode(p_id, &p_id_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_id_encoded, &p_category);
+}
+
 void MeshLibrary::set_item_mesh(int32_t p_id, const Ref<Mesh> &p_mesh) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(MeshLibrary::get_class_static(), "set_item_mesh", 969122797);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -132,6 +140,14 @@ String MeshLibrary::get_item_name(int32_t p_id) const {
 	int64_t p_id_encoded;
 	PtrToArg<int64_t>::encode(p_id, &p_id_encoded);
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner, &p_id_encoded);
+}
+
+StringName MeshLibrary::get_item_category(int32_t p_id) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(MeshLibrary::get_class_static(), "get_item_category", 659327637);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (StringName()));
+	int64_t p_id_encoded;
+	PtrToArg<int64_t>::encode(p_id, &p_id_encoded);
+	return ::godot::internal::_call_native_mb_ret<StringName>(_gde_method_bind, _owner, &p_id_encoded);
 }
 
 Ref<Mesh> MeshLibrary::get_item_mesh(int32_t p_id) const {

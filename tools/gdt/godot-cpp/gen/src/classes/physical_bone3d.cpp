@@ -66,6 +66,12 @@ PhysicalBone3D::JointType PhysicalBone3D::get_joint_type() const {
 	return (PhysicalBone3D::JointType)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+RID PhysicalBone3D::get_joint_rid() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicalBone3D::get_class_static(), "get_joint_rid", 2944877500);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (RID()));
+	return ::godot::internal::_call_native_mb_ret<RID>(_gde_method_bind, _owner);
+}
+
 void PhysicalBone3D::set_joint_offset(const Transform3D &p_offset) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(PhysicalBone3D::get_class_static(), "set_joint_offset", 2952846383);
 	CHECK_METHOD_BIND(_gde_method_bind);

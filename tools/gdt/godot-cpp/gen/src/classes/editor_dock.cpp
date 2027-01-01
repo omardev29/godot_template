@@ -126,6 +126,20 @@ bool EditorDock::is_closable() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+void EditorDock::set_allow_switch_screen(bool p_allow) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorDock::get_class_static(), "set_allow_switch_screen", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_allow_encoded;
+	PtrToArg<bool>::encode(p_allow, &p_allow_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_allow_encoded);
+}
+
+bool EditorDock::is_allow_switch_screen() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorDock::get_class_static(), "is_allow_switch_screen", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void EditorDock::set_icon_name(const StringName &p_icon_name) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(EditorDock::get_class_static(), "set_icon_name", 3304788590);
 	CHECK_METHOD_BIND(_gde_method_bind);
@@ -214,10 +228,12 @@ BitField<EditorDock::DockLayout> EditorDock::get_available_layouts() const {
 	return (int64_t)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
-void EditorDock::_update_layout(int32_t p_layout) {}
+void EditorDock::_update_layout_and_slot(int32_t p_layout, int32_t p_slot) {}
 
 void EditorDock::_save_layout_to_config(const Ref<ConfigFile> &p_config, const String &p_section) const {}
 
 void EditorDock::_load_layout_from_config(const Ref<ConfigFile> &p_config, const String &p_section) {}
+
+void EditorDock::_update_layout(int32_t p_layout) {}
 
 } // namespace godot

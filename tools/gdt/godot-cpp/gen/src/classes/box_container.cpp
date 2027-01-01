@@ -76,4 +76,18 @@ bool BoxContainer::is_vertical() const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
 }
 
+void BoxContainer::set_reverse_sort(bool p_reverse_sort) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BoxContainer::get_class_static(), "set_reverse_sort", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_reverse_sort_encoded;
+	PtrToArg<bool>::encode(p_reverse_sort, &p_reverse_sort_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_reverse_sort_encoded);
+}
+
+bool BoxContainer::is_reverse_sort() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(BoxContainer::get_class_static(), "is_reverse_sort", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 } // namespace godot

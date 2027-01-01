@@ -98,6 +98,8 @@ public:
 	StringName get_autoplay() const;
 	void set_movie_quit_on_finish_enabled(bool p_enabled);
 	bool is_movie_quit_on_finish_enabled() const;
+	void set_clear_cache_on_stop_enabled(bool p_enabled);
+	bool is_clear_cache_on_stop_enabled() const;
 	double get_current_animation_position() const;
 	double get_current_animation_length() const;
 	void set_section_with_markers(const StringName &p_start_marker = StringName(), const StringName &p_end_marker = StringName());

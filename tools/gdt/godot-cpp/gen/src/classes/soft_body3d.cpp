@@ -309,6 +309,12 @@ bool SoftBody3D::is_point_pinned(int32_t p_point_index) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_point_index_encoded);
 }
 
+int32_t SoftBody3D::get_point_count() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SoftBody3D::get_class_static(), "get_point_count", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 void SoftBody3D::set_ray_pickable(bool p_ray_pickable) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SoftBody3D::get_class_static(), "set_ray_pickable", 2586408642);
 	CHECK_METHOD_BIND(_gde_method_bind);

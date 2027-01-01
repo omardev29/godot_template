@@ -66,7 +66,7 @@ o dos segundos. El [autocompletado de clangd](cpp.md#tu-editor-neovim-vs-code) f
 - `gdt.hpp` — lo que puede usar tu código: `gdt::global<T>()`
 - `gdt_class.hpp` y `gdt_bind.hpp` — solo para el código generado. El segundo decide qué se expone
 - `common.cmake` — flags que deben coincidir con el template (`deprecated=no`, hilos en Web)
-- `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.7, con un cambio de tres líneas que aplica el script de abajo
+- `godot-cpp/` — [godot-cpp](https://github.com/godotengine/godot-cpp) `7d69bf2` (MIT), ya generado para la API de 4.8, con un cambio de tres líneas que aplica el script de abajo
 - `pruebas/probar.sh <gdt> <editor> [errores|juego|includes|analisis]` — prueba el C++ contra un editor de verdad.
   `pruebas/cpp/rarezas.hpp` guarda el C++ que alguna vez falló: añade ahí cada caso nuevo
 - `pruebas/versiones.sh <gdt>` — prueba `new`, `update` y `eject`

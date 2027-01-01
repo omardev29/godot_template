@@ -39,6 +39,7 @@
 #include <godot_cpp/classes/open_xr_interaction_profile_metadata.hpp>
 #include <godot_cpp/classes/open_xrapi_extension.hpp>
 #include <godot_cpp/variant/rid.hpp>
+#include <godot_cpp/variant/string_name.hpp>
 
 namespace godot {
 
@@ -98,7 +99,15 @@ uint64_t OpenXRExtensionWrapper::_set_view_locate_info_and_get_next_pointer(void
 	return 0;
 }
 
+uint64_t OpenXRExtensionWrapper::_set_spatial_container_views_locate_info_and_get_next_pointer(const RID &p_spatial_container, void *p_next_pointer) {
+	return 0;
+}
+
 uint64_t OpenXRExtensionWrapper::_set_reference_space_create_info_and_get_next_pointer(int32_t p_reference_space_type, void *p_next_pointer) {
+	return 0;
+}
+
+uint64_t OpenXRExtensionWrapper::_set_spatial_container_create_info_and_get_next_pointer(const RID &p_spatial_container, void *p_next_pointer) {
 	return 0;
 }
 
@@ -186,6 +195,14 @@ void OpenXRExtensionWrapper::_on_viewport_composition_layer_destroyed(const void
 
 uint64_t OpenXRExtensionWrapper::_set_android_surface_swapchain_create_info_and_get_next_pointer(const Dictionary &p_property_values, void *p_next_pointer) {
 	return 0;
+}
+
+TypedArray<Projection> OpenXRExtensionWrapper::_get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_z_near, double p_z_far) {
+	return TypedArray<Projection>();
+}
+
+TypedArray<Transform3D> OpenXRExtensionWrapper::_get_camera_offsets(const StringName &p_tracker_name) {
+	return TypedArray<Transform3D>();
 }
 
 } // namespace godot

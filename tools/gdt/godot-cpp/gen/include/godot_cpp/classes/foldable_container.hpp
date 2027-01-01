@@ -75,6 +75,8 @@ public:
 	void set_title_position(FoldableContainer::TitlePosition p_title_position);
 	FoldableContainer::TitlePosition get_title_position() const;
 	void add_title_bar_control(Control *p_control);
+	Control *get_title_bar_control(int64_t p_index) const;
+	int32_t get_title_bar_control_count() const;
 	void remove_title_bar_control(Control *p_control);
 
 protected:

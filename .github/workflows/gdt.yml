@@ -33,19 +33,19 @@ jobs:
         include:
           - sistema: linux
             os: ubuntu-24.04
-            editor: Godot_v4.7-stable_linux.x86_64
-            zip: Godot_v4.7-stable_linux.x86_64.zip
-            sha256: 0b1a6c54c2c619c12e169fe9241edda4b81080b519451cec2984bf0d2c6cb73c
+            editor: Godot_v4.8-stable_linux.x86_64
+            zip: Godot_v4.8-stable_linux.x86_64.zip
+            sha256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
           - sistema: windows
             os: windows-2022
-            editor: Godot_v4.7-stable_win64_console.exe
-            zip: Godot_v4.7-stable_win64.exe.zip
-            sha256: 02a5312236f4e0209c78bcb2f52135b1963e6b8888c873c9cee81459e60bcd71
+            editor: Godot_v4.8-stable_win64_console.exe
+            zip: Godot_v4.8-stable_win64.exe.zip
+            sha256: a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
           - sistema: macos
             os: macos-15
             editor: Godot.app/Contents/MacOS/Godot
-            zip: Godot_v4.7-stable_macos.universal.zip
-            sha256: a6708c336f690e0dd8abd3d587d661707f4f33ed436946a3ec000d2fb497fd6c
+            zip: Godot_v4.8-stable_macos.arm64.zip
+            sha256: dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a
     defaults:
       run:
         shell: bash
@@ -111,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-all-errors -o editor.zip \
-            "https://github.com/godotengine/godot-builds/releases/download/4.7-stable/$ZIP"
+            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$ZIP"
           echo "$SHA  editor.zip" | shasum -a 256 -c -
           mkdir editor; unzip -q editor.zip -d editor
 

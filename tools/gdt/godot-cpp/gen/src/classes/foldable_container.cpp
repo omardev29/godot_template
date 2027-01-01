@@ -164,6 +164,20 @@ void FoldableContainer::add_title_bar_control(Control *p_control) {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_control != nullptr ? &p_control->_owner : nullptr));
 }
 
+Control *FoldableContainer::get_title_bar_control(int64_t p_index) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FoldableContainer::get_class_static(), "get_title_bar_control", 1065994134);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (nullptr));
+	int64_t p_index_encoded;
+	PtrToArg<int64_t>::encode(p_index, &p_index_encoded);
+	return ::godot::internal::_call_native_mb_ret_obj<Control>(_gde_method_bind, _owner, &p_index_encoded);
+}
+
+int32_t FoldableContainer::get_title_bar_control_count() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FoldableContainer::get_class_static(), "get_title_bar_control_count", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 void FoldableContainer::remove_title_bar_control(Control *p_control) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(FoldableContainer::get_class_static(), "remove_title_bar_control", 1496901182);
 	CHECK_METHOD_BIND(_gde_method_bind);

@@ -573,6 +573,12 @@ bool PhysicsServer3DExtension::_generic_6dof_joint_get_flag(const RID &p_joint, 
 	return false;
 }
 
+void PhysicsServer3DExtension::_generic_6dof_joint_set_angular_target_rotation(const RID &p_joint, const Quaternion &p_target_rotation) {}
+
+Quaternion PhysicsServer3DExtension::_generic_6dof_joint_get_angular_target_rotation(const RID &p_joint) const {
+	return Quaternion();
+}
+
 PhysicsServer3D::JointType PhysicsServer3DExtension::_joint_get_type(const RID &p_joint) const {
 	return PhysicsServer3D::JointType(0);
 }

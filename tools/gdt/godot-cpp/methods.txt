@@ -141,6 +141,7 @@ get_clip_stream audio_stream.hpp
 get_closest_hit_shader rd_pipeline_shader.hpp
 get_collider object.hpp
 get_collider_shape object.hpp
+get_color_gradient gradient.hpp
 get_color_initial_ramp gradient.hpp
 get_color_initial_ramp texture2d.hpp
 get_color_ramp gradient.hpp
@@ -179,6 +180,7 @@ get_diffuse_img image.hpp
 get_diffuse_texture texture2d.hpp
 get_direct_space_state physics_direct_space_state2d.hpp
 get_direct_space_state physics_direct_space_state3d.hpp
+get_dock_by_name editor_dock.hpp
 get_dock_icon texture2d.hpp
 get_dock_shortcut shortcut.hpp
 get_drag_area_control control.hpp
@@ -215,6 +217,7 @@ get_fadeout_curve curve.hpp
 get_fallback_environment environment.hpp
 get_fallback_font font.hpp
 get_fallback_icon texture2d.hpp
+get_fallback_sound audio_stream.hpp
 get_fallback_stylebox style_box.hpp
 get_feed camera_feed.hpp
 get_file_system_dock file_system_dock.hpp
@@ -234,6 +237,7 @@ get_godot_skin skin.hpp
 get_godot_to_gltf_expression expression.hpp
 get_gradient gradient.hpp
 get_gravity_damping_curve curve.hpp
+get_group visual_shader_group.hpp
 get_h_scroll_bar h_scroll_bar.hpp
 get_held_modification_stack skeleton_modification_stack2d.hpp
 get_history_undo_redo undo_redo.hpp
@@ -276,6 +280,7 @@ get_local_scene node.hpp
 get_local_shape object.hpp
 get_main_loop main_loop.hpp
 get_material material.hpp
+get_material shader_material.hpp
 get_material standard_material3d.hpp
 get_material_overlay material.hpp
 get_material_override material.hpp
@@ -320,6 +325,7 @@ get_over_texture texture2d.hpp
 get_own_certificate x509_certificate.hpp
 get_owner node.hpp
 get_packet_sequence ogg_packet_sequence.hpp
+get_painted_scene node2d.hpp
 get_panorama texture2d.hpp
 get_param_curve curve.hpp
 get_param_texture texture2d.hpp
@@ -375,6 +381,7 @@ get_scale_curve_y curve.hpp
 get_scale_curve_z curve.hpp
 get_scene node.hpp
 get_scene_node node.hpp
+get_scene_paint_2d scene_paint2d_editor.hpp
 get_scene_tile_scene packed_scene.hpp
 get_script_create_dialog script_create_dialog.hpp
 get_script_editor script_editor.hpp
@@ -401,9 +408,11 @@ get_slide_collision kinematic_collision2d.hpp
 get_slide_collision kinematic_collision3d.hpp
 get_slot_custom_icon_left texture2d.hpp
 get_slot_custom_icon_right texture2d.hpp
+get_sound audio_stream.hpp
 get_source tile_set_source.hpp
 get_space_state physics_direct_space_state2d.hpp
 get_space_state physics_direct_space_state3d.hpp
+get_spatial_container_state open_xr_spatial_container_state.hpp
 get_spec_gloss_img image.hpp
 get_specular_texture texture2d.hpp
 get_spirv rd_shader_spirv.hpp
@@ -444,10 +453,12 @@ get_theme theme.hpp
 get_theme_default_font font.hpp
 get_theme_font font.hpp
 get_theme_icon texture2d.hpp
+get_theme_sound audio_stream.hpp
 get_theme_stylebox style_box.hpp
 get_tile_data tile_data.hpp
 get_tile_set tile_set.hpp
 get_tileset tile_set.hpp
+get_title_bar_control control.hpp
 get_titlebar_hbox h_box_container.hpp
 get_tracker xr_tracker.hpp
 get_transition animation_node_state_machine_transition.hpp
@@ -464,11 +475,14 @@ get_velocity_limit_curve texture2d.hpp
 get_video_texture texture2d.hpp
 get_viewport viewport.hpp
 get_vrs_texture texture2d.hpp
+get_width_curve curve.hpp
 get_window window.hpp
 get_workspace gd_script_workspace.hpp
 get_world_2d world2d.hpp
 get_world_3d world3d.hpp
 get_xfade_curve curve.hpp
+get_xr_camera3d xr_camera3d.hpp
+get_xr_origin3d xr_origin3d.hpp
 global_menu_get_item_icon texture2d.hpp
 gui_get_focus_owner control.hpp
 gui_get_hovered_control control.hpp
@@ -502,6 +516,7 @@ render_model_new_scene_instance node3d.hpp
 rgbe_to_srgb image.hpp
 screen_get_image image.hpp
 screen_get_image_rect image.hpp
+search fuzzy_search_match.hpp
 search reg_ex_match.hpp
 server tls_options.hpp
 set_custom_interpolator property_tweener.hpp

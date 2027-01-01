@@ -83,9 +83,18 @@ public:
 		COMPONENT_TYPE_PERSISTENCE = 1000763000,
 	};
 
+	enum TrackingState {
+		TRACKING_UNSUPPORTED_CAPABILITY = -3,
+		TRACKING_NO_PERMISSION = -2,
+		TRACKING_SETUP_FAILED = -1,
+		TRACKING_NOT_ACTIVE = 0,
+		TRACKING_SETTING_UP = 1,
+		TRACKING_ENABLED = 2,
+	};
+
 	bool supports_capability(OpenXRSpatialEntityExtension::Capability p_capability);
 	bool supports_component_type(OpenXRSpatialEntityExtension::Capability p_capability, OpenXRSpatialEntityExtension::ComponentType p_component_type);
-	Ref<OpenXRFutureResult> create_spatial_context(const TypedArray<Ref<OpenXRSpatialCapabilityConfigurationBaseHeader>> &p_capability_configurations, const Ref<OpenXRStructureBase> &p_next = nullptr, const Callable &p_user_callback = Callable());
+	Ref<OpenXRFutureResult> create_spatial_context(const TypedArray<Ref<OpenXRSpatialCapabilityConfigurationBaseHeader>> &p_capability_configurations, const Ref<OpenXRStructureBase> &p_next = nullptr, const Callable &p_user_callback = Callable(), const Callable &p_failed_callback = Callable());
 	bool get_spatial_context_ready(const RID &p_spatial_context) const;
 	void free_spatial_context(const RID &p_spatial_context);
 	uint64_t get_spatial_context_handle(const RID &p_spatial_context) const;
@@ -123,4 +132,5 @@ public:
 
 VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::Capability);
 VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::ComponentType);
+VARIANT_ENUM_CAST(OpenXRSpatialEntityExtension::TrackingState);
 

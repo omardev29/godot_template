@@ -73,6 +73,8 @@ public:
 	Vector3 get_joint_limitation_right_axis_vector(int32_t p_index, int32_t p_joint) const;
 	void set_joint_limitation_rotation_offset(int32_t p_index, int32_t p_joint, const Quaternion &p_offset);
 	Quaternion get_joint_limitation_rotation_offset(int32_t p_index, int32_t p_joint) const;
+	void set_joint_use_rest_for_limitation(int32_t p_index, int32_t p_joint, bool p_enabled);
+	bool is_joint_using_rest_for_limitation(int32_t p_index, int32_t p_joint) const;
 
 protected:
 	template <typename T, typename B>

@@ -341,4 +341,18 @@ Ref<CameraAttributes> LightmapGI::get_camera_attributes() const {
 	return Ref<CameraAttributes>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<CameraAttributes>(_gde_method_bind, _owner));
 }
 
+void LightmapGI::set_specular_intensity(float p_specular_intensity) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(LightmapGI::get_class_static(), "set_specular_intensity", 373806689);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	double p_specular_intensity_encoded;
+	PtrToArg<double>::encode(p_specular_intensity, &p_specular_intensity_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_specular_intensity_encoded);
+}
+
+float LightmapGI::get_specular_intensity() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(LightmapGI::get_class_static(), "get_specular_intensity", 1740695150);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0.0));
+	return ::godot::internal::_call_native_mb_ret<double>(_gde_method_bind, _owner);
+}
+
 } // namespace godot

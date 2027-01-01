@@ -84,6 +84,10 @@ public:
 	int32_t get_max_redirects() const;
 	void set_download_file(const String &p_path);
 	String get_download_file() const;
+	void set_keep_partial_download(bool p_enabled);
+	bool is_keeping_partial_download() const;
+	void set_append_to_download_file(bool p_enabled);
+	bool is_appending_to_download_file() const;
 	int32_t get_downloaded_bytes() const;
 	int32_t get_body_size() const;
 	void set_timeout(double p_timeout);

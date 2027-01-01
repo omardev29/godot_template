@@ -356,6 +356,54 @@ Array Label::get_structured_text_bidi_override_options() const {
 	return ::godot::internal::_call_native_mb_ret<Array>(_gde_method_bind, _owner);
 }
 
+void Label::set_resize_font_to_fit(bool p_enabled) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "set_resize_font_to_fit", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enabled_encoded;
+	PtrToArg<bool>::encode(p_enabled, &p_enabled_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enabled_encoded);
+}
+
+bool Label::is_resize_font_to_fit_enabled() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "is_resize_font_to_fit_enabled", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
+void Label::set_minimum_font_size(int32_t p_size) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "set_minimum_font_size", 1286410249);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_size_encoded;
+	PtrToArg<int64_t>::encode(p_size, &p_size_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_size_encoded);
+}
+
+int32_t Label::get_minimum_font_size() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "get_minimum_font_size", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
+void Label::set_maximum_font_size(int32_t p_size) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "set_maximum_font_size", 1286410249);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_size_encoded;
+	PtrToArg<int64_t>::encode(p_size, &p_size_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_size_encoded);
+}
+
+int32_t Label::get_maximum_font_size() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "get_maximum_font_size", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
+int32_t Label::get_rendered_font_size() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "get_rendered_font_size", 3905245786);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));
+	return ::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 Rect2 Label::get_character_bounds(int32_t p_pos) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Label::get_class_static(), "get_character_bounds", 3327874267);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Rect2()));

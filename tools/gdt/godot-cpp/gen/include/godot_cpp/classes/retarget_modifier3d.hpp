@@ -56,6 +56,8 @@ public:
 
 	void set_profile(const Ref<SkeletonProfile> &p_profile);
 	Ref<SkeletonProfile> get_profile() const;
+	void set_copy_bone_skin_scale(bool p_enabled);
+	bool is_copying_bone_skin_scale() const;
 	void set_use_global_pose(bool p_use_global_pose);
 	bool is_using_global_pose() const;
 	void set_enable_flags(BitField<RetargetModifier3D::TransformFlag> p_enable_flags);

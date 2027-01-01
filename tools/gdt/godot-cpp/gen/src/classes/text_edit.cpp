@@ -1253,6 +1253,20 @@ void TextEdit::delete_selection(int32_t p_caret_index) {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_caret_index_encoded);
 }
 
+void TextEdit::set_selection_handle_enabled(bool p_enable) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TextEdit::get_class_static(), "set_selection_handle_enabled", 2586408642);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_enable_encoded;
+	PtrToArg<bool>::encode(p_enable, &p_enable_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_enable_encoded);
+}
+
+bool TextEdit::is_selection_handle_enabled() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TextEdit::get_class_static(), "is_selection_handle_enabled", 36873697);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner);
+}
+
 void TextEdit::set_line_wrapping_mode(TextEdit::LineWrappingMode p_mode) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TextEdit::get_class_static(), "set_line_wrapping_mode", 2525115309);
 	CHECK_METHOD_BIND(_gde_method_bind);

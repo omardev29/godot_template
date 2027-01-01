@@ -6,7 +6,7 @@
 
 ```bash
 gdt new ../mi-juego && cd ../mi-juego
-gdt build          # compila el C++; luego ábrelo con Godot 4.7, el oficial
+gdt build          # compila el C++; luego ábrelo con Godot 4.8, el oficial
 ```
 
 ## En GitHub

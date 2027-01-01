@@ -54,6 +54,44 @@ HorizontalAlignment SpinBox::get_horizontal_alignment() const {
 	return (HorizontalAlignment)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
 }
 
+void SpinBox::set_format(const String &p_format) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "set_format", 83702148);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_format);
+}
+
+String SpinBox::get_format() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "get_format", 201670096);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (String()));
+	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
+}
+
+void SpinBox::set_plural_format(const String &p_format) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "set_plural_format", 83702148);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_format);
+}
+
+String SpinBox::get_plural_format() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "get_plural_format", 201670096);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (String()));
+	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
+}
+
+void SpinBox::set_format_auto_translate_mode(Node::AutoTranslateMode p_mode) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "set_format_auto_translate_mode", 776149714);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_mode_encoded;
+	PtrToArg<int64_t>::encode(p_mode, &p_mode_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_mode_encoded);
+}
+
+Node::AutoTranslateMode SpinBox::get_format_auto_translate_mode() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "get_format_auto_translate_mode", 2498906432);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Node::AutoTranslateMode(0)));
+	return (Node::AutoTranslateMode)::godot::internal::_call_native_mb_ret<int64_t>(_gde_method_bind, _owner);
+}
+
 void SpinBox::set_suffix(const String &p_suffix) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(SpinBox::get_class_static(), "set_suffix", 83702148);
 	CHECK_METHOD_BIND(_gde_method_bind);

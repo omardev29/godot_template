@@ -83,6 +83,7 @@ public:
 	void set_item_icon_max_width(int32_t p_index, int32_t p_width);
 	void set_item_icon_modulate(int32_t p_index, const Color &p_modulate);
 	void set_item_checked(int32_t p_index, bool p_checked);
+	void set_item_indeterminate(int32_t p_index, bool p_indeterminate);
 	void set_item_id(int32_t p_index, int32_t p_id);
 	void set_item_accelerator(int32_t p_index, Key p_accel);
 	void set_item_metadata(int32_t p_index, const Variant &p_metadata);
@@ -109,6 +110,7 @@ public:
 	int32_t get_item_icon_max_width(int32_t p_index) const;
 	Color get_item_icon_modulate(int32_t p_index) const;
 	bool is_item_checked(int32_t p_index) const;
+	bool is_item_indeterminate(int32_t p_index) const;
 	int32_t get_item_id(int32_t p_index) const;
 	int32_t get_item_index(int32_t p_id) const;
 	Key get_item_accelerator(int32_t p_index) const;

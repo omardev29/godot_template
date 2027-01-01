@@ -36,6 +36,7 @@
 #include <godot_cpp/core/engine_ptrcall.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
+#include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/style_box.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
@@ -143,6 +144,18 @@ Ref<StyleBox> ThemeDB::get_fallback_stylebox() {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ThemeDB::get_class_static(), "get_fallback_stylebox", 496040854);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<StyleBox>()));
 	return Ref<StyleBox>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<StyleBox>(_gde_method_bind, _owner));
+}
+
+void ThemeDB::set_fallback_sound(const Ref<AudioStream> &p_audio) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ThemeDB::get_class_static(), "set_fallback_sound", 2210767741);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, (p_audio != nullptr ? &p_audio->_owner : nullptr));
+}
+
+Ref<AudioStream> ThemeDB::get_fallback_sound() {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(ThemeDB::get_class_static(), "get_fallback_sound", 1183832186);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Ref<AudioStream>()));
+	return Ref<AudioStream>::_gde_internal_constructor(::godot::internal::_call_native_mb_ret_obj<AudioStream>(_gde_method_bind, _owner));
 }
 
 } // namespace godot

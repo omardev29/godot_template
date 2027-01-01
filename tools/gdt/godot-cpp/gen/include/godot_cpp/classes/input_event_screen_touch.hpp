@@ -54,6 +54,8 @@ public:
 	void set_canceled(bool p_canceled);
 	void set_double_tap(bool p_double_tap);
 	bool is_double_tap() const;
+	void set_long_press(bool p_long_press);
+	bool is_long_press() const;
 
 protected:
 	template <typename T, typename B>

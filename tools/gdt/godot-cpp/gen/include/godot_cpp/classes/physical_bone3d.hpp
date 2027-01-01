@@ -33,6 +33,7 @@
 #pragma once
 
 #include <godot_cpp/classes/physics_body3d.hpp>
+#include <godot_cpp/variant/rid.hpp>
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
@@ -66,6 +67,7 @@ public:
 	void apply_impulse(const Vector3 &p_impulse, const Vector3 &p_position = Vector3(0, 0, 0));
 	void set_joint_type(PhysicalBone3D::JointType p_joint_type);
 	PhysicalBone3D::JointType get_joint_type() const;
+	RID get_joint_rid() const;
 	void set_joint_offset(const Transform3D &p_offset);
 	Transform3D get_joint_offset() const;
 	void set_joint_rotation(const Vector3 &p_euler);

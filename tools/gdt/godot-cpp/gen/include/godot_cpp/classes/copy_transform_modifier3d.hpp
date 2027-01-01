@@ -82,6 +82,8 @@ public:
 	bool is_axis_y_inverted(int32_t p_index) const;
 	void set_axis_z_inverted(int32_t p_index, bool p_enabled);
 	bool is_axis_z_inverted(int32_t p_index) const;
+	void set_global(int32_t p_index, bool p_enabled);
+	bool is_global(int32_t p_index) const;
 	void set_relative(int32_t p_index, bool p_enabled);
 	bool is_relative(int32_t p_index) const;
 	void set_additive(int32_t p_index, bool p_enabled);

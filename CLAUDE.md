@@ -47,7 +47,7 @@ puede resolver con plantillas en `gdt_bind.hpp`, mejor ahí.
 
 ### Las pruebas
 
-Desde `tools/gdt`. `<godot>` es un editor de Godot 4.7, vale el oficial.
+Desde `tools/gdt`. `<godot>` es un editor de Godot 4.8, vale el oficial.
 
 | | Qué comprueba |
 |---|---|

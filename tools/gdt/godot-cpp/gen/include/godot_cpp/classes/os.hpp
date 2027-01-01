@@ -135,6 +135,7 @@ public:
 	void delay_usec(int32_t p_usec) const;
 	void delay_msec(int32_t p_msec) const;
 	String get_locale() const;
+	PackedStringArray get_preferred_locales() const;
 	String get_locale_language() const;
 	String get_model_name() const;
 	bool is_userfs_persistent() const;

@@ -49,6 +49,7 @@ struct Glyph {
 	RID font_rid;
 	int font_size = 0;
 	int32_t index = 0;
+	int span_index = -1;
 };
 
 GDVIRTUAL_NATIVE_PTR(Glyph);

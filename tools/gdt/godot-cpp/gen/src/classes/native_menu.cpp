@@ -313,6 +313,14 @@ bool NativeMenu::is_item_checked(const RID &p_rid, int32_t p_idx) const {
 	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_rid, &p_idx_encoded);
 }
 
+bool NativeMenu::is_item_indeterminate(const RID &p_rid, int32_t p_idx) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(NativeMenu::get_class_static(), "is_item_indeterminate", 3120086654);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
+	int64_t p_idx_encoded;
+	PtrToArg<int64_t>::encode(p_idx, &p_idx_encoded);
+	return ::godot::internal::_call_native_mb_ret<int8_t>(_gde_method_bind, _owner, &p_rid, &p_idx_encoded);
+}
+
 bool NativeMenu::is_item_checkable(const RID &p_rid, int32_t p_idx) const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(NativeMenu::get_class_static(), "is_item_checkable", 3120086654);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (false));
@@ -441,6 +449,16 @@ void NativeMenu::set_item_checked(const RID &p_rid, int32_t p_idx, bool p_checke
 	int8_t p_checked_encoded;
 	PtrToArg<bool>::encode(p_checked, &p_checked_encoded);
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_rid, &p_idx_encoded, &p_checked_encoded);
+}
+
+void NativeMenu::set_item_indeterminate(const RID &p_rid, int32_t p_idx, bool p_indeterminate) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(NativeMenu::get_class_static(), "set_item_indeterminate", 2658558584);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int64_t p_idx_encoded;
+	PtrToArg<int64_t>::encode(p_idx, &p_idx_encoded);
+	int8_t p_indeterminate_encoded;
+	PtrToArg<bool>::encode(p_indeterminate, &p_indeterminate_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_rid, &p_idx_encoded, &p_indeterminate_encoded);
 }
 
 void NativeMenu::set_item_checkable(const RID &p_rid, int32_t p_idx, bool p_checkable) {

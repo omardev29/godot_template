@@ -67,6 +67,8 @@ public:
 	float get_reference_range_min(int32_t p_index) const;
 	void set_reference_range_max(int32_t p_index, float p_range_max);
 	float get_reference_range_max(int32_t p_index) const;
+	void set_global(int32_t p_index, bool p_enabled);
+	bool is_global(int32_t p_index) const;
 	void set_relative(int32_t p_index, bool p_enabled);
 	bool is_relative(int32_t p_index) const;
 	void set_additive(int32_t p_index, bool p_enabled);

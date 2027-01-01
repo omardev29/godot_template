@@ -194,6 +194,24 @@ void XRInterface::stop_passthrough() {
 	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
 }
 
+TypedArray<Projection> XRInterface::get_camera_projections(const StringName &p_tracker_name, double p_aspect, double p_near, double p_far) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRInterface::get_class_static(), "get_camera_projections", 2969235509);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Projection>()));
+	double p_aspect_encoded;
+	PtrToArg<double>::encode(p_aspect, &p_aspect_encoded);
+	double p_near_encoded;
+	PtrToArg<double>::encode(p_near, &p_near_encoded);
+	double p_far_encoded;
+	PtrToArg<double>::encode(p_far, &p_far_encoded);
+	return ::godot::internal::_call_native_mb_ret<TypedArray<Projection>>(_gde_method_bind, _owner, &p_tracker_name, &p_aspect_encoded, &p_near_encoded, &p_far_encoded);
+}
+
+TypedArray<Transform3D> XRInterface::get_camera_offsets(const StringName &p_tracker_name) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRInterface::get_class_static(), "get_camera_offsets", 689397652);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (TypedArray<Transform3D>()));
+	return ::godot::internal::_call_native_mb_ret<TypedArray<Transform3D>>(_gde_method_bind, _owner, &p_tracker_name);
+}
+
 Transform3D XRInterface::get_transform_for_view(uint32_t p_view, const Transform3D &p_cam_transform) {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(XRInterface::get_class_static(), "get_transform_for_view", 518934792);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (Transform3D()));

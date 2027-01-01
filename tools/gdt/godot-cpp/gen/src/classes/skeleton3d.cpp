@@ -272,18 +272,38 @@ Vector3 Skeleton3D::get_bone_pose_scale(int32_t p_bone_idx) const {
 	return ::godot::internal::_call_native_mb_ret<Vector3>(_gde_method_bind, _owner, &p_bone_idx_encoded);
 }
 
-void Skeleton3D::reset_bone_pose(int32_t p_bone_idx) {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "reset_bone_pose", 1286410249);
+void Skeleton3D::set_bone_skin_scale(int32_t p_bone_idx, const Vector3 &p_skin_scale) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "set_bone_skin_scale", 1530502735);
 	CHECK_METHOD_BIND(_gde_method_bind);
 	int64_t p_bone_idx_encoded;
 	PtrToArg<int64_t>::encode(p_bone_idx, &p_bone_idx_encoded);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_bone_idx_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_bone_idx_encoded, &p_skin_scale);
 }
 
-void Skeleton3D::reset_bone_poses() {
-	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "reset_bone_poses", 3218959716);
+Vector3 Skeleton3D::get_bone_skin_scale(int32_t p_bone_idx) const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "get_bone_skin_scale", 711720468);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (Vector3()));
+	int64_t p_bone_idx_encoded;
+	PtrToArg<int64_t>::encode(p_bone_idx, &p_bone_idx_encoded);
+	return ::godot::internal::_call_native_mb_ret<Vector3>(_gde_method_bind, _owner, &p_bone_idx_encoded);
+}
+
+void Skeleton3D::reset_bone_pose(int32_t p_bone_idx, bool p_reset_bone_skin_scale) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "reset_bone_pose", 4023243586);
 	CHECK_METHOD_BIND(_gde_method_bind);
-	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner);
+	int64_t p_bone_idx_encoded;
+	PtrToArg<int64_t>::encode(p_bone_idx, &p_bone_idx_encoded);
+	int8_t p_reset_bone_skin_scale_encoded;
+	PtrToArg<bool>::encode(p_reset_bone_skin_scale, &p_reset_bone_skin_scale_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_bone_idx_encoded, &p_reset_bone_skin_scale_encoded);
+}
+
+void Skeleton3D::reset_bone_poses(bool p_reset_bone_skin_scale) {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(Skeleton3D::get_class_static(), "reset_bone_poses", 107499316);
+	CHECK_METHOD_BIND(_gde_method_bind);
+	int8_t p_reset_bone_skin_scale_encoded;
+	PtrToArg<bool>::encode(p_reset_bone_skin_scale, &p_reset_bone_skin_scale_encoded);
+	::godot::internal::_call_native_mb_no_ret(_gde_method_bind, _owner, &p_reset_bone_skin_scale_encoded);
 }
 
 bool Skeleton3D::is_bone_enabled(int32_t p_bone_idx) const {

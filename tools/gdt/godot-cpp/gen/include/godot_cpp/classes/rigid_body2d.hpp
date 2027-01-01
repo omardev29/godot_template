@@ -105,6 +105,8 @@ public:
 	bool is_contact_monitor_enabled() const;
 	void set_continuous_collision_detection_mode(RigidBody2D::CCDMode p_mode);
 	RigidBody2D::CCDMode get_continuous_collision_detection_mode() const;
+	Vector2 get_velocity_at_local_position(const Vector2 &p_local_position) const;
+	Vector2 get_velocity_at_position(const Vector2 &p_global_point) const;
 	void set_axis_velocity(const Vector2 &p_axis_velocity);
 	void apply_central_impulse(const Vector2 &p_impulse = Vector2(0, 0));
 	void apply_impulse(const Vector2 &p_impulse, const Vector2 &p_position = Vector2(0, 0));

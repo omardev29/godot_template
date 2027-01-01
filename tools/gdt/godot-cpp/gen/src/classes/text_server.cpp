@@ -55,6 +55,12 @@ String TextServer::get_name() const {
 	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
 }
 
+String TextServer::get_short_name() const {
+	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TextServer::get_class_static(), "get_short_name", 201670096);
+	CHECK_METHOD_BIND_RET(_gde_method_bind, (String()));
+	return ::godot::internal::_call_native_mb_ret<String>(_gde_method_bind, _owner);
+}
+
 int64_t TextServer::get_features() const {
 	static GDExtensionMethodBindPtr _gde_method_bind = ::godot::internal::get_method_bind(TextServer::get_class_static(), "get_features", 3905245786);
 	CHECK_METHOD_BIND_RET(_gde_method_bind, (0));

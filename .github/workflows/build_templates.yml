@@ -28,7 +28,7 @@ env:
   # La versión de Godot sale de game.toml y la imagen de [ci] (config.py).
   # El NDK se DERIVA de get_ndk_version() del source (job preflight).
   # Emscripten sí se fija: el source solo declara el mínimo. preflight comprueba el pin.
-  EMSDK_VERSION: '4.0.11'
+  EMSDK_VERSION: '6.0.12'
   # Toolchain oficial de la CI de Godot. VERIFICADO ejecutándolo en local, no leído de
   # la documentación (que menciona valores de SDKs anteriores): esta release trae
   # GCC 15.2.0 contra glibc 2.34 → cubre Ubuntu 22.04+, Debian 12+, RHEL 9+, Fedora 35+.
@@ -226,7 +226,7 @@ jobs:
             || bad 'La variante nothreads de Web ya no existe: revisa variant/thread_support en los presets.'
 
           echo "=== 4. Emscripten: el pin debe ser >= el mínimo del source ==="
-          MIN=$(grep -oE 'minimum Emscripten version to build Godot is [0-9]+\.[0-9]+\.[0-9]+' \
+          MIN=$(grep -oE 'Godot requires Emscripten [0-9]+\.[0-9]+\.[0-9]+' \
                   godot/platform/web/detect.py | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           PIN="${EMSDK_VERSION}"
           if [ -z "$MIN" ]; then
@@ -235,26 +235,6 @@ jobs:
             ok "emsdk $PIN >= mínimo $MIN"
           else
             bad "EMSDK_VERSION=$PIN es ANTERIOR al mínimo que exige Godot ($MIN). Sube el pin en env."
-          fi
-
-          # El minimo GENERAL de Emscripten (4.0.0) no es el unico que importa: closure
-          # tiene el suyo propio, MAS ALTO, y no falla si no se cumple. detect.py:206-211:
-          #     if env["use_closure_compiler"] and cc_semver < (4, 0, 11):
-          #         print_warning('... using "use_closure_compiler=no" instead.')
-          #         env["use_closure_compiler"] = False
-          # o sea que con 4.0.10 el build sale VERDE, sin closure y con el bundle web
-          # bastante mas gordo. Y EMSDK_VERSION esta pinchado justo en 4.0.11: el minimo
-          # EXACTO. Cualquier bajada, aunque sea de un patch, cruza el umbral sin ruido.
-          # El minimo se lee del source, no se escribe a mano, para que suba solo.
-          CLOSURE_MIN=$(grep -oE 'use_closure_compiler=yes" support requires Emscripten [0-9]+\.[0-9]+\.[0-9]+' \
-                          godot/platform/web/detect.py | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          if [ -z "$CLOSURE_MIN" ]; then
-            bad "No se pudo leer el mínimo de use_closure_compiler de platform/web/detect.py."
-          elif [ "$(printf '%s\n%s\n' "$CLOSURE_MIN" "$PIN" | sort -V | head -1)" = "$CLOSURE_MIN" ]; then
-            ok "emsdk $PIN >= mínimo de closure $CLOSURE_MIN"
-          else
-            bad "EMSDK_VERSION=$PIN < $CLOSURE_MIN: use_closure_compiler se desactivaría EN SILENCIO"
-            bad "       (solo un print_warning) y el bundle web saldría sin minificar."
           fi
 
           echo "=== 5. Versión del NDK de Android (derivada del source) ==="
@@ -550,7 +530,7 @@ jobs:
       # oficiales de LLVM y se cachea el resultado.
       #
       # Si el build de Windows empieza a fallar tras subir LLVM_VERSION, bajarla es
-      # lo primero que hay que probar: Godot 4.7 no se prueba contra LLVM futuros.
+      # lo primero que hay que probar: Godot 4.8 no se prueba contra LLVM futuros.
       - name: Restore LLVM cache
         id: llvm-cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
@@ -943,17 +923,14 @@ jobs:
       - name: Install Swappy Frame Pacing (optional)
         run: |
           cd godot
-          # ::warning:: y no un echo normal: con echo el aviso se pierde entre miles
-          # de lineas y el release sale con templates de Android sin frame pacing sin
-          # que nadie se entere.
-          # python3, NO `python`: ubuntu:24.04 no crea el alias sin sufijo (no instala
-          # python-is-python3), y el script lleva shebang `#!/usr/bin/env python`.
-          # Con `python` pelado el comando fallaria por FALTA DE INTERPRETE, el
-          # `|| echo` lo capturaria, y el aviso diria "no se pudo descargar" mientras
-          # el verdadero motivo es otro. Resultado: templates de Android sin frame
-          # pacing, con un mensaje que despista. El script solo usa stdlib.
-          python3 misc/scripts/install_swappy_android.py \
-            || echo "::warning::Swappy no se pudo descargar: los templates de Android saldran con swappy=no (sin frame pacing)." 
+          # La imagen ya lo trae. Si no, se descarga; y si falla, se avisa y se compila sin el.
+          SWAPPY="${GODOT_CACHE:-/nada}/$GODOT_VERSION/swappy"
+          if [ -d "$SWAPPY" ]; then
+            mkdir -p thirdparty/swappy-frame-pacing; cp -r "$SWAPPY/." thirdparty/swappy-frame-pacing/
+          else
+            python3 misc/scripts/install_swappy_android.py \
+              || echo "::warning::Swappy no se pudo descargar: los templates de Android saldran sin frame pacing."
+          fi
           if [ -f thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a ]; then
             echo "SWAPPY_FLAG=" >> "$GITHUB_ENV"
           else
@@ -1271,12 +1248,7 @@ jobs:
       # justamente para que emcc funcione SIN `source emsdk_env.sh` (los pasos de
       # Actions corren con `bash -e {0}`, que no es un shell de login).
       #
-      # Se comprueba que la version REAL del emcc de la imagen coincide con el pin del
-      # workflow. Son dos fuentes distintas (ARG del Dockerfile vs env: de aqui) y
-      # pueden divergir en silencio. Importa mas de lo que parece: use_closure_compiler
-      # exige >= 4.0.11 y, si no se cumple, platform/web/detect.py:206-211 lo desactiva
-      # SOLO con un print_warning -- el build seguiria verde y el bundle saldria sin
-      # minificar. El pin esta justo en ese minimo exacto.
+      # Se dice que version trae de verdad: puede no ser la probada (EMSDK_VERSION).
       - name: Version de Emscripten
         shell: bash
         run: |
@@ -1297,7 +1269,7 @@ jobs:
           # que un fallo fijo, porque ese INFO solo sale cuando la cache esta fria: el
           # paso pasaria unas veces si y otras no.
           # La linea buena es la unica que empieza por "emcc ":
-          #   emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 4.0.11 (<sha>)
+          #   emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 6.0.12 (<sha>)
           # y el unico x.y.z de esa linea es la version (el sha es hex sin puntos).
           VLINE=$(printf '%s\n' "$RAW" | grep -m1 '^emcc ') || true
           REAL=$(printf '%s\n' "$VLINE" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+') || true
@@ -1344,11 +1316,7 @@ jobs:
       #   nunca llego a aplicarse aqui: web ya venia compilando con -Os.
       #
       # use_closure_compiler=yes
-      #   Minifica el JS de pegamento de Emscripten. Viene a False por defecto
-      #   (detect.py:58) y exige Emscripten >= 4.0.11 (detect.py:206-211); si no
-      #   se cumple, se desactiva SOLA con un warning. EMSDK_VERSION esta fijado
-      #   justo en 4.0.11, o sea el minimo exacto: si algun dia se baja ese pin,
-      #   esta opcion dejara de aplicarse EN SILENCIO.
+      #   Minifica el JS de pegamento de Emscripten. Viene a False por defecto.
       #
       # wasm-opt: NO hay que hacer nada. Emscripten lo ejecuta solo en el link
       # cuando OPT_LEVEL >= 2, y -Os lo cumple. Godot ademas anade $OPTIMIZELEVEL
@@ -1375,11 +1343,7 @@ jobs:
             optimize=size_extra use_closure_compiler=yes \
             $BP num_jobs=$(nproc) 2>&1 | tee /tmp/web-build.log
 
-          # El preflight ya comprueba que EMSDK_VERSION >= el minimo de closure, pero
-          # eso valida el PIN, no lo que de verdad paso. Si Emscripten decide desactivar
-          # closure por cualquier otro motivo, web/detect.py:206-211 solo imprime un
-          # print_warning y el build sigue VERDE con el bundle sin minificar.
-          # Aqui se comprueba el hecho consumado.
+          # Hasta 4.7, si Emscripten era viejo Godot desactivaba closure con un simple aviso.
           if grep -q 'use_closure_compiler=no" instead' /tmp/web-build.log; then
             echo "::error::Emscripten DESACTIVO use_closure_compiler durante el build."
             echo "::error::El bundle web sale sin minificar y nadie se entera: es un"

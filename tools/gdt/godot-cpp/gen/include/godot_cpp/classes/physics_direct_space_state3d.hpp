@@ -45,6 +45,12 @@
 
 namespace godot {
 
+class PhysicsCastMotionResult3D;
+class PhysicsCollideShapeResult3D;
+class PhysicsGetRestInfoResult3D;
+class PhysicsIntersectPointResult3D;
+class PhysicsIntersectRayResult3D;
+class PhysicsIntersectShapeResult3D;
 class PhysicsPointQueryParameters3D;
 class PhysicsRayQueryParameters3D;
 class PhysicsShapeQueryParameters3D;
@@ -53,12 +59,18 @@ class PhysicsDirectSpaceState3D : public Object {
 	GDEXTENSION_CLASS(PhysicsDirectSpaceState3D, Object)
 
 public:
-	TypedArray<Dictionary> intersect_point(const Ref<PhysicsPointQueryParameters3D> &p_parameters, int32_t p_max_results = 32);
 	Dictionary intersect_ray(const Ref<PhysicsRayQueryParameters3D> &p_parameters);
+	TypedArray<Dictionary> intersect_point(const Ref<PhysicsPointQueryParameters3D> &p_parameters, int32_t p_max_results = 32);
 	TypedArray<Dictionary> intersect_shape(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, int32_t p_max_results = 32);
 	PackedFloat32Array cast_motion(const Ref<PhysicsShapeQueryParameters3D> &p_parameters);
 	TypedArray<Vector3> collide_shape(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, int32_t p_max_results = 32);
 	Dictionary get_rest_info(const Ref<PhysicsShapeQueryParameters3D> &p_parameters);
+	bool intersect_ray_into(const Ref<PhysicsRayQueryParameters3D> &p_parameters, const Ref<PhysicsIntersectRayResult3D> &p_result);
+	bool intersect_point_into(const Ref<PhysicsPointQueryParameters3D> &p_parameters, const Ref<PhysicsIntersectPointResult3D> &p_result);
+	bool intersect_shape_into(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, const Ref<PhysicsIntersectShapeResult3D> &p_result);
+	bool cast_motion_into(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, const Ref<PhysicsCastMotionResult3D> &p_result);
+	bool collide_shape_into(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, const Ref<PhysicsCollideShapeResult3D> &p_result);
+	bool get_rest_info_into(const Ref<PhysicsShapeQueryParameters3D> &p_parameters, const Ref<PhysicsGetRestInfoResult3D> &p_result);
 
 protected:
 	template <typename T, typename B>

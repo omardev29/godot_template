@@ -66,6 +66,7 @@ public:
 	void add_apple_embedded_platform_linker_flags(const String &p_flags);
 	void add_apple_embedded_platform_bundle_file(const String &p_path);
 	void add_apple_embedded_platform_cpp_code(const String &p_code);
+	void add_apple_embedded_platform_spm_package(const String &p_url, const String &p_version, const PackedStringArray &p_products);
 	void add_ios_project_static_lib(const String &p_path);
 	void add_ios_framework(const String &p_path);
 	void add_ios_embedded_framework(const String &p_path);

@@ -36,6 +36,7 @@
 #include <godot_cpp/classes/xr_interface.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/quaternion.hpp>
+#include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 #include <godot_cpp/core/class_db.hpp>
@@ -60,6 +61,14 @@ public:
 		SESSION_STATE_STOPPING = 6,
 		SESSION_STATE_LOSS_PENDING = 7,
 		SESSION_STATE_EXITING = 8,
+	};
+
+	enum ViewConfiguration {
+		VIEW_CONFIGURATION_MONO = 0,
+		VIEW_CONFIGURATION_STEREO = 1,
+		VIEW_CONFIGURATION_STEREO_WITH_INSET = 2,
+		VIEW_CONFIGURATION_UNSET = 254,
+		VIEW_CONFIGURATION_UNKNOWN = 255,
 	};
 
 	enum Hand {
@@ -143,8 +152,10 @@ public:
 	OpenXRInterface::SessionState get_session_state();
 	bool is_user_presence_supported() const;
 	bool is_user_present() const;
+	OpenXRInterface::ViewConfiguration get_active_view_configuration() const;
 	float get_display_refresh_rate() const;
 	void set_display_refresh_rate(float p_refresh_rate);
+	Vector2 get_recommended_target_size() const;
 	double get_render_target_size_multiplier() const;
 	void set_render_target_size_multiplier(double p_multiplier);
 	bool is_foveation_supported() const;
@@ -189,6 +200,7 @@ public:
 } // namespace godot
 
 VARIANT_ENUM_CAST(OpenXRInterface::SessionState);
+VARIANT_ENUM_CAST(OpenXRInterface::ViewConfiguration);
 VARIANT_ENUM_CAST(OpenXRInterface::Hand);
 VARIANT_ENUM_CAST(OpenXRInterface::HandMotionRange);
 VARIANT_ENUM_CAST(OpenXRInterface::HandTrackedSource);
