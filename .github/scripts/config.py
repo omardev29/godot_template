@@ -216,7 +216,8 @@ def scons_options(cfg, proj):
     if uses_rendering_device(proj):
         mods["glslang"] = "yes"
     else:
-        o |= {"vulkan": "no", "use_volk": "no", "metal": "no"}
+        # rendering_device es de 4.8: sin apagarla, compila una parte que cuenta con Vulkan.
+        o |= {"rendering_device": "no", "vulkan": "no", "use_volk": "no", "metal": "no"}
         mods["glslang"] = "no"
     mods |= {m: "yes" for m in b["modules"]} | {m: "no" for m in b["disable_modules"]}
     o |= {f"module_{m}_enabled": v for m, v in sorted(mods.items())}

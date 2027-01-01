@@ -1305,6 +1305,7 @@ static bool analyze(const fs::path &game, const Config &cfg) {
 		// Tu .clang-tidy manda. Sin él: fallos de verdad y rendimiento, nada de estilo.
 		const string checks = fs::exists(game / ".clang-tidy") ? "" : " \"--checks=-*,bugprone-*,clang-analyzer-*,performance-*,-performance-enum-size,-bugprone-easily-swappable-parameters,"
 				"-bugprone-narrowing-conversions,-bugprone-implicit-widening-of-multiplication-result\"";
+		// Sin avisos de las cabeceras que incluyes: las tuyas ya se miran una a una, y desde LLVM 22 saldrían las de godot-cpp.
 		vector<string> r(mine.size());
 		std::atomic<size_t> next_index = 0;
 		auto worker = [&] {
@@ -1312,7 +1313,7 @@ static bool analyze(const fs::path &game, const Config &cfg) {
 				const fs::path copied = gen / mine[i];
 				int status = 0;
 				try {
-					string const s = capture("clang-tidy --quiet -p " + shell_path(game / "gdt/gen") + checks + " " + shell_path(copied) + " 2>" GDT_NULL, status);
+					string const s = capture("clang-tidy --quiet --header-filter=//none -p " + shell_path(game / "gdt/gen") + checks + " " + shell_path(copied) + " 2>" GDT_NULL, status);
 					// Mira la copia, que tiene el #line y lo que va antes: se traduce a tu fichero.
 					const string t = read_file(copied);
 					const auto extra = std::count(t.begin(), t.begin() + std::ptrdiff_t(t.find("#line 1 ")), '\n') + 1;

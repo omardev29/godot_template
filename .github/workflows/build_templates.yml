@@ -42,6 +42,7 @@ env:
   # SCons y LLVM fijados en Windows: sin fijar, el mismo commit podia compilarse
   # con herramientas distintas segun el dia.
   SCONS_VERSION: '4.10.1'
+  ZSTANDARD_VERSION: '0.26.0'   # lo pide Godot 4.8 en Python anterior al 3.14
   LLVM_VERSION: '22.1.8'
 
 # Un solo run por versión: dos runs simultáneos podrían publicar en el release
@@ -179,7 +180,7 @@ jobs:
           fi
           echo "  (auto-test del metodo de busqueda: OK)"
 
-          for o in build_profile disable_3d disable_advanced_gui threads cppdefines \
+          for o in build_profile disable_3d disable_advanced_gui threads cppdefines rendering_device \
                    production debug_symbols optimize lto arch target; do
             if has_opt "$o"; then
               ok "$o"
@@ -519,7 +520,7 @@ jobs:
       # release nueva de SCons podria cambiar comportamiento entre dos ejecuciones
       # del mismo commit.
       - name: Install scons
-        run: pip install --disable-pip-version-check "scons==$env:SCONS_VERSION"
+        run: pip install --disable-pip-version-check "scons==$env:SCONS_VERSION" "zstandard==$env:ZSTANDARD_VERSION"
         shell: pwsh
 
       # custom.py trae use_llvm=yes → clang-cl + lld-link + llvm-lib, del LLVM fijado abajo
@@ -730,7 +731,7 @@ jobs:
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
           retry python3 -m pip install --break-system-packages --disable-pip-version-check \
-            "scons==${SCONS_VERSION}"
+            "scons==${SCONS_VERSION}" "zstandard==${ZSTANDARD_VERSION}"
           scons --version | head -2
 
       # Este Godot exige Apple Clang >= 16 (SConstruct:753-758 hace Exit(255)). El runner
@@ -1022,7 +1023,7 @@ jobs:
           retry brew install yasm
           # scons desde pip con version exacta, no desde brew (brew da la ultima).
           retry python3 -m pip install --break-system-packages --disable-pip-version-check \
-            "scons==${SCONS_VERSION}"
+            "scons==${SCONS_VERSION}" "zstandard==${ZSTANDARD_VERSION}"
           scons --version | head -2
 
       # ── MoltenVK: obligatorio, y su ausencia es SILENCIOSA ───────────────────
