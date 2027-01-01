@@ -97,7 +97,7 @@ es **solo metadato de documentación**: quitarlo no cambia el código generado.
 
 | | |
 |---|---|
-| **De quién** | **Godot** 4.7, al cerrarse el editor |
+| **De quién** | **Godot** 4.7 y 4.8, al cerrarse el editor |
 | **Nos rompió** | La primera importación de un proyecto con C++: exit 134 (`SIGABRT`) tras importar bien |
 | **Lo arreglamos en** | `gdt` y el paso *Registrar la extension* de `export.yml` |
 
@@ -111,6 +111,10 @@ sale con 0. En CI `.godot/` nunca existe, así que pasaría siempre.
 **Queda una versión intermitente**, incluso con la extensión en la lista: `Parameter "singleton" is null.
 at: is_cmdline_mode` y exit 134 al cerrarse, después de importar. Pasa con el editor oficial y con el nuestro. No
 estropea nada, así que `export.yml` y las pruebas lo reintentan.
+
+En 4.8 no está arreglado, aunque no lo hemos visto: 0 fallos en 360 importaciones (en 4.7, 0 en 280 con los mismos
+proyectos, así que repetir no demuestra nada). `EditorNode::is_cmdline_mode()` y quien la llama, `EditorHelp::load_script_doc_cache()`,
+son idénticos en las dos versiones. Por eso siguen los reintentos. Sin la extensión en la lista, aborta **siempre**, también en 4.8.
 
 ---
 
