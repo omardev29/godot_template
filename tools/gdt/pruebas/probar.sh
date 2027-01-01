@@ -141,7 +141,7 @@ rm project.cmake cpp/flag.cpp
 
 echo "══ gdt watch ══"
 "$GDT" watch > salida.txt 2>&1 & W=$!; trap 'kill $W 2>/dev/null || true; cd /; rm -rf "$T" || true' EXIT
-espera() { for _ in $(seq 120); do [ "$(grep -c "$1" salida.txt)" -ge "$2" ] && return; sleep 0.5; done; echo "  ❌ watch no reacciona"; cat salida.txt; exit 1; }
+espera() { for _ in $(seq $([ -n "$WIN" ] && echo 500 || echo 120)); do [ "$(grep -c "$1" salida.txt)" -ge "$2" ] && return; sleep 0.5; done; echo "  ❌ watch no reacciona"; cat salida.txt; [ -z "$WIN" ] || ps -W | grep -iE "msbuild|cl.exe|cmake|link|mspdb|gdt"; exit 1; }
 espera ': listo' 1
 cambia 's/return gdt/error_a_medias; return gdt/' cpp/a.hpp; espera 'error_a_medias' 1
 cambia 's/error_a_medias; //' cpp/a.hpp; espera ': listo' 2

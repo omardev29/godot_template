@@ -1239,7 +1239,7 @@ static void compile(const fs::path &game, const Config &cfg, const string &targe
 			run(command + " >" GDT_NULL);
 			write_file(marker, command);
 		}
-		run("cmake --build " + shell_path(out) + " --config Release --parallel " + std::to_string(jobs) + (host_target().rfind("windows", 0) ? "" : " -- -nologo -v:q"));
+		run("cmake --build " + shell_path(out) + " --config Release --parallel " + std::to_string(jobs) + (host_target().rfind("windows", 0) ? "" : " -- -nologo -v:q -nr:false" /* que MSBuild no deje procesos vivos */));
 	};
 
 	// godot-cpp se compila una vez por objetivo y lo comparten todos tus juegos.
