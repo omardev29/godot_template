@@ -64,6 +64,7 @@ jobs:
       gdbuild: ${{ steps.cfg.outputs.gdbuild }}
       lto: ${{ steps.cfg.outputs.lto }}
       web_dlink: ${{ steps.cfg.outputs.web_dlink }}
+      vulkan: ${{ steps.cfg.outputs.vulkan }}
     steps:
       - name: Checkout project repo
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -698,13 +699,14 @@ jobs:
       # LunarG sirve versiones concretas por URL, asi que se fija y se cachea.
       - name: Restore Vulkan SDK cache
         id: vulkan-cache
+        if: needs.resolve-config.outputs.vulkan == 'yes'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: ~/VulkanSDK
           key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}-macos
 
       - name: Install Vulkan SDK (MoltenVK, version fijada)
-        if: steps.vulkan-cache.outputs.cache-hit != 'true'
+        if: needs.resolve-config.outputs.vulkan == 'yes' && steps.vulkan-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
@@ -1026,33 +1028,20 @@ jobs:
             "scons==${SCONS_VERSION}" "zstandard==${ZSTANDARD_VERSION}"
           scons --version | head -2
 
-      # ── MoltenVK: obligatorio, y su ausencia es SILENCIOSA ───────────────────
-      # iOS no tiene Vulkan nativo; Godot usa MoltenVK (Vulkan sobre Metal). El
-      # empaquetado del bundle hace (platform_methods.py:292-299):
-      #     if use_mkv:
-      #         mvk_path = detect_mvk(env, "ios-arm64")
-      #         if mvk_path != "":            <-- si esta vacio NO copia y NO avisa
-      #             shutil.copytree(...)
-      # o sea que sin el SDK el build sale VERDE y el ios.zip se sube sin MoltenVK.
-      # Pero el generador del proyecto Xcode escribe las referencias a
-      # MoltenVK.xcframework SIN condicional (ios/export/export_plugin.cpp:411-423),
-      # asi que el .xcodeproj SIEMPRE lo referencia. Resultado: CI verde, export
-      # verde, y el fallo aparece al abrir Xcode en tu Mac, lejos de aqui.
-      # detect_mvk (platform_methods.py:145-154) mira, por orden:
-      #   $vulkan_sdk_path/MoltenVK/MoltenVK.xcframework
-      #   $vulkan_sdk_path/macOS/lib/MoltenVK.xcframework
-      #   $vulkan_sdk_path
-      #   get_mvk_sdk_path("ios-arm64")  y los tres prefijos de Homebrew/MacPorts
-      # y valida con os.path.isfile(<path>/ios-arm64/libMoltenVK.a).
+      # ── MoltenVK: solo con Forward+ o Mobile, y su ausencia es SILENCIOSA ────
+      # iOS no tiene Vulkan: Godot usa MoltenVK (Vulkan sobre Metal). Si no encuentra el SDK,
+      # platform_methods.py no lo copia al bundle y NO avisa: el build sale verde.
+      # Con Compatibility el motor no lleva Vulkan y el proyecto de Xcode no lo pide.
       - name: Restore Vulkan SDK cache
         id: vulkan-cache-ios
+        if: needs.resolve-config.outputs.vulkan == 'yes'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
         with:
           path: ~/VulkanSDK
           key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}-macos
 
       - name: Install Vulkan SDK (MoltenVK, version fijada)
-        if: steps.vulkan-cache-ios.outputs.cache-hit != 'true'
+        if: needs.resolve-config.outputs.vulkan == 'yes' && steps.vulkan-cache-ios.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
@@ -1070,6 +1059,7 @@ jobs:
       # Se comprueba ANTES de compilar (una hora de build) que existe exactamente el
       # fichero que detect_mvk exige. Si falta, mejor parar en 2 s que descubrirlo en Xcode.
       - name: Assert MoltenVK is present for iOS
+        if: needs.resolve-config.outputs.vulkan == 'yes'
         run: |
           set -euo pipefail
           V="${VULKAN_SDK_VERSION}"
@@ -1129,11 +1119,12 @@ jobs:
           [ -f profile.gdbuild ] && BP="build_profile=profile.gdbuild"
           scons platform=ios target=template_release production=yes \
             arch=arm64 lto="$LTO" generate_bundle=yes \
-            vulkan_sdk_path="$MVK_ROOT" $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
+            vulkan_sdk_path="${MVK_ROOT:-}" $BP num_jobs=$(sysctl -n hw.ncpu) 2>&1
 
       # Fail-closed: el zip DEBE traer MoltenVK.xcframework. Sin esto, la unica
       # senal de que algo fue mal llega meses despues al abrir el proyecto en Xcode.
       - name: Verify MoltenVK ended up inside the bundle
+        if: needs.resolve-config.outputs.vulkan == 'yes'
         run: |
           set -euo pipefail
           cd godot

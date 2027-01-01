@@ -516,6 +516,7 @@ def outputs(cfg, proj, project):
         "plataformas": json.dumps(ids),
         "lto": cfg["build"]["lto"],
         "web_dlink": "yes" if web_dlink(cfg) else "no",
+        "vulkan": scons_options(cfg, proj).get("vulkan", "yes"),
         "upx": cfg["export"]["upx"],
         "cpp": str(cfg["cpp"]["enabled"]).lower(),
         "cpp_matrix": json.dumps({"include": cpp_matrix(ids, img_build)}),
