@@ -11,7 +11,7 @@ En los *releases* del repositorio que los compiló. El export los busca primero 
 
 ```
 Releases
-  templates-4.8-stable-b00d20b3      los templates de una configuración
+  templates-4.8-stable-526a909f      los templates de una configuración
      game.toml                         la que los generó, para saber qué es
      linux_release.x86_64.template.zip
      web_dlink_nothreads_release.zip.template.zip
@@ -23,7 +23,7 @@ apuntarlo en ningún sitio, porque sale de tu `game.toml`. Para verlo, en la ra�
 
 ```bash
 python3 ../godot_template/.github/scripts/config.py validate
-# ✅ game.toml correcto · perfil 2d · Godot 4.8-stable · configuración b00d20b3
+# ✅ game.toml correcto · perfil 2d · Godot 4.8-stable · configuración 526a909f
 ```
 
 ## Qué se puede reutilizar
@@ -43,11 +43,11 @@ Ejemplos, con lo que da cada uno hoy:
 
 | Configuración | Código |
 |---|---|
-| Un juego de `gdt new`, sin tocar nada | `b00d20b3`, el mismo que este repo |
-| Ese, con otro nombre, otro icono, sin C++ o solo para PC | `b00d20b3` |
+| Un juego de `gdt new`, sin tocar nada | `526a909f`, el mismo que este repo |
+| Ese, con otro nombre, otro icono, sin C++ o solo para PC | `526a909f` |
 | Con *Forward+* | `46d28659` |
-| `profile = "2d-minimal"` | `ae3668cd` |
-| `profile = "3d"` | `9bc7242d` |
+| `profile = "2d-minimal"` | `b5d7b54c` |
+| `profile = "3d"` | `462d0287` |
 | `profile = "3d"` con *Forward+* | `9e76405e` |
 
 **Web es el único caso especial:** para cargar C++ necesita un motor compilado de otra forma. Son dos archivos distintos
@@ -105,7 +105,7 @@ plataformas.
 Si faltan, el export para enseguida y dice cuáles:
 
 ```
-Faltan templates para la configuracion actual de game.toml (templates-4.8-stable-9bc7242d): linux_release.x86_64 ...
+Faltan templates para la configuracion actual de game.toml (templates-4.8-stable-462d0287): linux_release.x86_64 ...
 Lanza 'Build Export Templates' (con 'solo' si falta una plataforma) y repite.
 ```
 
