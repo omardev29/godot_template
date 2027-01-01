@@ -53,7 +53,7 @@ cat > recarga.sh <<SH
 cambia 's/return 1; \\}/return 2; }/; s/int expuesto = 5;/int expuesto = 5, nuevo = 9;/; s/int valor = 3;/int valor = 3, otro = 8;/' cpp/recarga.hpp
 "$GDT" build
 SH
-export GDT_RECARGA=1 GDT_BASH="$BASH"; [ -z "$WIN" ] || GDT_BASH=$(cygpath -m "${BASH%.exe}").exe
+export GDT_RECARGA=1 GDT_BASH="$BASH"; [ -z "$WIN" ] || { GDT_BASH=$(cygpath -m "$BASH"); GDT_BASH="${GDT_BASH%.exe}.exe"; }
 limite 120 "$GODOT" --headless --editor --path . 2>&1 </dev/null | tee todo.txt | grep -aE '✅|❌|──|comprobaciones|ERROR|SCRIPT' | tee salida.txt || true
 grep -q ', 0 fallo' salida.txt || { echo "  ❌ el editor no ha terminado bien"; cat todo.txt; exit 1; }
 if grep -q '^ERROR' salida.txt; then echo "  ❌ errores en el editor"; exit 1; fi
