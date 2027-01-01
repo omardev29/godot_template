@@ -83,7 +83,9 @@ func _barrer(ruta: String) -> void:
 
 		if d.current_is_dir():
 			# Se saltan los ocultos (.godot, .git...) y esta propia carpeta.
-			if not nombre.begins_with(".") and not (completa in DIRS_EXCLUIDOS):
+			# Y las que llevan .gdignore: para Godot no existen.
+			if not nombre.begins_with(".") and not (completa in DIRS_EXCLUIDOS) \
+					and not FileAccess.file_exists(completa.path_join(".gdignore")):
 				_barrer(completa)
 		elif nombre.get_extension().to_lower() in EXT_RECURSO:
 			_analizar(completa)
