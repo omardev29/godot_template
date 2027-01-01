@@ -61,7 +61,7 @@ node20 y no hay a dónde migrar. Ver §6.
 |---|---|---|
 | `ubuntu-24.04` | 18 | ~2029 (Ubuntu 24.04 LTS: soporte estándar hasta 2029) |
 | `macos-15` | 5 | **~2027** — GitHub mantiene ~3 versiones de macOS |
-| `windows-2022` | 1 | ~2028 |
+| `windows-2025` (templates), `windows-2022` (C++ y pruebas) | 3 | ~2028 |
 | `ubuntu-24.04-arm` | 1 | ~2029 |
 
 Nada de `*-latest`, verificado por la regla **R3** del linter. Un runner flotante se actualiza
