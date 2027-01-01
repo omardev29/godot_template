@@ -17,7 +17,8 @@ Todo se ejecuta en la raíz del juego.
 Hace falta un compilador de C++20, CMake y, si lo tienes, Ninja. Python no.
 
 ```bash
-c++ "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt     # Linux y macOS; vale clang++ o g++, sin más flags
+c++ "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt     # Linux: vale clang++ o g++
+c++ -std=c++17 "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt    # macOS: el de Apple no usa C++17 si no se lo dices
 ```
 ```powershell
 cmake -S tools/gdt/herramienta -B build; cmake --build build --config Release   # Windows (VS 2022)

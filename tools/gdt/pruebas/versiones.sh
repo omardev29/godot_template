@@ -20,7 +20,8 @@ pin() { grep -hoE '@[0-9a-f]{40}' .github/workflows/*.yml | sort -u; }
 echo "══ Instalar: un comando, sin flags ══"
 if [ -z "$WIN" ]; then
 	mkdir "$T/bin" "$T/proy" "$T/proy/cpp"; printf '[cpp]\nenabled = true\n' > "$T/proy/game.toml"
-	(cd "$T/bin" && c++ ../pc/tools/gdt/gdt.cpp -o gdt); mkdir "$T/lejos"; c++ "$T/pc/tools/gdt/gdt.cpp" -o "$T/lejos/gdt"
+	STD=; [ "$(uname -s)" != Darwin ] || STD=-std=c++17 # el de Apple es C++98 si no se dice
+	(cd "$T/bin" && c++ $STD ../pc/tools/gdt/gdt.cpp -o gdt); mkdir "$T/lejos"; c++ $STD "$T/pc/tools/gdt/gdt.cpp" -o "$T/lejos/gdt"
 	si "c++ ruta/gdt.cpp -o gdt, y vale desde cualquier carpeta" '(cd "$T/proy" && env -u GDT_HOME "$T/bin/gdt" gen > /dev/null && PATH="$T/lejos:$PATH" env -u GDT_HOME gdt gen > /dev/null)'
 fi
 

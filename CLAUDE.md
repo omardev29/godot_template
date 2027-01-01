@@ -27,7 +27,8 @@ Las señales van en pasado (`died`, `door_opened`), como en Godot. Los textos co
 
 ## Desarrollar `gdt`
 
-Quien **usa** `gdt` solo ejecuta `c++ ruta/gdt.cpp -o gdt`, con cualquier compilador y sin flags. Eso no puede romperse: un
+Quien **usa** `gdt` solo ejecuta `c++ ruta/gdt.cpp -o gdt`, con cualquier compilador y sin flags (en macOS, `-std=c++17`: el de Apple
+no lo usa por defecto). Eso no puede romperse: un
 solo archivo, sin dependencias, en C++17. Todo lo de abajo es solo para quien lo desarrolla.
 
 **No romper nada de C++ estándar.** El C++ del juego llega tal cual al compilador, y si gdt no entiende algo no lo toca. Que un

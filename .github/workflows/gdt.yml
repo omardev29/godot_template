@@ -100,7 +100,7 @@ jobs:
             cmake --build gdt-obj --config Release
             cp gdt-obj/Release/gdt.exe gdt-bin/
           else
-            c++ "$PWD/tools/gdt/gdt.cpp" -o gdt-bin/gdt
+            c++ $([ "$RUNNER_OS" != macOS ] || echo -std=c++17) "$PWD/tools/gdt/gdt.cpp" -o gdt-bin/gdt
           fi
 
       - name: Editor de Godot
@@ -112,7 +112,7 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 5 --retry-all-errors -o editor.zip \
             "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$ZIP"
-          echo "$SHA  editor.zip" | shasum -a 256 -c -
+          echo "$SHA  editor.zip" | { if command -v sha256sum > /dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
           mkdir editor; unzip -q editor.zip -d editor
 
       - name: Probar

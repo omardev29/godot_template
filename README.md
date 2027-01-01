@@ -24,7 +24,7 @@ public:
 ## Empezar
 
 ```bash
-c++ "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt            # una vez en tu PC (Linux y macOS)
+c++ "$PWD/tools/gdt/gdt.cpp" -o ~/.local/bin/gdt            # una vez en tu PC (en macOS: c++ -std=c++17)
 gdt new ../mi-juego && cd ../mi-juego
 gdt watch                                                   # recompila al guardar
 ```

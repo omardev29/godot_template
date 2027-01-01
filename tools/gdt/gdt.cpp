@@ -8,7 +8,7 @@
 //   gdt eject                              copia los workflows dentro, para personalizarlos
 //   gdt gen                                solo transpila
 //
-// Se ejecuta en la raíz del juego. Compilarlo:  c++ ruta/gdt.cpp -o gdt
+// Se ejecuta en la raíz del juego. Compilarlo:  c++ ruta/gdt.cpp -o gdt   (en macOS, c++ -std=c++17)
 //
 // REGLA DE DISEÑO DEL TRANSPILADOR: el C++ del juego llega TAL CUAL al compilador. gdt solo mira las clases
 // que heredan de una de Godot, y ahí hace dos cosas: insertar GDT_CLASS(...) tras la '{' y
@@ -19,6 +19,10 @@
 // Y ESTÁ CONGELADO: cada línea de más es un sitio donde fallar. Un arreglo que lo haga crecer tiene
 // que valer la pena; si se puede resolver con plantillas en gdt_bind.hpp, mejor ahí. Los tres
 // apartados (Lexer, Clases, Miembros) no llegan a 600 líneas: que siga así.
+
+#if __cplusplus < 201703L && !defined(_MSC_VER)
+#error "Hace falta C++17. El compilador de Apple no lo usa por defecto: c++ -std=c++17 ruta/gdt.cpp -o gdt"
+#endif
 
 #include <algorithm>
 #include <array>
