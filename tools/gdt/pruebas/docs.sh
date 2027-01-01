@@ -17,13 +17,13 @@ for f in sys.argv[1:]:
         p.write_text(m[2], encoding="utf-8"); n += 1
 print(f"{n} ejemplos")
 PY
-printf '[godot]\nengine_repo = "a/b"\n[cpp]\nenabled = true\n' > game.toml
+printf '[cpp]\nenabled = true\n' > game.toml
 "$GDT" build
 grep -v '^#' gdt/not_exposed.txt
 
 # El de includes explícitos, sin los automáticos: tiene que bastarse solo.
 mkdir -p solo/cpp; cp cpp/explicit_includes.hpp solo/cpp/; touch solo/.gdignore
-printf '[godot]\nengine_repo = "a/b"\n[cpp]\nenabled = true\nauto_includes = false\n' > solo/game.toml
+printf '[cpp]\nenabled = true\nauto_includes = false\n' > solo/game.toml
 (cd solo && "$GDT" build)
 [ $# -gt 1 ] || exit 0
 

@@ -13,8 +13,14 @@ name    = ""   # "" = el de project.godot (application/config/name)
 version = ""   # "" = la del tag: v1.2.3 -> 1.2.3
 
 [godot]
-version     = "4.7-stable"
-engine_repo = "omardev29/godot_custom"   # de aquí salen el editor y el source parcheado
+version = "4.7-stable"   # un tag de github.com/godotengine/godot-builds/releases
+
+# ─── Imágenes de Docker de la CI (ver docs/imagenes.md) ─────────────────────────────
+# "" = las de godot_template, que son privadas: fuera de su cuenta hay que poner otras.
+# Vale una etiqueta (:latest, :4.7) o un @sha256:...
+[ci]
+build_image  = ""   # compila los templates y el C++
+export_image = ""   # exporta y prueba
 
 # ─── Motor: qué lleva dentro el export template ─────────────────────────────────────
 # Cambiar algo de [godot] o [build] cambia el hash de configuración, y el export pedirá

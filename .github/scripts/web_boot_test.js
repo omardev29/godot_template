@@ -3,7 +3,7 @@
 //
 // POR QUÉ NO BASTA CON LA VERIFICACIÓN ESTÁTICA: que index.html, el .wasm y el .pck
 // existan no dice nada sobre si el módulo WebAssembly instancia, si el .pck se puede
-// leer (magic headers de Godot Secure incluidos) o si el motor llega a pintar. Eso
+// leer o si el motor llega a pintar. Eso
 // solo se sabe ejecutándolo en un navegador.
 //
 // Uso: node web_boot_test.js <url>

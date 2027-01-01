@@ -49,7 +49,8 @@ ABIS = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
 
 DEFAULTS = {
     "game": dict(name="", version=""),
-    "godot": dict(version="4.7-stable", engine_repo=""),
+    "godot": dict(version="4.7-stable"),
+    "ci": dict(build_image="", export_image=""),
     "build": dict(profile="2d", modules=[], disable_modules=[], gdbuild="", dynamic_classes=[], optimize="speed", lto="full", options={}),
     "export": dict(platforms=["windows", "linux", "web"], upx="linux"),
     "cpp": dict(enabled=False, folder="cpp", standard=20, definitions=[], includes=[], auto_includes=True),
@@ -126,8 +127,9 @@ def load(project):
     for a in cfg["android"]["architectures"]:
         if a not in ABIS:
             errors.append(f"[android] architectures: '{a}' no existe.{closest(a, ABIS)}")
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", cfg["godot"]["engine_repo"]):
-        errors.append("[godot] engine_repo: tiene que ser 'usuario/repositorio'.")
+    for k, v in cfg["ci"].items():
+        if v and not re.fullmatch(r"[\w.-]+(:\d+)?(/[\w.-]+)*(:[\w.-]+)?(@sha256:[0-9a-fA-F]{64})?", v):
+            errors.append(f"[ci] {k}: '{v}' no es una imagen de Docker, como 'ghcr.io/usuario/imagen:latest'.")
     # Acaba en nombres de tags, de ficheros y en lineas de comandos.
     if not re.fullmatch(r"\d+\.\d+(\.\d+)?-[a-z0-9]+", cfg["godot"]["version"]):
         errors.append("[godot] version: tiene que ser un tag de Godot, como '4.7-stable'.")
@@ -458,10 +460,17 @@ def cpp_matrix(ids, img):
     return legs
 
 
+def ci_image(cfg, kind):
+    """La de [ci] o, si esta vacia, la de ci-images.json. Docker exige el nombre en minusculas, no la etiqueta."""
+    default = json.loads((Path(__file__).resolve().parents[1] / "ci-images.json").read_text())[kind]
+    image = cfg["ci"][f"{kind}_image"] or default
+    folder, slash, last = image.rpartition("/")
+    name = re.match(r"[^:@]*", last)[0]
+    return folder.lower() + slash + name.lower() + last[len(name):]
+
+
 def outputs(cfg, proj, project):
-    # GHCR exige minusculas.
-    imgs = json.loads((Path(__file__).resolve().parents[1] / "ci-images.json").read_text())
-    img, img_build = imgs["export"].lower(), imgs["build"].lower()
+    img, img_build = ci_image(cfg, "export"), ci_image(cfg, "build")
     tag = os.environ.get("REF_NAME", "") if os.environ.get("REF_TYPE") == "tag" else ""
     if cfg["game"]["version"]:
         ver = cfg["game"]["version"]
@@ -485,8 +494,7 @@ def outputs(cfg, proj, project):
         d = PLATFORMS[p]
         mac = p in ON_MAC
         leg = dict(id=p, templates=" ".join(template_files(cfg, p)), name=d["preset"], preset=d["preset"], os="macos-15" if mac else "ubuntu-24.04",
-                   container="" if mac else img, artifact_name=d["art"], output=d["output"], smoke=False,
-                   godot_bin="godot.macos.editor.universal" if mac else "godot.linuxbsd.editor.x86_64")
+                   container="" if mac else img, artifact_name=d["art"], output=d["output"], smoke=False)
         legs.append(leg)
         if d["smoke"]:
             legs.append(leg | dict(name=d["preset"] + " (humo)", smoke=True,
@@ -498,7 +506,6 @@ def outputs(cfg, proj, project):
     v = cfg["godot"]["version"]
     out = {
         "godot_version": v,
-        "custom_repo": cfg["godot"]["engine_repo"],
         "version": ver,
         "config_hash": h,
         "templates_tag": f"templates-{v}-{h}",

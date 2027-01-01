@@ -6,8 +6,6 @@ export/
 .godot/
 *.godot~
 
-# Godot Secure
-addons/godot-secure/
 
 # OS files
 Thumbs.db

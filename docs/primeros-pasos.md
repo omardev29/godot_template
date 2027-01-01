@@ -6,7 +6,7 @@
 
 ```bash
 gdt new ../mi-juego && cd ../mi-juego
-gdt build          # compila el C++; luego ábrelo con el editor de godot_custom
+gdt build          # compila el C++; luego ábrelo con Godot 4.7, el oficial
 ```
 
 ## En GitHub
@@ -14,30 +14,23 @@ gdt build          # compila el C++; luego ábrelo con el editor de godot_custom
 Crea el repositorio en GitHub, súbelo, y configura lo de abajo. Después:
 
 1. **Actions → Build Export Templates**, solo si tu `[godot]`, `[build]` y `[cpp]` no coinciden con
-   una configuración ya compilada. [Los templates se comparten](templates.md) entre todos tus juegos. Con todas las
+   una configuración ya compilada aquí. [Cómo se reutilizan los templates](templates.md). Con todas las
    plataformas tarda alrededor de hora y media. Si falla una, repite solo esa con `solo`; las demás ya
    quedan publicadas.
-   Si este repo es público, compílalos aquí: los minutos son gratis y las máquinas, el doble de grandes.
+   Si `godot_template` es tuyo y público, compílalos ahí: los minutos son gratis, las máquinas son el doble de grandes y
+   sirven para todos tus juegos.
 2. **`git tag v0.1.0 && git push origin v0.1.0`**, o *Actions → Export Game*. Unos minutos más.
 
 Si te saltas el paso 1, el export falla en segundos y te lo dice.
 
 ## Permisos
 
-**Este repo puede ser público; `godot_custom` no, nunca.** Allí van el source parcheado y los
-templates, con las claves de Godot Secure en claro.
+No hace falta ningún token: todo va con el automático de GitHub Actions. En cada juego:
 
-Un **token fine-grained** (*GitHub → Settings → Developer settings*) sobre **`godot_custom`** con
-**Contents: Read and write**, guardado como secreto `GODOT_CUSTOM_TOKEN` aquí. Escribe los templates y
-los lee al exportar. Caduca como mucho al año.
-
-En cada juego:
-
-1. El secreto **`GODOT_CUSTOM_TOKEN`**. Con *Read-only* basta si el juego no compila sus propios templates.
-2. Acceso a las imágenes: tu perfil → *Packages* → `godot-ci-build` y `godot-ci-export` → *Package
-   settings → Manage Actions access* → añade el repo con rol **Read**. Si lo olvidas, los jobs mueren
-   con `denied` nada más empezar.
-3. Si publicas en Pages: *Settings → Pages → Source: GitHub Actions*.
+1. **Acceso a las [imágenes de Docker](imagenes.md)**, que son privadas: tu perfil → *Packages* → `godot-ci-build` y
+   `godot-ci-export` → *Package settings → Manage Actions access* → añade el repo con rol **Read**. Si lo olvidas, los jobs
+   mueren con `denied` nada más empezar. Si no son tuyas, pon otras en `[ci]` de `game.toml`.
+2. Si publicas en Pages: *Settings → Pages → Source: GitHub Actions*.
 
 ## Secretos opcionales
 
@@ -46,22 +39,22 @@ En cada juego:
 | `BUTLER_API_KEY` | itch.io, con `[deploy] itch` |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_USER`, `ANDROID_KEYSTORE_PASSWORD` | Firmar Android con tu clave |
 | `PLAY_SERVICE_ACCOUNT_JSON` | Google Play, con `[deploy] play` |
+| `CI_REGISTRY_USER`, `CI_REGISTRY_TOKEN` | [Imágenes de Docker](imagenes.md#imágenes-privadas) que no están en ghcr.io |
 | `GCP_SA_KEY` | Firebase Test Lab, con `[tests] firebase_project` |
 
 ## Los workflows
 
 | | Dónde | Cuándo |
 |---|---|---|
-| Build CI Docker Images | `godot_ci_images` | Al cambiar herramientas. El digest se pega en [`.github/ci-images.json`](../.github/ci-images.json) |
-| Build Custom Godot Engine | `godot_custom` | Una vez por versión de Godot (~95 min). **Relanzarlo invalida todos los templates**: las claves de Godot Secure son nuevas |
-| Build Export Templates | aquí o en el juego | Una vez por configuración. Los publica en `godot_custom` |
+| Build CI Docker Images | `godot_ci_images` (privado) | Al cambiar herramientas. El digest se pega en [`.github/ci-images.json`](../.github/ci-images.json) |
+| Build Export Templates | aquí o en el juego | Una vez por configuración. Los publica en un release de ese repo |
 | Export Game | cada juego | En cada tag |
 
 **¿Cuándo publica?** Con un tag `v*` (si `on_tag = true`), o a mano marcando *publicar*. Nunca
 si fallan los tests.
 
-Este repo es también un juego de prueba: lanzar aquí *Export Game* prueba el pipeline entero. Si es
-público, al acabar borra los juegos exportados, porque cualquiera podría descargarlos.
+Este repo es también un juego de prueba: lanzar aquí *Export Game* prueba el pipeline entero. En un repo
+público, cualquiera con cuenta de GitHub puede descargar lo exportado mientras duren los *artifacts*.
 
 ### Dos herramientas de terminal
 

@@ -41,6 +41,7 @@ En Windows y para lo de GitHub: [primeros pasos](docs/primeros-pasos.md).
 | [`gdt`](docs/gdt.md) | Los comandos, y cómo actualizar los workflows de un juego |
 | [`game.toml`](docs/game-toml.md) | La configuración |
 | [Export templates](docs/templates.md) | Qué son, cuándo se reutilizan y cuándo hay que compilarlos |
+| [Imágenes de Docker](docs/imagenes.md) | Cuáles usa la CI y cómo poner las tuyas |
 | [Publicar](docs/publicar.md) | itch.io, Google Play, iOS, firma de Android |
 | [Tests](docs/tests.md) | Qué se comprueba de cada export, y qué no |
 | [El pipeline](docs/pipeline.md) | Qué garantiza y cuánto dura sin tocarlo |
@@ -49,13 +50,17 @@ En Windows y para lo de GitHub: [primeros pasos](docs/primeros-pasos.md).
 ## Cómo encaja
 
 ```
-godot_ci_images ──► imágenes Docker ──┐
-godot_custom ──► editor, source y     │      (privado siempre: lleva las claves de Godot Secure)
-                 export templates ────┤
-godot_template ── workflows y gdt ────┤      (este repo)
+Godot oficial ──► editor y source ────┐
+godot_template ── workflows, gdt y ───┤      (este repo)
+                  export templates    │
+imágenes Docker ── las herramientas ──┤      (las de aquí son privadas: docs/imagenes.md)
                                       ▼
                   tu-juego ── game.toml, cpp/ y tu proyecto de Godot
 ```
 
 Un juego llama a los workflows de aquí **fijados a un commit**; `gdt update` los sube cuando tú
 quieras. Los jobs, los logs y los exports son siempre del repositorio del juego.
+
+## Licencia
+
+[MIT](LICENSE). `tools/gdt/godot-cpp` es de Godot Engine, también [MIT](tools/gdt/godot-cpp/LICENSE.md).

@@ -44,7 +44,6 @@ jobs:
     name: Leer game.toml
     runs-on: ubuntu-24.04
     outputs:
-      custom_repo: ${{ steps.cfg.outputs.custom_repo }}
       godot_version: ${{ steps.cfg.outputs.godot_version }}
       version: ${{ steps.cfg.outputs.version }}
       templates_tag: ${{ steps.cfg.outputs.templates_tag }}
@@ -98,22 +97,12 @@ jobs:
       - name: Comprobar que existen los templates de esta configuracion
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ steps.cfg.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHARED_REPO: ${{ job.workflow_repository }}
           TAG: ${{ steps.cfg.outputs.templates_tag }}
-          FICHEROS: ${{ steps.cfg.outputs.templates_ficheros }}
-        run: |
-          set -euo pipefail
-          HAY=$(gh api "repos/$CUSTOM_REPO/releases/tags/$TAG" --jq '.assets[].name' 2>/dev/null || true)
-          falta=""
-          for f in $FICHEROS; do grep -qxF -- "$f.template.zip" <<< "$HAY" || falta="$falta $f"; done
-          if [ -n "$falta" ]; then
-            echo "::error::Faltan templates para la configuracion actual de game.toml ($TAG):$falta"
-            echo "::error::Lanza 'Build Export Templates' (con 'solo' si falta una plataforma) y repite."
-            echo "::error::Si ya lo hiciste, revisa que GODOT_CUSTOM_TOKEN existe y puede leer $CUSTOM_REPO."
-            exit 1
-          fi
-          echo "✅ $TAG"
+          FILES: ${{ steps.cfg.outputs.templates_ficheros }}
+        run: .gdci/.github/scripts/install_templates.sh check
 
   # C++ del juego: una libreria por plataforma, mas la de debug para el editor que exporta.
   cpp:
@@ -141,8 +130,8 @@ jobs:
       # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
       # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.resolve-config.outputs.matrix) }}
@@ -165,9 +154,9 @@ jobs:
         if: matrix.container != ''
         shell: bash
         run: |
-          test -f /etc/godot-ci-image \
+          test -f /.dockerenv \
             || { echo "::error::El job deberia correr en la imagen de CI y no lo hace."; exit 1; }
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
 
       - name: Checkout project
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -203,82 +192,31 @@ jobs:
       # de Linux corren dentro de un contenedor que NO lleva PowerShell (son ~200 MB
       # por una dependencia que no aporta nada aqui). bash existe en el contenedor y
       # en los runners de macOS, asi que un solo shell sirve para toda la matriz.
-      - name: Download custom editor with Godot Secure
-        id: download_engine
-        continue-on-error: true
+      - name: Editor oficial de Godot
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          # Por env y NO interpolados: ${{ }} se sustituye antes de que exista el
-          # shell, asi que un valor con $(...) se ejecutaria -- y estos pasos llevan
-          # el PAT (GODOT_CUSTOM_TOKEN) en el entorno.
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
           GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
         run: |
-          set -uo pipefail
-          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
-          repo="$CUSTOM_REPO"
-          tag="engine-$GODOT_VER"
-          bin_name="${{ matrix.godot_bin }}"
-          echo "Descargando editor de $repo release $tag (patron: *$bin_name*)"
+          set -euo pipefail
+          BIN=$(python3 .gdci/.github/scripts/fetch_godot.py editor "$GODOT_VER" godot-bin)
+          echo "GODOT_BIN=$BIN" >> "$GITHUB_ENV"
+          "$BIN" --headless --version
 
-          retry gh release download "$tag" --repo "$repo" \
-            --pattern "*${bin_name}*" --dir godot-bin || true
-
-          if [ -d godot-bin ] && [ -n "$(ls -A godot-bin 2>/dev/null)" ]; then
-            echo "status=ok" >> "$GITHUB_OUTPUT"
-            echo "Editor descargado:"
-            # Sin -printf: es exclusivo de GNU findutils y las entradas de macOS/iOS
-            # de la matriz corren en runner BSD, donde find NO lo soporta.
-            find godot-bin -type f -exec ls -lh {} \; | awk '{print "  "$NF"  ("$5")"}'
-          else
-            echo "status=missing" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Fail if editor not found
-        if: steps.download_engine.outputs.status != 'ok'
-        shell: bash
-        env:
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
-          GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
-        run: |
-          echo "::error::No se encontro el editor custom en $CUSTOM_REPO, tag engine-$GODOT_VER"
-          echo "::error::Ejecuta antes build_engine.yml en godot_custom."
-          echo "::error::Si usas un PAT, comprueba que tiene permiso de lectura sobre ese repo."
-          exit 1
-
-      # Del repo privado, solo los de esta plataforma. Cada .zip trae el fingerprint del arbol
-      # del que salio: si no es el del editor, el juego exportado no arrancaria.
       - name: Instalar los templates de esta plataforma
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHARED_REPO: ${{ job.workflow_repository }}
           GODOT_VER: ${{ needs.resolve-config.outputs.godot_version }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
-          FICHEROS: ${{ matrix.templates }}
+          FILES: ${{ matrix.templates }}
         run: |
           set -euo pipefail
-          source "$GITHUB_WORKSPACE/.gdci/.github/scripts/retry.sh"
           V="${GODOT_VER//-/.}"            # Godot espera 4.7.stable, no 4.7-stable
           DIR="$HOME/.local/share/godot/export_templates/$V"
           [ "$RUNNER_OS" != macOS ] || DIR="$HOME/Library/Application Support/Godot/export_templates/$V"
-          mkdir -p "$DIR"
-
-          retry gh release download "engine-$GODOT_VER" --repo "$CUSTOM_REPO" \
-            --pattern godot-secure-fingerprint.txt --output editor.fp --clobber
-          for f in $FICHEROS; do
-            retry gh release download "$TAG" --repo "$CUSTOM_REPO" \
-              --pattern "$f.template.zip" --output template.zip --clobber
-            unzip -q -o template.zip -d "$DIR"
-            E=$(tr -d '[:space:]' < editor.fp); T=$(tr -d '[:space:]' < "$DIR/secure_fingerprint.txt")
-            if [ "$E" != "$T" ]; then
-              echo "::error::$f no sale del mismo arbol que el editor: el juego NO arrancaria."
-              echo "::error::Causa tipica: se relanzo build_engine.yml. Vuelve a compilar los templates."
-              exit 1
-            fi
-          done
-          rm -f editor.fp template.zip
+          .gdci/.github/scripts/install_templates.sh install "$DIR"
           echo "$V" > "$DIR/version.txt"
           # Lo necesita el paso "Install Android build template".
           echo "GODOT_TPL_DIR=$DIR" >> "$GITHUB_ENV"
@@ -397,15 +335,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Se descartan los ficheros que acompanan al binario en el release
-          # (.pdb, .debugsymbols, .exp, .lib) y se coge el ejecutable.
-          BIN=$(find godot-bin -type f \
-                  ! -name '*.pdb' ! -name '*.debugsymbols' \
-                  ! -name '*.exp' ! -name '*.lib' -print -quit)
-          test -n "$BIN" || { echo "::error::No se encontro el binario de Godot en godot-bin/"; exit 1; }
-          # Un binario descargado de un release pierde el bit de ejecucion.
-          chmod +x "$BIN"
-          echo "Usando: $BIN  ($("$BIN" --headless --version 2>/dev/null || echo '?'))"
+          BIN="$GODOT_BIN"
 
           # Importar primero: el checkout es un proyecto fresco sin .godot/, y
           # exportar sin cache de importacion produce un juego sin assets.
@@ -652,23 +582,3 @@ jobs:
       play: ${{ needs.resolve-config.outputs.play }}
       android_package: ${{ needs.resolve-config.outputs.android_package }}
     secrets: inherit
-
-  # En un repo publico los artifacts los descarga cualquiera con cuenta de GitHub, y los juegos
-  # llevan dentro el motor con las claves. En uno privado se quedan los dias de retencion.
-  limpiar:
-    name: Borrar los exports (repo publico)
-    needs: [resolve-config, export-game, test-exports, deploy-web, deploy]
-    if: always() && !github.event.repository.private
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: Borrar artifacts de juegos
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          RUN: ${{ github.run_id }}
-        run: |
-          gh api --paginate "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.name | test("^(game|smoke)-")) | .id' |
-          while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" && echo "borrado $id"; done

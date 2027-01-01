@@ -18,33 +18,21 @@ Los templates de Linux se compilan con el **toolchain buildroot oficial de Godot
 a secas produce binarios contra glibc 2.39 que **no arrancan** en Debian 12, Ubuntu 22.04 ni
 Linux Mint. El job verifica el resultado con `readelf` contra el techo real del SDK y falla si algo lo supera.
 
-### ⚠️ Godot Secure ofusca, pero NO cifra
+### ⚠️ Un juego de Godot se puede abrir
 
-Todos los presets llevan `encrypt_pck=false`. Lo que aporta Godot Secure es la
-**aleatorización de los magic headers** (`PACK_HEADER_MAGIC`, `ENCRYPTED_HEADER_MAGIC`): un
-`gdsdecomp` estándar no abre tu `.pck`. Pero **el contenido no está cifrado**, pese a que el
-script se llame "AES-256".
+El motor es el oficial, sin parches, así que herramientas como
+[GDRE Tools](https://github.com/GDRETools/gdsdecomp) sacan de un `.pck` las escenas, los recursos y el GDScript. Este
+pipeline no lo intenta evitar: antes se usaba un motor modificado con Godot Secure, obligaba a recompilar el editor en cada
+versión y solo lo retrasaba.
 
-Para cifrado real harían falta **dos** cosas, no una: `encrypt_pck=true` en los presets **y**
-la variable `SCRIPT_AES256_ENCRYPTION_KEY` definida al compilar los templates (la clave se
-hornea en el binario). Ahora mismo el pipeline no define lo segundo, así que activar solo lo
-primero produciría un juego que no puede descifrarse a sí mismo.
+**Lo que no se recupera es el C++**: viaja compilado. Lo que quieras proteger, escríbelo [en C++](cpp.md).
 
-Lo que sí está activo: `script_export_mode=2` (tokens binarios comprimidos), así que los `.gd`
-no viajan en texto plano.
-
-### 🔒 Todo depende de que `godot_custom` siga privado
-
-El release `engine-*` incluye `godot-src-*.tar.gz`, que contiene `core/crypto/security_token.h`
-y los headers parcheados — es decir, **los secretos en claro**. Tiene que ser así para que
-`build_templates.yml` compile desde el mismo árbol.
-
-**Si haces público `godot_custom`, entregas las llaves.** Trátalo como una invariante del
-diseño, no como un detalle de configuración.
+Godot también sabe cifrar el `.pck` (`encrypt_pck`), pero la clave va dentro del ejecutable y habría que compilar los
+templates con ella, o sea, no podrían compartirse.
 
 ### ℹ️ No hay templates de debug, por diseño
 
-El `.tpz` solo contiene `*_release.*`. Implica: nada de `--export-debug`, nada de despliegue
+Solo se compilan los `*_release.*`. Implica: nada de `--export-debug`, nada de despliegue
 remoto en un clic desde el editor. `export.yml` usa siempre `--export-release`, así que es
 coherente — pero conviene saberlo.
 
@@ -153,5 +141,4 @@ meses desde el fin de vida upstream). Cuando pase, hay tres salidas:
    `vcvars64.bat` y volcando el entorno a `$GITHUB_ENV`, unas 15 líneas de pwsh.
 3. **Forkearla** y cambiar el `using:` de su `action.yml`. Un cambio de una línea.
 
-No corre prisa: solo la usan `build_engine.yml` y el job de Windows de
-`build_templates.yml`, que se ejecutan una vez por versión de Godot.
+No corre prisa: solo la usa el job de Windows de `build_templates.yml`.

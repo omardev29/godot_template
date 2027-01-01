@@ -76,4 +76,8 @@ falla no sirve; ya pasó una vez, porque ASan sale con el mismo código que un e
 - **Tras tocar la documentación**, `docs.sh`. Tras tocar `gdt`, lo de arriba.
 - **Tras tocar un workflow**, `python3 .github/scripts/lint-workflows.py .github/workflows`.
 - **Las cifras de rendimiento se miden**, no se suponen.
-- `godot_custom` es privado siempre: lleva las claves de Godot Secure. Nunca subas a este repo un binario del motor.
+- **Este repo es público.** Ningún secreto en el código, en `game.toml` ni en los logs. Los binarios del motor van en releases,
+  no en git.
+- **El motor es el oficial**, sin parches propios salvo los de compilación de `patch-godot-source.sh`.
+- **Las imágenes de Docker salen siempre de `[ci]`** (`config.py outputs`). No exijas una versión ni una marca propia: cada uno usa la
+  suya. Lo que necesitan está en `docs/imagenes.md`.

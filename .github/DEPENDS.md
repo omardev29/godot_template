@@ -83,9 +83,8 @@ y luego falla con un mensaje explícito.
 | SCons | `4.10.1` | macOS, Windows, iOS | PyPI |
 | emsdk | `4.0.11` | Web | (en la imagen de build) |
 | butler | `15.24.0` | `deploy.yml` | broth.itch.zone |
-| Godot | `4.7-stable` | `game.toml` | `godot_custom` (release propio) |
+| Godot | `4.7-stable` | `game.toml` | `godotengine/godot-builds`, con su SHA-512 |
 | godot-cpp | `7d69bf2`, generado para 4.7 | `tools/gdt/godot-cpp` | copiado en el repo |
-| Godot Secure | `03c51a9` | `godot_custom/godot-secure` | copiado en el repo |
 
 **El Vulkan SDK merece una nota.** El script `install_vulkan_sdk_macos.sh` que trae Godot pide
 **`latest`** a LunarG. Era el único paso del pipeline que podía romperse de un día para otro
@@ -130,7 +129,7 @@ Ordenado por fecha. Cada entrada dice **qué se ve** y **qué hacer**.
 node16: ~12-15 meses desde el fin de vida upstream, que fue abril de 2026).
 
 - **Síntoma**: la action no arranca. Mensaje explícito, no silencioso.
-- **Impacto**: solo `build_engine.yml` y el job de Windows de `build_templates.yml`. **El
+- **Impacto**: solo el job de Windows de `build_templates.yml`. **El
   camino caliente no se entera.**
 - **Arreglo**, cualquiera de los tres: esperar a que el mantenedor la actualice; sustituirla
   por `vcvars64.bat` volcando el entorno a `$GITHUB_ENV` (~15 líneas de pwsh); o forkearla y
@@ -276,6 +275,6 @@ gh api repos/actions/runner-images/issues --jq '.[] | select(.title|test("deprec
 
 ## 10. Qué NO está en este documento
 
-- **Lo que hay dentro de las imágenes Docker**: está en `godot_ci_images/docker/*.Dockerfile`,
-  todo con `ARG` de versión explícito.
+- **Lo que hay dentro de las imágenes Docker**: lo que necesitan, en `docs/imagenes.md`. Los
+  Dockerfiles están en `godot_ci_images`, que es privado.
 - **Los bugs de terceros que el pipeline parchea**: `docs/bugs-ajenos.md`.

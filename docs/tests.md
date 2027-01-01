@@ -2,18 +2,14 @@
 
 `tests.yml` se ejecuta **automáticamente al final de `export.yml`** y verifica que los
 binarios funcionan de verdad. Existe porque un export puede terminar con éxito y producir
-un ejecutable que no abre: template incompatible, `.pck` ilegible por magic headers
-desalineados, un autoload que revienta, un recurso que falta.
+un ejecutable que no abre: template incompatible, `.pck` ilegible, un autoload que revienta, un recurso que falta.
 
 ## Verificación estática (todas las plataformas, segundos)
 
 Sin ejecutar nada: formato y arquitectura con `file`, glibc máxima con `readelf`, las 4 ABIs
 y la firma dentro del APK, los archivos del export Web, el proyecto Xcode de iOS.
 
-Incluye una comprobación específica de este pipeline: **el `.pck` NO debe empezar por `GDPC`**.
-Ese es el magic estándar de Godot; si aparece, Godot Secure **no se aplicó** y cualquier
-`gdsdecomp` abriría el juego. Es la única verificación de extremo a extremo de que la
-ofuscación llegó al artefacto final.
+También comprueba que el `.pck` empieza por `GDPC`, la cabecera de Godot: si no, está cortado o corrupto.
 
 ## Los dos tiers
 

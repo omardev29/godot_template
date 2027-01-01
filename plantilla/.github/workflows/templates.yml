@@ -1,5 +1,6 @@
 # Compila el motor de este juego según game.toml. Se lanza a mano: la primera vez, y cada
-# vez que cambies [godot], [build] o actives [cpp]. El export avisa si hace falta.
+# vez que cambies [godot], [build] o actives [cpp]. El export avisa si hace falta: con la configuración
+# por defecto valen los de godot_template.
 name: Build Export Templates
 on:
   workflow_dispatch:
@@ -12,7 +13,7 @@ jobs:
   templates:
     uses: omardev29/godot_template/.github/workflows/build_templates.yml@main
     permissions:
-      contents: read
+      contents: write    # los publica en un release de este repo
       packages: read
     with:
       solo: ${{ inputs.solo }}

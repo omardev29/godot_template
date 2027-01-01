@@ -11,7 +11,7 @@ name: Test Exported Games
 # Estos tests cubren dos niveles:
 #
 #   NIVEL 1 (estático)  — sin ejecutar nada. Formato, arquitectura, contenido del
-#                         paquete, y que el .pck lleve el magic de Godot Secure.
+#                         paquete, y que el .pck sea valido.
 #                         Corre para TODAS las plataformas, incluidas las que no
 #                         se pueden ejecutar en CI (iOS, ARM, Android).
 #   NIVEL 2 (arranque)  — ejecuta el juego de verdad con `--headless --quit-after`
@@ -118,8 +118,8 @@ jobs:
       # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
       # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
     # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
     #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
@@ -138,14 +138,14 @@ jobs:
       - name: Assert running inside CI image
         shell: bash
         run: |
-          if [ ! -f /etc/godot-ci-image ]; then
+          if [ ! -f /.dockerenv ]; then
             echo "::error::Este job NO esta corriendo dentro de la imagen de CI."
             echo "::error::Revisa el 'container:' del job: si la expresion evalua a vacio,"
             echo "::error::GitHub ejecuta el job en el runner sin avisar. Recuerda que"
             echo "::error::jobs.<id>.container NO admite el contexto 'env'."
             exit 1
           fi
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
 
       - name: Download all game artifacts (same run)
         if: inputs.run_id == ''
@@ -287,18 +287,15 @@ jobs:
           done
 
           echo
-          echo "══════ Godot Secure: el .pck NO debe llevar el magic estándar ══════"
-          # Un .pck de Godot vanilla empieza por "GDPC". Godot Secure aleatoriza
-          # PACK_HEADER_MAGIC, así que si vemos "GDPC" el parcheo NO se aplicó y
-          # cualquier gdsdecomp abriría el juego.
+          echo "══════ El .pck es de Godot ══════"
           pck_checked=0
           while IFS= read -r pck; do
             pck_checked=1
             MAGIC=$(head -c4 "$pck" | tr -d '\0')
             if [ "$MAGIC" = "GDPC" ]; then
-              bad "$(basename "$pck"): magic 'GDPC' estándar → Godot Secure NO se aplicó."
+              ok "$(basename "$pck"): cabecera GDPC"
             else
-              ok "$(basename "$pck"): magic no estándar ($(head -c4 "$pck" | xxd -p)) → Godot Secure activo"
+              bad "$(basename "$pck"): no empieza por GDPC: esta corrupto o vacio."
             fi
           done < <(find artifacts -type f -name '*.pck')
           [ "$pck_checked" = 1 ] || skip "ningún .pck suelto (¿embed_pck=true?)"
@@ -395,8 +392,8 @@ jobs:
       # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
       # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     # Solo los legs marcados `soft: true` en la matriz toleran fallo (hoy: Linux ARM64,
     # cuyo tipo de runner puede no existir en el repo destino). Los demas siguen siendo
     # bloqueantes. `matrix.soft` no esta definido en el resto de entradas, asi que la
@@ -810,8 +807,8 @@ jobs:
       # Package settings > Manage Actions access. Ver la nota extensa en build_templates.yml.
       # Un `image` vacio sigue significando "sin contenedor" tambien en forma de mapa.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     timeout-minutes: 20
     # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
     # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
@@ -831,14 +828,14 @@ jobs:
       - name: Assert running inside CI image
         shell: bash
         run: |
-          if [ ! -f /etc/godot-ci-image ]; then
+          if [ ! -f /.dockerenv ]; then
             echo "::error::Este job NO esta corriendo dentro de la imagen de CI."
             echo "::error::Revisa el 'container:' del job: si la expresion evalua a vacio,"
             echo "::error::GitHub ejecuta el job en el runner sin avisar. Recuerda que"
             echo "::error::jobs.<id>.container NO admite el contexto 'env'."
             exit 1
           fi
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
 
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -894,8 +891,8 @@ jobs:
     container:
       image: ${{ inputs.ci_image }}
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     timeout-minutes: 20
     defaults:
       run:
@@ -903,9 +900,9 @@ jobs:
     steps:
       - name: Assert running inside CI image
         run: |
-          test -f /etc/godot-ci-image || {
+          test -f /.dockerenv || {
             echo "::error::Este job NO corre dentro de la imagen de CI."; exit 1; }
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
 
       - name: Download Linux artifact
         id: dl

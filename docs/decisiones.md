@@ -3,71 +3,19 @@
 ## Arquitectura general
 
 ```
-┌──────────────────────────────┐     ┌─────────────────────────────┐
-│      godot_custom repo       │     │    godot_template (proyecto) │
-│                              │     │                             │
-│  build_engine.yml            │     │  build_templates.yml        │
-│  ┌────────────────────┐      │     │  ┌─────────────────────┐    │
-│  │ Clona Godot +       │      │     │  │ Descarga el source  │    │
-│  │ aplica Godot Secure │      │     │  │ parcheado (godot-   │    │
-│  │ (1 sola vez)        │      │     │  │ src-*.tar.gz) del   │    │
-│  └─────────┬──────────┘      │     │  │ release engine-*    │    │
-│            │                 │      │  └─────────┬───────────┘    │
-│  ┌─────────┴──────────┐      │     │            │                 │
-│  │ Compila editor      │──────┼─────┼───────────>│ Compila templates│
-│  │ Win/Linux/Mac       │Release│     │          │ game.toml         │
-│  └────────────────────┘      │     │            └─────────┬────────┘
-│  ┌────────────────────┐      │     │            │ Release         │
-│  │ Empaqueta source    │──────┼─────┼──>(godot-src-*.tar.gz)      │
-│  │ parcheado (.tar.gz) │      │     │            v                 │
-│  └────────────────────┘      │     │  ┌─────────────────────┐    │
-│                              │     │  │  export.yml          │    │
-│                              │     │  │  ┌───────────────┐   │    │
-│                              │     │  │  │ Descarga editor│   │    │
-│                              │     │  │  │ del release de │   │    │
-│                              │     │  │  │ godot_custom   │   │    │
-│                              │     │  │  └───────┬───────┘   │    │
-│                              │     │  │          v           │    │
-│                              │     │  │  ┌───────────────┐   │    │
-│                              │     │  │  │ Descarga      │   │    │
-│                              │     │  │  │ templates del │   │    │
-│                              │     │  │  │ release propio│   │    │
-│                              │     │  │  └───────┬───────┘   │    │
-│                              │     │  │          v           │    │
-│                              │     │  │  ┌───────────────┐   │    │
-│                              │     │  │  │ Import+Export │   │    │
-│                              │     │  │  │ (headless)    │   │    │
-│                              │     │  │  └───────┬───────┘   │    │
-│                              │     │  │          v           │    │
-│                              │     │  │  ┌───────────────┐   │    │
-│                              │     │  │  │ Upload        │   │    │
-│                              │     │  │  │ artifacts     │   │    │
-│                              │     │  │  └───────┬───────┘   │    │
-│                              │     │  └──────────┼────────────┘    │
-│                              │     │             │                 │
-│                              │     │  ┌──────────┴────────────┐   │
-│                              │     │  │ deploy-web             │   │
-│                              │     │  │ Si Web en matriz →     │   │
-│                              │     │  │ Deploy a GitHub Pages  │   │
-│                              │     │  └───────────────────────┘   │
-└──────────────────────────────┘     └─────────────────────────────┘
+Godot oficial (godot-builds)            godot_template                         el juego
+  godot-4.7-stable.tar.xz ──► build_templates.yml ──► release templates-* ──┐
+  editor ───────────────────────────────────────────────────────────────────┤
+                                                                            ▼
+                                        export.yml: C++ → import → export → tests → deploy
 ```
 
-> **Por qué el source parcheado viaja por el release:** el script de Godot Secure genera
-> los magic headers (`PACK_HEADER_MAGIC`, `ENCRYPTED_HEADER_MAGIC`) y el
-> `Security::TOKEN` **aleatorios en cada ejecución** (`generate_random_tag/token`).
-> Editor y templates compilados con dos ejecuciones distintas del script serían
-> incompatibles → el juego no arrancaría. Por eso `build_engine.yml` aplica el script
-> una vez y publica el árbol parcheado; `build_templates.yml` lo descarga.
+> **Por qué el motor es el oficial:** hasta 2026 el editor y los templates salían de un source parcheado con Godot Secure,
+> en un repositorio privado aparte (`godot_custom`). Cada versión de Godot obligaba a adaptar los parches y recompilar cinco
+> editores, y a cambio solo retrasaba a quien quisiera abrir el juego. Sin él no hay claves que guardar, ni token entre
+> repositorios, ni editor que compilar.
 
 ## Repositorios
-
-### `godot_custom` — Compilación del editor
-
-- **Trigger**: `workflow_dispatch` manual (inputs: versión de Godot, script de Godot Secure)
-- **Qué hace**: Clona Godot source, aplica Godot Secure (magic headers) **una vez**, compila el editor para Windows (x86_64 + ARM64), Linux (x86_64 + ARM64) y macOS (universal), y empaqueta el source parcheado
-- **Output**: Crea un GitHub Release llamado `engine-{version}` con los binarios, **`godot-src-{version}.tar.gz`** y `godot-secure-fingerprint.txt` (fingerprint del árbol parcheado, ver sección Godot Secure)
-- **Se ejecuta**: Cada vez que sale una nueva versión de Godot (4.7-stable, 4.8-stable, etc.)
 
 ### `godot_template` — Pipeline del proyecto
 
@@ -78,11 +26,11 @@ Los juegos no lo copian: llaman a sus workflows (ver `plantilla/`).
 ## Workflow: `build_templates.yml`
 
 ### Propósito
-Compilar export templates personalizados con Godot Secure + optimizaciones 2D + build profile opcional.
+Compilar export templates a medida del juego: módulos, optimización y build profile opcional.
 
 ### Qué hace
 1. **Checkout del proyecto** — para obtener `game.toml` y el `.gdbuild`
-2. **Descarga el source parcheado** — `godot-src-*.tar.gz` del release `engine-{version}` de `godot_custom` (ya tiene Godot Secure aplicado con los MISMOS magic headers/token que el editor; verifica `security_token.h` + `Generated Tag` en `file_access_pack.h` y `file_access_encrypted.h`, y exige `SECURE_FINGERPRINT.txt`, el fingerprint del árbol que acabará dentro del `.tpz`)
+2. **Descarga el source oficial**, comprueba su SHA-512 (`fetch_godot.py`) y le aplica los parches de compilación (`patch-godot-source.sh`)
 3. **Genera `custom.py`** desde `game.toml` (`config.py custom-py`)
 4. **Inyecta `.gdbuild`** (si se especificó) — perfil de detección de clases usadas
 5. Compila para **cada plataforma** usando SCons (solo release, sin debug):
@@ -95,7 +43,7 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
    - `platform=android target=template_release production=yes lto=full` (**arm64, arm32, x86_64, x86_32**; NDK **derivado de `get_ndk_version()`**; la última arch con `generate_android_binaries=yes`)
    - `platform=ios target=template_release production=yes lto=full arch=arm64 generate_bundle=yes` → `bin/godot_ios.zip` → `ios.zip`
    - `platform=web target=template_release production=yes threads=no lto=full` (Emscripten **4.0.11**; **solo la variante nothreads**, ver sección 14)
-6. **Publica cada template** en el release `templates-{version}-{hash}` de `godot_custom` (privado), con su fingerprint: `publicar_templates.py`
+6. **Publica cada template** en el release `templates-{version}-{hash}` del repo que lanza el workflow: `publish_templates.py`
 
 ### SCons flags usadas
 - `production=yes` — Activa optimizaciones de producción
@@ -107,8 +55,7 @@ Compilar export templates personalizados con Godot Secure + optimizaciones 2D + 
 
 ### Job `preflight`
 
-Antes de lanzar los 8 builds, un job de ~30 s descarga solo los archivos necesarios del tarball
-y valida el **contrato con el source de Godot**: que existan las opciones de SCons usadas, que
+Antes de lanzar los 8 builds, un job de ~30 s descarga el source y valida el **contrato con el source de Godot**: que existan las opciones de SCons usadas, que
 los nombres canónicos de export template no hayan cambiado, que el pin de Emscripten siga
 siendo ≥ el mínimo declarado, y deriva la versión del NDK. Si Godot cambia algo upstream, el
 workflow falla en segundos con un mensaje preciso en vez de tras horas de compilación.
@@ -117,21 +64,7 @@ workflow falla en segundos con un mensaje preciso en vez de tras horas de compil
 
 ## Decisiones de compilación explicadas
 
-### 1. LTO: `lto=none` en editor vs `lto=full` en templates
-
-| | Editor (`build_engine.yml`) | Templates (`build_templates.yml`) |
-|---|---|---|
-| **LTO** | `none` | `full` |
-| **Razón** | Velocidad de compilación | Optimización del binario final |
-
-**Editor (`build_engine.yml`): `lto=none`**
-
-El editor es una herramienta de desarrollo que se compila frecuentemente (cada nueva versión de Godot). LTO añade ~3-10x al tiempo de compilación porque el linker debe analizar todo el programa para optimizarlo. Como el editor:
-- Se compila ~1-4 veces al año (por versión de Godot)
-- Se ejecuta en máquinas de desarrollo (no necesita ser ultra-optimizado)
-- Con `lto=none` la compilación tarda ~15-30 min en lugar de ~1-2 horas
-
-**Templates (`build_templates.yml`): `lto=full`**
+### 1. LTO: `lto=full` en los templates
 
 Los export templates son los binarios que ejecutan los jugadores. Aquí el tiempo de compilación no importa (se hace 1 vez por versión de Godot), pero la calidad del binario final sí:
 - `lto=full` aplica **full LTO real** (`-flto`) también con clang — verificado en
@@ -142,8 +75,6 @@ Los export templates son los binarios que ejecutan los jugadores. Aquí el tiemp
 - Reduce el tamaño del binario ~5-15% (dead code elimination, cross-module inlining)
 - Mejora rendimiento en tiempo de ejecución ~5-10%
 - Los templates de juegos 2D ya son pequeños (~20MB); con LTO se reducen aún más
-
-**Nota:** `game.toml` pide `lto = "full"`, pero `build_engine.yml` pasa `lto=none` explícito en la línea de comandos de SCons (la CLI tiene prioridad sobre custom.py), así que el editor se compila sin LTO y los templates con LTO full.
 
 ---
 
@@ -270,7 +201,7 @@ Desactiva el backend de renderizado Direct3D 12. Necesario porque:
 
 **⚠ El riesgo real no es el link-time — es un fallo SILENCIOSO en runtime.**
 
-`build_engine.yml` **no usa `game.toml`**, así que **el editor siempre tiene 3D y los templates
+El editor es el oficial y **no mira `game.toml`**, así que **siempre tiene 3D y los templates
 no**. Esa asimetría es la trampa: el proyecto funciona perfectamente en el editor, el export no
 da ningún error, y el juego se rompe en la máquina del jugador.
 
@@ -378,7 +309,6 @@ find godot/thirdparty/wayland godot/thirdparty/wayland-protocols \
 no cambia el protocolo ni el código generado. Es determinista y funciona con cualquier
 versión de wayland de la distro, a diferencia de compilar un wayland-scanner nuevo o
 desactivar Wayland (`wayland=no`), que haría perder soporte nativo Wayland al juego.
-El mismo fix está aplicado en `build_engine.yml` (el editor también corre wayland-scanner).
 
 ---
 
@@ -420,7 +350,7 @@ Los templates tienen que llamarse exactamente así o el export falla con "templa
 > El job `preflight` verifica estas fórmulas contra el source en cada run: si Godot cambia
 > alguna, el workflow falla en segundos en vez de publicar templates que el editor rechaza.
 
-Cada uno va en su `<nombre>.template.zip`, junto al fingerprint del árbol del que salió.
+Cada uno va en su `<nombre>.template.zip`.
 
 ---
 
@@ -567,14 +497,11 @@ Exportar el juego a todas las plataformas y desplegar web a GitHub Pages.
 
 ### Qué hace
 
-1. **Resuelve configuración** (`resolve-config`) — Determina `CUSTOM_REPO`, `GODOT_VERSION`,
-   la versión del juego (del tag) y **genera la matriz dinámicamente** según `export_presets`
-2. **Descarga el editor custom** — Desde el release `engine-{version}` de `godot_custom`
-3. **Descarga los templates custom** — Desde el release `templates-{version}-{hash}` de `godot_custom` y los instala en `export_templates/{version}` con los nombres canónicos
-4. **Verifica el fingerprint de Godot Secure** — compara `godot-secure-fingerprint.txt`
-   (asset del release del engine) con `secure_fingerprint.txt` (del `.template.zip`). Si no
-   coinciden, **falla antes de exportar**: editor y templates saldrían de árboles
-   parcheados distintos y el juego no arrancaría
+1. **Resuelve configuración** (`resolve-config`) — versión de Godot, versión del juego (del tag) y la matriz de plataformas
+2. **Comprueba que existen los templates** antes de compilar nada (`install_templates.sh check`)
+3. **Descarga el editor oficial** y comprueba su SHA-512 (`fetch_godot.py`)
+4. **Instala los templates** del release del juego o, si faltan, del de `godot_template`, en `export_templates/{version}` con
+   los nombres canónicos (`install_templates.sh install`)
 5. **Configura el keystore Android** (solo preset Android) — con los secrets
    `ANDROID_KEYSTORE_*` o, en su defecto, un keystore efímero generado en CI (vía
    variables de entorno `GODOT_ANDROID_KEYSTORE_RELEASE_*`)
@@ -631,54 +558,6 @@ Esto elimina del binario todas las clases no usadas, reduciendo aún más el tam
 
 ---
 
-## Godot Secure
-
-Solo usamos los **magic headers** — el sistema de tokens para exportación no se necesita.
-
-Godot Secure funciona así:
-- El **editor** (compilado con Godot Secure) escribe magic headers en el PCK al exportar
-- Los **templates** (compilados con Godot Secure) verifican esos magic headers al cargar el PCK
-- Si no coinciden, el juego no arranca — esto evita que extraigan el PCK y lo usen con otro engine
-
-**Ambos lados deben compilarse con el mismo Godot Secure** para que los magic headers coincidan.
-
-### Lo que hay que saber del script (leído del source)
-
-1. **Siempre termina con `sys.exit(1)`**, incluso cuando todo va bien. Por eso
-   `build_engine.yml` — el único workflow que lo aplica — lo invoca con `|| true`
-   y **no** mira el código de salida.
-2. **Genera valores aleatorios por ejecución**: `baseTag`, `encTag` (→ `PACK_HEADER_MAGIC`
-   y `ENCRYPTED_HEADER_MAGIC` con el comentario `// Generated Tag: "XXXX"`) y
-   `Security::TOKEN` (32 bytes → `core/crypto/security_token.h`). Aplicar el script dos
-   veces produce engines **incompatibles** entre sí.
-3. Si un `find` no coincide (versión equivocada), solo imprime error y **continúa** →
-   puede dejar el parche a medias.
-
-Por eso la arquitectura es:
-- `build_engine.yml` aplica el script **una vez** y publica el árbol parcheado
-  (`godot-src-*.tar.gz`) en el release `engine-*`.
-- `build_templates.yml` **descarga ese árbol** (nunca re-aplica el script).
-- **Fingerprint anti-desajuste:** `prepare-source` calcula un hash de los archivos
-  parcheados y lo publica como `SECURE_FINGERPRINT.txt` (dentro del tarball) y
-  `godot-secure-fingerprint.txt` (asset del release `engine-*`).
-  `build_templates.yml` lo exige, comprueba que las 8 plataformas usaron el MISMO
-  árbol y lo incluye con cada template; `export.yml` compara editor vs templates y falla
-  **antes de exportar** si difieren (p. ej. tras re-ejecutar `build_engine.yml` sin
-  re-ejecutar `build_templates.yml`, que invalida los templates publicados).
-- Ambos workflows **verifican los marcadores reales** en vez del exit code:
-  `core/crypto/security_token.h` existe y `Generated Tag` aparece en
-  `core/io/file_access_pack.h` y `core/io/file_access_encrypted.h`. Si falta alguno,
-  el job falla con un error claro en vez de compilar un engine sin protección o a medias.
-
-El script se modifica estos archivos de Godot: `version.py` (solo el nombre visible),
-`editor/export/project_export.cpp`, `core/crypto/security_token.h` (creado),
-`core/io/file_access_pack.h`, `core/io/file_access_encrypted.h` y
-`core/io/file_access_encrypted.cpp`.
-
-El script va copiado y fijado en `godot_custom/godot-secure/` (allí se explica por qué).
-
----
-
 ## Cómo modificar el pipeline
 
 ### Añadir una plataforma
@@ -689,14 +568,5 @@ job que compile su template. Si admite C++, su objetivo en `toolchain()` y `EXTE
 En `game.toml`: `[build.options]`.
 
 ### Cambiar la versión de Godot
-1. `build_engine.yml` en `godot_custom` con la nueva versión.
-2. `[godot] version` en `game.toml`, y *Build Export Templates*.
-3. `tools/gdt/actualizar-godot-cpp.sh`, si quieres la API nueva en C++.
-
-### Usar otro método de protección PCK
-- Reemplazar el paso "Apply Godot Secure" del job `prepare-source` de
-  `build_engine.yml` — es el **único** sitio donde se aplica (`build_templates.yml`
-  solo descarga el árbol ya parcheado, nunca lo re-aplica)
-- O removerlo completamente si no se necesita protección — en ese caso quita también
-  las verificaciones de marcadores (`security_token.h` / `Generated Tag`) y de
-  fingerprint de los tres workflows
+1. `[godot] version` en `game.toml`, y *Build Export Templates*.
+2. `tools/gdt/actualizar-godot-cpp.sh`, si quieres la API nueva en C++.

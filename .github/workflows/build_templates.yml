@@ -1,4 +1,4 @@
-name: Build Export Templates (Godot Secure + Custom.py)
+name: Build Export Templates
 
 # Qué se compila lo dice game.toml. `solo` sirve para añadir una plataforma o repetir la que
 # falló: las demás ya publicadas se quedan como están.
@@ -18,17 +18,14 @@ on:
         type: string
         default: ''
 
-# Nadie escribe en ESTE repo: los templates van al privado, con GODOT_CUSTOM_TOKEN.
+# Los templates se publican en un release del repo que lanza esto, con el token automatico.
 permissions:
-  contents: read
-  # Imprescindible desde que el paquete GHCR es PRIVADO: los 3 jobs en contenedor
-  # hacen pull de ghcr.io y sin este scope el GITHUB_TOKEN da 403 al iniciar el job.
-  # Con el paquete publico no hacia falta (se descarga sin autenticar), asi que este
-  # hueco era invisible hasta el momento exacto de cambiar la visibilidad.
+  contents: write
+  # Las imagenes de CI pueden ser privadas.
   packages: read
 
 env:
-  # La versión de Godot sale de game.toml y la imagen de .github/ci-images.json.
+  # La versión de Godot sale de game.toml y la imagen de [ci] (config.py).
   # El NDK se DERIVA de get_ndk_version() del source (job preflight).
   # Emscripten sí se fija: el source solo declara el mínimo. preflight comprueba el pin.
   EMSDK_VERSION: '4.0.11'
@@ -58,7 +55,6 @@ jobs:
     name: Leer game.toml
     runs-on: ubuntu-24.04
     outputs:
-      custom_repo: ${{ steps.cfg.outputs.custom_repo }}
       godot_version: ${{ steps.cfg.outputs.godot_version }}
       ci_build_image: ${{ steps.cfg.outputs.ci_build_image }}
       templates_tag: ${{ steps.cfg.outputs.templates_tag }}
@@ -97,23 +93,19 @@ jobs:
           python3 .gdci/.github/scripts/config.py profile
 
       # Antes de compilar, y no despues: aqui se ve en segundos si el token puede escribir.
-      - name: Preparar el release en el repo privado
+      - name: Preparar el release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ steps.cfg.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ steps.cfg.outputs.templates_tag }}
         run: |
           set -euo pipefail
-          if [ "$(gh api "repos/$CUSTOM_REPO" --jq .private)" != true ]; then
-            echo "::error::$CUSTOM_REPO no es privado, o el token no lo ve. Ahi van las claves de Godot Secure."
-            exit 1
-          fi
-          gh api "repos/$CUSTOM_REPO/releases/tags/$TAG" --silent 2>/dev/null \
-            || gh release create "$TAG" --repo "$CUSTOM_REPO" --latest=false --title "$TAG" \
-                 --notes "Export templates para esta configuracion de game.toml. Los publica godot_template." \
-            || { echo "::error::GODOT_CUSTOM_TOKEN necesita 'Contents: Read and write' sobre $CUSTOM_REPO."; exit 1; }
-          gh release upload "$TAG" --repo "$CUSTOM_REPO" --clobber game.toml
+          gh api "repos/$REPO/releases/tags/$TAG" --silent 2>/dev/null \
+            || gh release create "$TAG" --repo "$REPO" --latest=false --title "$TAG" \
+                 --notes "Export templates para esta configuracion de game.toml." \
+            || { echo "::error::Sin permiso para crear releases: el job que llama a este workflow necesita 'contents: write'."; exit 1; }
+          gh release upload "$TAG" --repo "$REPO" --clobber game.toml
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Verificación del "contrato" con el source de Godot ANTES de lanzar 8 builds de
@@ -134,32 +126,18 @@ jobs:
     outputs:
       ndk_version: ${{ steps.checks.outputs.ndk_version }}
     steps:
-      - name: Download source (solo los archivos necesarios)
-        env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
-          # Por env y NO interpolado: la sustitucion ${{ }} ocurre ANTES de que exista
-          # el shell, asi que el valor se pega tal cual en el script. Un repo con
-          # $(...) o backticks se EJECUTARIA, y este paso tiene el PAT en el entorno.
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
-        run: |
-          set -euo pipefail
-          gh release download "engine-${GODOT_VERSION}" \
-            --repo "$CUSTOM_REPO" \
-            --pattern "godot-src-*.tar.gz" --output godot-src.tar.gz
-          tar xzf godot-src.tar.gz \
-            godot/SConstruct \
-            godot/platform/android/detect.py \
-            godot/platform/linuxbsd/detect.py \
-            godot/platform/windows/detect.py \
-            godot/platform/macos/detect.py \
-            godot/platform/ios/detect.py \
-            godot/platform/web/detect.py \
-            godot/platform/linuxbsd/export/export_plugin.cpp \
-            godot/platform/windows/export/export_plugin.cpp \
-            godot/platform/macos/export/export_plugin.cpp \
-            godot/platform/android/export/export_plugin.cpp \
-            godot/platform/web/export/export_plugin.h
-          rm godot-src.tar.gz
+      - name: Herramientas del pipeline
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .gdci
+          persist-credentials: false
+
+      - name: Godot source
+        uses: ./.gdci/.github/actions/fetch-godot-source
+        with:
+          godot_version: ${{ needs.resolve-config.outputs.godot_version }}
 
       - name: Validate contract
         id: checks
@@ -323,8 +301,8 @@ jobs:
       # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
       # corriendo sin contenedor y estas credenciales se ignoran.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
     # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
     #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
@@ -345,14 +323,14 @@ jobs:
       - name: Assert running inside CI image
         shell: bash
         run: |
-          if [ ! -f /etc/godot-ci-image ]; then
+          if [ ! -f /.dockerenv ]; then
             echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
             echo "::error::Revisa el 'container:' del job y el output ci_build_image de"
             echo "::error::resolve-config. Recuerda que jobs.<id>.container NO admite 'env'."
             exit 1
           fi
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
-          test -d "$BUILDROOT_ROOT" || { echo "::error::\$BUILDROOT_ROOT no existe: la imagen no es godot-ci-build"; exit 1; }
+          echo "✅ dentro del contenedor"
+          test -d "$BUILDROOT_ROOT" || { echo "::error::La imagen de [ci] build_image no define BUILDROOT_ROOT: docs/imagenes.md"; exit 1; }
           echo "   BUILDROOT_ROOT=$BUILDROOT_ROOT"
 
       - name: Checkout project repo
@@ -360,10 +338,6 @@ jobs:
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine.
-      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
-      # así que no se puede re-aplicar aquí — editor y templates deben salir del
-      # mismo árbol parcheado o el juego exportado no arrancará.
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -372,12 +346,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       # El wayland-scanner del sistema valida los XML de protocolo contra su DTD.
       # Las wayland-protocols bundled en Godot usan el atributo `deprecated-since`,
@@ -516,15 +488,15 @@ jobs:
           fi
           echo "OK: los $NCHECKED binarios inspeccionados estan dentro de glibc $CEIL"
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot
 
   build-templates-windows:
     name: Windows Templates
@@ -541,9 +513,6 @@ jobs:
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine
-      # (los magic headers/token son aleatorios por ejecución del script — no
-      # re-aplicar aquí o no coincidirán con los del editor).
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -552,12 +521,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Aplicar game.toml al source
         shell: bash
@@ -696,15 +663,15 @@ jobs:
             num_jobs=$env:NUMBER_OF_PROCESSORS 2>&1
         shell: pwsh
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot
 
   build-templates-macos:
     name: macOS Templates
@@ -721,10 +688,6 @@ jobs:
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine.
-      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
-      # así que no se puede re-aplicar aquí — editor y templates deben salir del
-      # mismo árbol parcheado o el juego exportado no arrancará.
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -733,12 +696,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Aplicar game.toml al source
         shell: bash
@@ -872,15 +833,15 @@ jobs:
           ls -la macos.zip
         shell: bash
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot
 
   build-templates-android:
     name: Android Templates
@@ -908,8 +869,8 @@ jobs:
       # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
       # corriendo sin contenedor y estas credenciales se ignoran.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
     # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
     #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
@@ -925,13 +886,13 @@ jobs:
       - name: Assert running inside CI image
         shell: bash
         run: |
-          if [ ! -f /etc/godot-ci-image ]; then
+          if [ ! -f /.dockerenv ]; then
             echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
             echo "::error::jobs.<id>.container NO admite el contexto 'env': si la expresion"
             echo "::error::evalua a vacio, GitHub ejecuta el job en el runner sin avisar."
             exit 1
           fi
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
           test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME sin definir"; exit 1; }
           echo "   ANDROID_HOME=$ANDROID_HOME"
 
@@ -940,10 +901,6 @@ jobs:
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine.
-      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
-      # así que no se puede re-aplicar aquí — editor y templates deben salir del
-      # mismo árbol parcheado o el juego exportado no arrancará.
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -952,12 +909,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Aplicar game.toml al source
         shell: bash
@@ -968,41 +923,20 @@ jobs:
           cat godot/custom.py
           if [ -n "$GDBUILD" ]; then cp "project/$GDBUILD" godot/profile.gdbuild; fi
 
-      # El NDK viene horneado en la imagen, pero la version que Godot EXIGE se deriva
-      # de get_ndk_version() del propio source (job `preflight`). Son dos fuentes
-      # distintas que pueden divergir: si se sube de version de Godot y no se
-      # reconstruye la imagen, platform/android/detect.py compone
-      # $ANDROID_HOME/ndk/<version> y aborta con un mensaje poco claro.
-      #
-      # Aqui se comparan explicitamente y se falla con instrucciones. NO se instala
-      # el NDK que falte: eso reintroduciria una descarga de red en cada run, que es
-      # justo lo que la imagen existe para eliminar. Una discrepancia significa que la
-      # imagen esta obsoleta, y eso se arregla reconstruyendola, no parcheando el job.
-      - name: Assert NDK in image matches the one Godot requires
-        shell: bash
+      # Que version exige Godot sale de su source (preflight). Si la imagen trae otra no se falla:
+      # detect.py instala la que falta con sdkmanager. Solo es mas lento.
+      - name: NDK
         env:
-          NDK_VERSION_IN: ${{ needs.preflight.outputs.ndk_version }}
+          NDK_VER: ${{ needs.preflight.outputs.ndk_version }}
         run: |
           set -euo pipefail
-          NDK_VER="$NDK_VERSION_IN"
-          if [ -z "$NDK_VER" ]; then
-            echo "::error::preflight no pudo derivar la version del NDK del source."; exit 1
+          if [ -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
+            echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VER" >> "$GITHUB_ENV"
+            echo "✅ NDK $NDK_VER"
+          else
+            echo "::warning::La imagen no trae el NDK $NDK_VER que usa esta version de Godot: se descargara."
+            ls "$ANDROID_HOME/ndk" 2>/dev/null || true
           fi
-          echo "Este Godot exige NDK: $NDK_VER"
-          echo "NDK presentes en la imagen:"
-          ls "$ANDROID_HOME/ndk" 2>/dev/null | sed 's/^/  /' || echo "  (ninguno)"
-
-          if [ ! -d "$ANDROID_HOME/ndk/$NDK_VER" ]; then
-            echo "::error::La imagen de compilacion NO trae el NDK $NDK_VER que exige este source."
-            echo "::error::La imagen esta obsoleta respecto a la version de Godot."
-            echo "::error::SOLUCION: en el repo godot-ci-images, edita docker/build.Dockerfile"
-            echo "::error::  ARG ANDROID_NDK_VERSION=$NDK_VER"
-            echo "::error::y relanza 'Build CI Docker Images' con image=build. Despues actualiza"
-            echo "::error::CI_BUILD_IMAGE de este workflow con el digest nuevo."
-            exit 1
-          fi
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VER" >> "$GITHUB_ENV"
-          echo "  ✅ NDK $NDK_VER presente en la imagen"
 
       # production=yes activa swappy=yes por defecto y detect.py ABORTA el build si
       # faltan las libs. Si la descarga falla, se compila con swappy=no explícito.
@@ -1053,15 +987,15 @@ jobs:
           test -f bin/android_source.zip \
             || { echo "::error::No se genero android_source.zip; sin el no hay AAB."; exit 1; }
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot
 
   build-templates-ios:
     name: iOS Templates
@@ -1078,10 +1012,6 @@ jobs:
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine.
-      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
-      # así que no se puede re-aplicar aquí — editor y templates deben salir del
-      # mismo árbol parcheado o el juego exportado no arrancará.
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -1090,12 +1020,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Aplicar game.toml al source
         shell: bash
@@ -1252,15 +1180,15 @@ jobs:
           ls -la ios.zip
         shell: bash
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot
 
   build-templates-web:
     name: Web Templates (WASM)
@@ -1286,8 +1214,8 @@ jobs:
       # de la rama de mapa, asi que un leg con image vacio (macOS, Windows, ARM) sigue
       # corriendo sin contenedor y estas credenciales se ignoran.
       credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+        username: ${{ secrets.CI_REGISTRY_USER || github.actor }}
+        password: ${{ secrets.CI_REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
     # El shell por defecto DENTRO de un contenedor NO es bash: el runner cae a `sh`
     # (dash en ubuntu:24.04). Eso hizo fallar los builds de Linux y Web con
     #   /__w/_temp/xxx.sh: 1: set: Illegal option -o pipefail
@@ -1303,23 +1231,19 @@ jobs:
       - name: Assert running inside CI image
         shell: bash
         run: |
-          if [ ! -f /etc/godot-ci-image ]; then
+          if [ ! -f /.dockerenv ]; then
             echo "::error::Este job NO esta corriendo dentro de la imagen de compilacion."
             echo "::error::jobs.<id>.container NO admite el contexto 'env': si la expresion"
             echo "::error::evalua a vacio, GitHub ejecuta el job en el runner sin avisar."
             exit 1
           fi
-          echo "✅ dentro de $(head -1 /etc/godot-ci-image)"
+          echo "✅ dentro del contenedor"
 
       - name: Checkout project repo
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           path: project
 
-      # El source YA viene parcheado con Godot Secure desde el release del engine.
-      # CRÍTICO: el script genera magic headers y token ALEATORIOS en cada ejecución,
-      # así que no se puede re-aplicar aquí — editor y templates deben salir del
-      # mismo árbol parcheado o el juego exportado no arrancará.
       - name: Herramientas del pipeline
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -1328,12 +1252,10 @@ jobs:
           path: .gdci
           persist-credentials: false
 
-      - name: Download patched Godot source (engine release)
+      - name: Godot source
         uses: ./.gdci/.github/actions/fetch-godot-source
         with:
           godot_version: ${{ needs.resolve-config.outputs.godot_version }}
-          custom_repo: ${{ needs.resolve-config.outputs.custom_repo }}
-          token: ${{ secrets.GODOT_CUSTOM_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Aplicar game.toml al source
         shell: bash
@@ -1355,7 +1277,7 @@ jobs:
       # exige >= 4.0.11 y, si no se cumple, platform/web/detect.py:206-211 lo desactiva
       # SOLO con un print_warning -- el build seguiria verde y el bundle saldria sin
       # minificar. El pin esta justo en ese minimo exacto.
-      - name: Assert Emscripten in image matches the pin
+      - name: Version de Emscripten
         shell: bash
         run: |
           set -euo pipefail
@@ -1383,15 +1305,11 @@ jobs:
           if [ -z "$REAL" ]; then
             echo "::error::No se pudo leer la version de emcc. Salida completa arriba."; exit 1
           fi
-          if [ "$REAL" != "${EMSDK_VERSION}" ]; then
-            echo "::error::La imagen trae Emscripten $REAL pero el workflow fija ${EMSDK_VERSION}."
-            echo "::error::SOLUCION: en godot-ci-images, docker/build.Dockerfile:"
-            echo "::error::  ARG EMSDK_VERSION=${EMSDK_VERSION}"
-            echo "::error::relanza 'Build CI Docker Images' con image=build y actualiza"
-            echo "::error::CI_BUILD_IMAGE con el digest nuevo. (O ajusta el pin del workflow.)"
-            exit 1
+          if [ "$REAL" = "$EMSDK_VERSION" ]; then
+            echo "  ✅ Emscripten $REAL"
+          else
+            echo "::warning::La imagen trae Emscripten $REAL y lo probado es $EMSDK_VERSION."
           fi
-          echo "  ✅ Emscripten $REAL coincide con el pin"
 
       # SOLO se compila la variante nothreads. El preset lleva variant/thread_support=false,
       # y _get_template_name() de platform/web/export/export_plugin.h construye el nombre
@@ -1485,12 +1403,12 @@ jobs:
             unzip -l "$z" | awk 'NR>3 && $4 != "" {printf "  %10.1f KB  %s\n", $1/1024, $4}' | sort -rn | head -8
           done
 
-      - name: Publicar en el repo privado del motor
+      - name: Publicar
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GODOT_CUSTOM_TOKEN }}
-          CUSTOM_REPO: ${{ needs.resolve-config.outputs.custom_repo }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG: ${{ needs.resolve-config.outputs.templates_tag }}
         run: |
           PY=$(command -v python3 || command -v python)
-          "$PY" .gdci/.github/scripts/publicar_templates.py godot
+          "$PY" .gdci/.github/scripts/publish_templates.py godot

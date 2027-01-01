@@ -6,12 +6,11 @@ compilan una vez, se guardan, y todos los juegos con la misma configuración usa
 
 ## Dónde están
 
-En los *releases* de **`godot_custom`**, que es privado siempre: llevan las claves de Godot Secure. En
-`godot_template` no hay ninguno.
+En los *releases* del repositorio que los compiló. El export los busca primero en **el del juego** y, si faltan, en
+**`godot_template`**. Así, lo que se compile aquí les vale a todos los juegos.
 
 ```
-godot_custom → Releases
-  engine-4.7-stable                  el editor y el código del motor
+Releases
   templates-4.7-stable-afd49ccc      los templates de una configuración
      game.toml                         la que los generó, para saber qué es
      linux_release.x86_64.template.zip
@@ -95,8 +94,7 @@ nodo desaparecería del juego sin dar ningún error. Las que crees por un nombre
 
 ### Un juego nuevo con una configuración que ya existe
 
-1. `gdt new ../mi-juego`, lo subes a GitHub y pones el secreto `GODOT_CUSTOM_TOKEN`. Aquí basta con que pueda **leer**
-   `godot_custom`.
+1. `gdt new ../mi-juego` y lo subes a GitHub.
 2. *Actions → Export Game*, o un tag `v0.1.0`.
 
 Nada más. El export calcula el código, comprueba en segundos que los templates están y descarga solo los de tus
@@ -111,14 +109,12 @@ Faltan templates para la configuracion actual de game.toml (templates-4.7-stable
 Lanza 'Build Export Templates' (con 'solo' si falta una plataforma) y repite.
 ```
 
-Compílalos una vez, en uno de estos dos sitios. Da igual cuál: acaban en el mismo release y sirven para todos.
+Compílalos una vez, en uno de estos dos sitios:
 
 | | Cómo | Cuándo |
 |---|---|---|
-| **En `godot_template`** | Crea una rama, por ejemplo `motor-3d`. Pon ahí el mismo `[godot]`, `[build]` y `[cpp]` del juego, y el mismo renderer en `project.godot`. Comprueba que sale **el mismo código**. *Actions → Build Export Templates → Run workflow*, eligiendo esa rama | Lo normal si este repo es público: los minutos son gratis. No hace falta fusionar la rama |
-| **En el juego** | *Actions → Build Export Templates* | Con un `.gdbuild`, que se comprueba contra las escenas de ese juego. Gasta los minutos del juego |
-
-Aquí el token necesita **leer y escribir** en `godot_custom`.
+| **En `godot_template`** | Crea una rama, por ejemplo `motor-3d`. Pon ahí el mismo `[godot]`, `[build]` y `[cpp]` del juego, y el mismo renderer en `project.godot`. Comprueba que sale **el mismo código**. *Actions → Build Export Templates → Run workflow*, eligiendo esa rama | Sirven para todos los juegos, y en un repo público los minutos son gratis. Solo si `godot_template` es tuyo. No hace falta fusionar la rama |
+| **En el juego** | *Actions → Build Export Templates* | Con un `.gdbuild`, que se comprueba contra las escenas de ese juego. Solo los ve ese juego, y gasta sus minutos |
 
 ### Falta una plataforma, o ha fallado
 
@@ -130,11 +126,8 @@ Deshaz el cambio en `game.toml`. El código vuelve a ser el de antes y sus templ
 
 ## Cuándo dejan de valer
 
-- **Al relanzar *Build Custom Godot Engine*:** las claves de Godot Secure son nuevas, y un juego exportado con los
-  templates viejos no arrancaría. Cada template lleva la huella del motor del que salió; si no es la del editor, el
-  export se niega. Hay que compilarlos todos otra vez.
 - **Al subir de versión de Godot**, o si cambia la forma de compilarlos (`REVISION` en `config.py`): el código cambia
   solo.
 
-Los releases viejos no se borran solos. Cuando ningún juego use una configuración, puedes borrar su release de
-`godot_custom`; su `game.toml` te dice cuál era.
+Los releases viejos no se borran solos. Cuando ningún juego use una configuración, puedes borrar su release; su
+`game.toml` te dice cuál era.

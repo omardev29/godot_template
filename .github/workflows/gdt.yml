@@ -1,7 +1,7 @@
 name: Pruebas de gdt
 
 # Cada parte de tools/gdt/pruebas, en Linux, Windows y macOS, y cada una en su runner: van
-# todas a la vez. No usan ningun secreto ni los repos privados: el editor es el oficial de
+# todas a la vez. No usan ningun secreto: el editor es el oficial de
 # Godot, asi que valen tambien con el repo publico. Un juego ejectado no se lleva este fichero.
 on:
   push:

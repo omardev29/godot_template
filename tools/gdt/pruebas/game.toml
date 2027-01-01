@@ -1,5 +1,3 @@
-[godot]
-engine_repo = "omardev29/godot_custom"
 
 [cpp]
 enabled = true
