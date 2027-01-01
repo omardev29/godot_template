@@ -33,25 +33,17 @@ jobs:
         include:
           - sistema: linux
             os: ubuntu-24.04
-            editor: Godot_v4.8-stable_linux.x86_64
-            zip: Godot_v4.8-stable_linux.x86_64.zip
-            sha256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
           - sistema: windows
             os: windows-2022
-            editor: Godot_v4.8-stable_win64_console.exe
-            zip: Godot_v4.8-stable_win64.exe.zip
-            sha256: a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001
           - sistema: macos
             os: macos-15
-            editor: Godot.app/Contents/MacOS/Godot
-            zip: Godot_v4.8-stable_macos.arm64.zip
-            sha256: dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a
     defaults:
       run:
         shell: bash
     env:
       PARTE: ${{ matrix.parte }}
       PYTHONUTF8: 1
+      GODOT_VERSION: 4.8-stable
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -103,27 +95,28 @@ jobs:
             c++ $([ "$RUNNER_OS" != macOS ] || echo -std=c++17) "$PWD/tools/gdt/gdt.cpp" -o gdt-bin/gdt
           fi
 
+      - name: Cache del editor
+        if: matrix.parte == 'juego' || matrix.parte == 'docs'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: .godot-cache
+          key: godot-editor-${{ runner.os }}-${{ runner.arch }}-${{ env.GODOT_VERSION }}
+
       - name: Editor de Godot
         if: matrix.parte == 'juego' || matrix.parte == 'docs'
-        env:
-          ZIP: ${{ matrix.zip }}
-          SHA: ${{ matrix.sha256 }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 5 --retry-all-errors -o editor.zip \
-            "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$ZIP"
-          echo "$SHA  editor.zip" | { if command -v sha256sum > /dev/null; then sha256sum -c -; else shasum -a 256 -c -; fi; }
-          mkdir editor; unzip -q editor.zip -d editor
+          PY=$(command -v python3 || command -v python)
+          BIN=$(GODOT_CACHE=.godot-cache "$PY" .github/scripts/fetch_godot.py editor "$GODOT_VERSION" editor)
+          echo "GODOT_BIN=$BIN" >> "$GITHUB_ENV"
 
       - name: Probar
-        env:
-          BINARIO: ${{ matrix.editor }}
         run: |
           set -euo pipefail
           GDT=gdt-bin/gdt; RAIZ=$PWD
           if [ "$RUNNER_OS" = Windows ]; then GDT=$GDT.exe; RAIZ=$(cygpath -m "$PWD"); fi
           export GDT_HOME="$RAIZ/tools/gdt" GDT_CACHE="$RAIZ/.gdt-cache"
           case "$PARTE" in
-            versiones|docs) bash "tools/gdt/pruebas/$PARTE.sh" "$GDT" "editor/$BINARIO" ;;
-            *) bash tools/gdt/pruebas/probar.sh "$GDT" "editor/$BINARIO" "$PARTE" ;;
+            versiones|docs) bash "tools/gdt/pruebas/$PARTE.sh" "$GDT" "${GODOT_BIN:-$PWD/none}" ;;
+            *) bash tools/gdt/pruebas/probar.sh "$GDT" "${GODOT_BIN:-$PWD/none}" "$PARTE" ;;
           esac

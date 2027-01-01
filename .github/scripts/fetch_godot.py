@@ -80,13 +80,15 @@ def editor(version, out, tmp):
     asset, binary = {
         "Linux": (f"{name}_linux.{'arm64' if arm else 'x86_64'}.zip", f"{name}_linux.{'arm64' if arm else 'x86_64'}"),
         "Darwin": (f"{name}_macos.{'arm64' if arm else 'x86_64'}.zip", "Godot.app/Contents/MacOS/Godot"),
+        "Windows": (f"{name}_windows_arm64.exe.zip", f"{name}_windows_arm64_console.exe") if arm
+        else (f"{name}_win64.exe.zip", f"{name}_win64_console.exe"),
     }[platform.system()]
     with zipfile.ZipFile(fetch(version, asset, tmp)) as z:
         z.extractall(out)
     (out / ".gdignore").touch()  # esta dentro del proyecto: que Godot no lo importe
     path = (out / binary).resolve()
     path.chmod(0o755)
-    print(path)
+    print(path.as_posix())
 
 
 if __name__ == "__main__":
